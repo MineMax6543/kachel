@@ -1,0 +1,398 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "actions/deckactions.h"
+#include "core/coreactions.h"
+#include "core/deckcontroller.h"
+#include "device/fakedevice.h"
+
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+
+using namespace Qt::StringLiterals;
+
+class RecordingBackend : public ActionBackend
+{
+    Q_OBJECT
+public:
+    QStringList log;
+
+    QString id() const override
+    {
+        return u"test"_s;
+    }
+    QString category() const override
+    {
+        return u"Test"_s;
+    }
+    QList<ActionDefinition> actions() const override
+    {
+        ActionDefinition plain{.uuid = u"t.plain"_s, .name = u"Plain"_s, .icon = {}, .tooltip = {}, .propertyInspector = {}, .states = {StateDefinition()}};
+        ActionDefinition toggle = plain;
+        toggle.uuid = u"t.toggle"_s;
+        toggle.states = {StateDefinition{.title = u"off"_s}, StateDefinition{.title = u"on"_s}};
+        return {plain, toggle};
+    }
+    void appear(const ActionEvent &e) override
+    {
+        log << u"appear %1,%2"_s.arg(e.column).arg(e.row);
+    }
+    void disappear(const ActionEvent &e) override
+    {
+        log << u"disappear %1,%2"_s.arg(e.column).arg(e.row);
+    }
+    void keyDown(const ActionEvent &e) override
+    {
+        log << u"down %1"_s.arg(e.state);
+    }
+    void keyUp(const ActionEvent &e) override
+    {
+        log << u"up %1"_s.arg(e.state);
+    }
+    void settingsEdited(const ActionEvent &e) override
+    {
+        log << u"settings %1"_s.arg(e.settings["a"_L1].toInt());
+    }
+};
+
+class TestDeckController : public QObject
+{
+    Q_OBJECT
+
+    std::unique_ptr<QTemporaryDir> dir;
+    std::unique_ptr<ProfileStore> store;
+    std::unique_ptr<ActionRegistry> registry;
+    RecordingBackend *backend = nullptr;
+    std::unique_ptr<DeckController> deck;
+    FakeDevice *device = nullptr;
+
+    void open()
+    {
+        deck.reset();
+        auto fake = std::make_unique<FakeDevice>();
+        device = fake.get();
+        deck = std::make_unique<DeckController>(std::move(fake), store.get(), registry.get());
+    }
+    void tap(int key)
+    {
+        device->press(key);
+        device->release(key);
+    }
+
+private Q_SLOTS:
+    void init()
+    {
+        dir = std::make_unique<QTemporaryDir>();
+        store = std::make_unique<ProfileStore>(dir->path());
+        registry = std::make_unique<ActionRegistry>();
+        registry->add(std::make_unique<DeckActions>());
+        backend = static_cast<RecordingBackend *>(registry->add(std::make_unique<RecordingBackend>()));
+        open();
+    }
+
+    void cleanup()
+    {
+        deck.reset();
+        registry.reset();
+    }
+
+    void startsWithOneEmptyProfile()
+    {
+        QCOMPARE(deck->profiles().size(), 1);
+        QCOMPARE(deck->profile().pageOrder().size(), 1);
+        QCOMPARE(device->keyImage(31).size(), QSize(96, 96));
+        tap(0); // nothing assigned, must not crash
+    }
+
+    void pressAndRelease()
+    {
+        QVERIFY(deck->assign(9, u"t.plain"_s));
+        tap(9);
+        QCOMPARE(backend->log, (QStringList{u"appear 1,1"_s, u"down 0"_s, u"up 0"_s}));
+        QVERIFY(!deck->assign(9, u"unknown"_s));
+        QVERIFY(!deck->assign(32, u"t.plain"_s));
+    }
+
+    void twoStatesToggle()
+    {
+        deck->assign(0, u"t.toggle"_s);
+        const QImage off = device->keyImage(0);
+        tap(0);
+        QCOMPARE(deck->instance(0)->state, 1);
+        QVERIFY(device->keyImage(0) != off);
+        tap(0);
+        QCOMPARE(deck->instance(0)->state, 0);
+        QCOMPARE(device->keyImage(0), off);
+    }
+
+    void moveSwapsAndTellsPositions()
+    {
+        deck->assign(0, u"t.plain"_s);
+        deck->assign(1, u"t.toggle"_s);
+        const QString first = deck->instance(0)->context;
+        backend->log.clear();
+        deck->move(0, 1);
+        QCOMPARE(deck->instance(1)->context, first);
+        QCOMPARE(deck->instance(0)->action, u"t.toggle"_s);
+        QCOMPARE(backend->log, (QStringList{u"disappear 0,0"_s, u"disappear 1,0"_s, u"appear 0,0"_s, u"appear 1,0"_s}));
+        deck->move(1, 20);
+        QVERIFY(!deck->instance(1));
+        QCOMPARE(deck->instance(20)->context, first);
+    }
+
+    void folder()
+    {
+        deck->assign(5, u"t.plain"_s);
+        deck->assign(3, CoreActions::Folder);
+        const QString root = deck->page().id;
+        backend->log.clear();
+        device->press(3);
+        QVERIFY(deck->page().isFolder());
+        QCOMPARE(backend->log, QStringList{u"disappear 5,0"_s});
+        QCOMPARE(deck->instance(0)->action, QString(CoreActions::Back));
+        device->release(3);
+        deck->assign(7, u"t.plain"_s);
+        QCOMPARE(deck->profile().pages.size(), 2);
+        tap(0);
+        QCOMPARE(deck->page().id, root);
+        QCOMPARE(deck->folderSize(3), 1);
+
+        tap(3);
+        deck->assign(4, CoreActions::Folder); // nested
+        tap(0);
+        QCOMPARE(deck->profile().pages.size(), 3);
+        deck->clear(3);
+        QCOMPARE(deck->profile().pages.size(), 1);
+        QCOMPARE(deck->page().id, root);
+    }
+
+    void releaseReachesTheActionThatWasPressed()
+    {
+        deck->assign(2, u"t.plain"_s);
+        deck->addPage();
+        const QString second = deck->page().id;
+        deck->turnPage(1);
+        QVERIFY(deck->page().id != second);
+        backend->log.clear();
+        device->press(2);
+        deck->goToPage(second);
+        deck->assign(2, u"t.toggle"_s);
+        device->release(2);
+        QCOMPARE(backend->log, (QStringList{u"down 0"_s, u"disappear 2,0"_s, u"appear 2,0"_s, u"up 0"_s}));
+        QCOMPARE(deck->instance(2)->state, 0); // the new action must not toggle
+    }
+
+    void pages()
+    {
+        const QString first = deck->page().id;
+        deck->addPage();
+        deck->addPage();
+        QCOMPARE(deck->profile().pageOrder().size(), 3);
+        deck->turnPage(1);
+        QCOMPARE(deck->page().id, first);
+        deck->turnPage(-1);
+        deck->removePage(deck->page().id);
+        QCOMPARE(deck->profile().pageOrder().size(), 2);
+        deck->goToPage(first);
+        deck->assign(0, u"t.plain"_s);
+        deck->removePage(first);
+        deck->removePage(deck->page().id);
+        QCOMPARE(deck->profile().pageOrder().size(), 1); // never without a page
+        QVERIFY(deck->page().keys.isEmpty());
+    }
+
+    void actionsChangeTheirKey()
+    {
+        deck->assign(0, u"t.plain"_s);
+        const QString context = deck->instance(0)->context;
+        const QImage before = device->keyImage(0);
+        Q_EMIT backend->titleRequested(context, u"hello"_s, -1);
+        const QImage titled = device->keyImage(0);
+        QVERIFY(titled != before);
+        KeyAppearance own;
+        own.title = u"mine"_s;
+        deck->setAppearance(0, 0, own);
+        const QImage mine = device->keyImage(0);
+        QVERIFY(mine != titled);
+        Q_EMIT backend->titleRequested(context, u"other"_s, -1);
+        QCOMPARE(device->keyImage(0), mine); // the user's title wins
+        deck->setAppearance(0, 0, KeyAppearance());
+        Q_EMIT backend->titleRequested(context, {}, -1);
+        QCOMPARE(device->keyImage(0), before);
+        Q_EMIT backend->titleRequested(u"stranger"_s, u"x"_s, -1);
+        Q_EMIT backend->stateRequested(context, 7);
+        QCOMPARE(deck->instance(0)->state, 0);
+
+        Q_EMIT backend->feedbackRequested(context, true);
+        QVERIFY(device->keyImage(0) != before);
+        QTRY_COMPARE(device->keyImage(0), before);
+    }
+
+    void changesReachHiddenPages()
+    {
+        deck->assign(0, u"t.toggle"_s);
+        const QString context = deck->instance(0)->context;
+        deck->addPage();
+        Q_EMIT backend->stateRequested(context, 1);
+        Q_EMIT backend->settingsRequested(context, {{u"a"_s, 5}});
+        deck->turnPage(1);
+        QCOMPARE(deck->instance(0)->state, 1);
+        QCOMPARE(deck->instance(0)->settings["a"_L1].toInt(), 5);
+    }
+
+    void editorSettings()
+    {
+        deck->assign(0, u"t.plain"_s);
+        backend->log.clear();
+        deck->setSettings(0, {{u"a"_s, 3}});
+        deck->setSettings(0, {{u"a"_s, 3}});
+        QCOMPARE(backend->log, QStringList{u"settings 3"_s});
+    }
+
+    void survivesRestart()
+    {
+        deck->assign(4, u"t.toggle"_s);
+        const QString context = deck->instance(4)->context;
+        KeyAppearance look;
+        look.title = u"Größe 🎧"_s;
+        look.style.color = QColor(1, 2, 3);
+        look.style.alignment = TitleStyle::Alignment::Top;
+        deck->setAppearance(4, 1, look);
+        deck->setSettings(4, {{u"a"_s, 9}});
+        deck->setBrightness(33);
+        tap(4);
+        deck->createProfile(u"Games"_s);
+        deck->assign(0, CoreActions::Folder);
+        const QString games = deck->profile().id;
+
+        open();
+        QCOMPARE(device->brightness(), 33);
+        QCOMPARE(deck->profile().id, games);
+        QCOMPARE(deck->profile().pages.size(), 2);
+        for (const Profile &profile : deck->profiles()) {
+            if (profile.id != games) {
+                deck->switchProfile(profile.id);
+                break;
+            }
+        }
+        QCOMPARE(deck->instance(4)->context, context);
+        QCOMPARE(deck->instance(4)->state, 1);
+        QCOMPARE(deck->instance(4)->appearance.at(1), look);
+        QCOMPARE(deck->instance(4)->settings["a"_L1].toInt(), 9);
+    }
+
+    void profileKeys()
+    {
+        const QString first = deck->profile().id;
+        const QString second = deck->createProfile(u"Two"_s);
+        deck->assign(0, DeckActions::SwitchProfile);
+        tap(0); // not configured: shows an alert and stays
+        QCOMPARE(deck->profile().id, second);
+        deck->setSettings(0, {{u"profile"_s, first}});
+        tap(0);
+        QCOMPARE(deck->profile().id, first);
+        QVERIFY(deck->removeProfile(second));
+        QVERIFY(!deck->removeProfile(first));
+        open();
+        QCOMPARE(deck->profiles().size(), 1);
+    }
+
+    void brightnessKey()
+    {
+        deck->setBrightness(20);
+        deck->assign(0, DeckActions::Brightness);
+        deck->setSettings(0, {{u"mode"_s, u"decrease"_s}, {u"value"_s, 50}});
+        tap(0);
+        QCOMPARE(device->brightness(), 5);
+    }
+
+    void brokenProfileIsKept()
+    {
+        deck->assign(0, u"t.plain"_s);
+        deck->saveNow();
+        const QDir decks(dir->filePath(u"decks/fake-xl"_s));
+        const QString name = decks.entryList({u"*.profile.json"_s}).value(0);
+        deck.reset();
+        QFile file(decks.filePath(name));
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write("{ not json");
+        file.close();
+        open();
+        QVERIFY(deck->page().keys.isEmpty());
+        QCOMPARE(decks.entryList({u"*.broken-*"_s}).size(), 1);
+    }
+
+    void removedPluginKeepsItsKeys()
+    {
+        deck->assign(0, u"t.plain"_s);
+        deck->setSettings(0, {{u"a"_s, 1}});
+        registry->remove(u"test"_s);
+        QVERIFY(deck->instance(0));
+        tap(0);
+        backend = static_cast<RecordingBackend *>(registry->add(std::make_unique<RecordingBackend>()));
+        QCOMPARE(backend->log, QStringList{u"appear 0,0"_s});
+        QCOMPARE(deck->instance(0)->settings["a"_L1].toInt(), 1);
+    }
+
+    void pasteGetsNewIdentity()
+    {
+        deck->assign(0, u"t.plain"_s);
+        QVERIFY(deck->paste(1, *deck->instance(0)));
+        QVERIFY(deck->instance(0)->context != deck->instance(1)->context);
+        deck->assign(2, CoreActions::Folder);
+        QVERIFY(!deck->paste(3, *deck->instance(2)));
+    }
+
+    void followsApps()
+    {
+        open();
+        const QString first = deck->profile().id;
+        const QString second = deck->createProfile(u"Second"_s);
+        const QString game = deck->createProfile(u"Game"_s);
+        deck->addApp(u"org.example.game"_s);
+        deck->addApp(u"other.game"_s);
+        QVERIFY(deck->switchProfile(second));
+
+        deck->followApp({u"org.example.GAME"_s, u"x"_s});
+        QCOMPARE(deck->profile().id, game);
+        deck->followApp({u"org.example.text"_s});
+        QCOMPARE(deck->profile().id, second); // the last one that is not linked
+        deck->switchProfile(first);
+        deck->followApp({u"org.example.text"_s});
+        QCOMPARE(deck->profile().id, first); // the user's choice stays
+
+        // Chosen by hand, a linked profile stays until another app comes to the front.
+        deck->switchProfile(game);
+        QCOMPARE(deck->profile().id, game);
+        deck->followApp({});
+        QCOMPARE(deck->profile().id, first);
+
+        // The link survives a restart, which begins with a profile that is not linked.
+        deck->followApp({u"other.game"_s});
+        QCOMPARE(deck->profile().id, game);
+        open();
+        QCOMPARE(deck->profile().id, first);
+        deck->followApp({u"other.game"_s});
+        QCOMPARE(deck->profile().id, game);
+
+        // An app that moves to another profile leaves the old one.
+        deck->switchProfile(second);
+        deck->addApp(u"other.game"_s);
+        deck->switchProfile(first);
+        deck->followApp({u"other.game"_s});
+        QCOMPARE(deck->profile().id, second);
+        deck->removeApp(u"other.game"_s);
+        deck->switchProfile(first);
+        deck->followApp({u"other.game"_s});
+        QCOMPARE(deck->profile().id, first);
+
+        // With every profile linked there is nowhere to go.
+        deck->removeProfile(first);
+        deck->removeProfile(second);
+        QCOMPARE(deck->profile().id, game);
+        deck->followApp({u"org.example.text"_s});
+        QCOMPARE(deck->profile().id, game);
+    }
+};
+
+QTEST_MAIN(TestDeckController)
+#include "tst_deckcontroller.moc"

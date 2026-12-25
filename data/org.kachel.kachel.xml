@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-streamdeck-plugin">
+    <comment>Stream Deck plugin</comment>
+    <comment xml:lang="de">Stream-Deck-Plugin</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.streamDeckPlugin"/>
+  </mime-type>
+  <mime-type type="application/x-streamdeck-profile">
+    <comment>Stream Deck profile</comment>
+    <comment xml:lang="de">Stream-Deck-Profil</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.streamDeckProfile"/>
+    <glob pattern="*.streamDeckProfilesBackup"/>
+  </mime-type>
+</mime-info>

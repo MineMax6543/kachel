@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import QtQuick
+import QtQuick.Controls as QQC2
+import org.kde.kirigami as Kirigami
+import org.kachel.ui
+
+/** The keys of the deck, laid out as on the device. */
+Item {
+    id: root
+
+    required property DragItem dragItem
+
+    signal removeRequested(int key)
+
+    readonly property int columns: Math.max(App.keys.columns, 1)
+    readonly property int rows: Math.max(App.keys.rows, 1)
+    readonly property int cellSize: Math.floor(Math.min(width / columns, height / rows, Kirigami.Units.gridUnit * 7))
+
+    GridView {
+        id: grid
+
+        objectName: "grid"
+        anchors.centerIn: parent
+        width: root.cellSize * root.columns
+        height: root.cellSize * root.rows
+        cellWidth: root.cellSize
+        cellHeight: root.cellSize
+        interactive: false
+        activeFocusOnTab: true
+        keyNavigationEnabled: true
+        model: App.keys
+
+        // Not a binding: the view changes its index by itself, for example with the arrow keys.
+        Component.onCompleted: currentIndex = App.editor.key
+        onCurrentIndexChanged: App.editor.key = currentIndex
+
+        Connections {
+            target: App.editor
+
+            function onKeyChanged(): void {
+                grid.currentIndex = App.editor.key;
+            }
+        }
+
+        Keys.onPressed: event => {
+            const occupied = App.editor.occupied;
+            if (event.key === Qt.Key_Delete && occupied) {
+                root.removeRequested(App.editor.key);
+            } else if (event.matches(StandardKey.Copy) && occupied) {
+                App.copyKey(App.editor.key);
+            } else if (event.matches(StandardKey.Paste) && App.canPaste && App.editor.key >= 0) {
+                App.pasteKey(App.editor.key);
+            } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                App.openFolder(App.editor.key);
+            } else if (event.key === Qt.Key_Backspace && App.inFolder) {
+                App.leaveFolder();
+            } else {
+                return;
+            }
+            event.accepted = true;
+        }
+
+        delegate: Item {
+            id: cell
+
+            required property int index
+            required property var image
+            required property bool occupied
+            required property string name
+            required property bool isFolder
+
+            readonly property bool selected: GridView.isCurrentItem
+
+            objectName: "key" + index
+            width: grid.cellWidth
+            height: grid.cellHeight
+
+            Accessible.role: Accessible.Button
+            Accessible.name: i18nc("@info:whatsthis column, row, content", "Column %1, row %2: %3", index % root.columns + 1, Math.floor(index / root.columns) + 1, name)
+            Accessible.selected: selected
+
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: Kirigami.Units.smallSpacing / 2
+                radius: width * 0.15
+                color: "transparent"
+                border.width: 2
+                border.color: dropArea.containsDrag ? Kirigami.Theme.positiveTextColor : cell.selected ? Kirigami.Theme.highlightColor : hover.hovered ? Kirigami.Theme.disabledTextColor : "transparent"
+            }
+
+            KeyImage {
+                anchors.fill: parent
+                anchors.margins: Kirigami.Units.smallSpacing / 2 + 4
+                image: cell.image
+                opacity: dragHandler.active ? 0.4 : 1
+            }
+
+            HoverHandler {
+                id: hover
+            }
+
+            TapHandler {
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                onTapped: (point, button) => {
+                    App.editor.key = cell.index;
+                    grid.forceActiveFocus(Qt.MouseFocusReason);
+                    if (button === Qt.RightButton) {
+                        menu.popup();
+                    }
+                }
+                onDoubleTapped: (point, button) => {
+                    if (button === Qt.LeftButton) {
+                        App.openFolder(cell.index);
+                    }
+                }
+            }
+
+            DragHandler {
+                id: dragHandler
+
+                target: null
+                enabled: cell.occupied
+                onActiveChanged: active ? root.dragItem.begin(cell.image, "", cell.index) : root.dragItem.finish()
+                onCentroidChanged: {
+                    if (active) {
+                        root.dragItem.moveTo(centroid.scenePosition);
+                    }
+                }
+            }
+
+            DropArea {
+                id: dropArea
+
+                anchors.fill: parent
+                onEntered: drag => {
+                    // Besides actions and keys, picture files can be dropped on keys in use.
+                    drag.accepted = drag.keys.includes("kachel") || (drag.hasUrls && cell.occupied && !/\.streamDeckPlugin$/i.test(drag.urls[0]));
+                }
+                onDropped: drop => {
+                    App.editor.key = cell.index;
+                    if (drop.hasUrls) {
+                        App.editor.setImageFile(drop.urls[0]);
+                    } else if (root.dragItem.fromKey >= 0) {
+                        App.move(root.dragItem.fromKey, cell.index);
+                    } else {
+                        App.assign(cell.index, root.dragItem.action);
+                    }
+                    drop.accept();
+                }
+            }
+
+            QQC2.Menu {
+                id: menu
+
+                QQC2.MenuItem {
+                    text: i18nc("@action:inmenu", "Open Folder")
+                    icon.name: "document-open-folder"
+                    visible: cell.isFolder
+                    height: visible ? implicitHeight : 0
+                    onTriggered: App.openFolder(cell.index)
+                }
+                QQC2.MenuItem {
+                    text: i18nc("@action:inmenu", "Copy")
+                    icon.name: "edit-copy"
+                    enabled: cell.occupied && !cell.isFolder
+                    onTriggered: App.copyKey(cell.index)
+                }
+                QQC2.MenuItem {
+                    text: i18nc("@action:inmenu", "Paste")
+                    icon.name: "edit-paste"
+                    enabled: App.canPaste
+                    onTriggered: App.pasteKey(cell.index)
+                }
+                QQC2.MenuSeparator {}
+                QQC2.MenuItem {
+                    text: i18nc("@action:inmenu", "Delete")
+                    icon.name: "edit-delete"
+                    enabled: cell.occupied
+                    onTriggered: root.removeRequested(cell.index)
+                }
+            }
+        }
+    }
+}

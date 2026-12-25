@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Kachel
+GenericName=Deck Controller
+GenericName[de]=Deck-Steuerung
+Comment=Set up the keys of a Stream Deck
+Comment[de]=Die Tasten eines Stream Decks einrichten
+Exec=kachel %u
+Icon=kachel
+Terminal=false
+Categories=Qt;KDE;Utility;
+Keywords=stream deck;streamdeck;macro;keys;elgato;
+Keywords[de]=stream deck;streamdeck;makro;tasten;elgato;
+MimeType=application/x-streamdeck-plugin;application/x-streamdeck-profile;x-scheme-handler/streamdeck;
+StartupNotify=true
+SingleMainWindow=true

@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "core/profile.h"
+
+#include <QPointer>
+#include <QUrl>
+#include <QVariantMap>
+#include <QtQmlIntegration>
+
+#include <functional>
+
+class ActionRegistry;
+class DeckController;
+class ProfileStore;
+
+/** The selected key as the editor sees it. */
+class KeyEditor : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    QML_UNCREATABLE("Provided by App")
+    Q_PROPERTY(int key READ key WRITE setKey NOTIFY keyChanged)
+    Q_PROPERTY(bool occupied READ occupied NOTIFY changed)
+    Q_PROPERTY(QString context READ context NOTIFY changed)
+    Q_PROPERTY(QString actionName READ actionName NOTIFY changed)
+    Q_PROPERTY(QString category READ category NOTIFY changed)
+    Q_PROPERTY(bool missing READ missing NOTIFY changed)
+    Q_PROPERTY(QStringList stateNames READ stateNames NOTIFY changed)
+    Q_PROPERTY(int stateIndex READ stateIndex WRITE setStateIndex NOTIFY changed)
+    Q_PROPERTY(bool titleEditable READ titleEditable NOTIFY changed)
+    Q_PROPERTY(QString title READ title WRITE setTitle NOTIFY changed)
+    Q_PROPERTY(bool titleVisible READ titleVisible WRITE setTitleVisible NOTIFY changed)
+    Q_PROPERTY(int titleAlignment READ titleAlignment WRITE setTitleAlignment NOTIFY changed)
+    Q_PROPERTY(QColor titleColor READ titleColor WRITE setTitleColor NOTIFY changed)
+    Q_PROPERTY(int titleSize READ titleSize WRITE setTitleSize NOTIFY changed)
+    Q_PROPERTY(bool titleBold READ titleBold WRITE setTitleBold NOTIFY changed)
+    Q_PROPERTY(bool titleItalic READ titleItalic WRITE setTitleItalic NOTIFY changed)
+    Q_PROPERTY(bool titleUnderline READ titleUnderline WRITE setTitleUnderline NOTIFY changed)
+    Q_PROPERTY(bool hasOwnImage READ hasOwnImage NOTIFY changed)
+    Q_PROPERTY(QVariantMap settings READ settings WRITE setSettings NOTIFY changed)
+    Q_PROPERTY(QUrl settingsComponent READ settingsComponent NOTIFY changed)
+    /** The context of the key if its settings are edited on a web page, otherwise empty. */
+    Q_PROPERTY(QString settingsPage READ settingsPage NOTIFY settingsPageChanged)
+public:
+    KeyEditor(ActionRegistry *registry, ProfileStore *store, QObject *parent = nullptr);
+
+    void setDeck(DeckController *deck);
+
+    int key() const;
+    void setKey(int key);
+    bool occupied() const;
+    QString context() const;
+    QString actionName() const;
+    QString category() const;
+    bool missing() const;
+    QStringList stateNames() const;
+    int stateIndex() const;
+    void setStateIndex(int index);
+    bool titleEditable() const;
+    QString title() const;
+    void setTitle(const QString &title);
+    bool titleVisible() const;
+    void setTitleVisible(bool visible);
+    int titleAlignment() const;
+    void setTitleAlignment(int alignment);
+    QColor titleColor() const;
+    void setTitleColor(const QColor &color);
+    int titleSize() const;
+    void setTitleSize(int size);
+    bool titleBold() const;
+    void setTitleBold(bool bold);
+    bool titleItalic() const;
+    void setTitleItalic(bool italic);
+    bool titleUnderline() const;
+    void setTitleUnderline(bool underline);
+    bool hasOwnImage() const;
+    QVariantMap settings() const;
+    void setSettings(const QVariantMap &settings);
+    QUrl settingsComponent() const;
+    QString settingsPage() const;
+
+    /** Uses a picture file on the key. Returns false if it is not a readable picture. */
+    Q_INVOKABLE bool setImageFile(const QUrl &file);
+    Q_INVOKABLE void setImageIcon(const QString &name);
+    Q_INVOKABLE void resetImage();
+
+Q_SIGNALS:
+    void keyChanged();
+    void changed();
+    void settingsPageChanged();
+
+private:
+    const ActionInstance *instance() const;
+    KeyAppearance appearance() const;
+    void modify(const std::function<void(KeyAppearance &)> &change);
+
+    ActionRegistry *const m_registry;
+    ProfileStore *const m_store;
+    QPointer<DeckController> m_deck;
+    int m_key = -1;
+    int m_state = 0;
+    QString m_settingsPage;
+};

@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Scripted</title>
+<body style="color: #ddd; font: 14px sans-serif">
+<p>Settings of <b id="context"></b></p>
+<label>Name <input id="name"></label>
+<pre id="log"></pre>
+<script>
+    // Tells the plugin about everything it receives, so that tests can see it.
+    let socket, context;
+    const send = message => socket.send(JSON.stringify(message));
+    function connectElgatoStreamDeckSocket(port, uuid, event, info, actionInfo) {
+        context = uuid;
+        const action = JSON.parse(actionInfo);
+        document.getElementById("context").textContent = uuid;
+        document.getElementById("name").value = action.payload.settings.name ?? "";
+        socket = new WebSocket(`ws://127.0.0.1:${port}`);
+        socket.onopen = () => {
+            send({ event, uuid });
+            send({ event: "sendToPlugin", context, action: action.action, payload: { page: "ready", settings: action.payload.settings } });
+        };
+        socket.onmessage = ({ data }) => {
+            document.getElementById("log").textContent += data + "\n";
+            const message = JSON.parse(data);
+            if (message.event !== "sendToPropertyInspector") {
+                send({ event: "sendToPlugin", context, action: action.action, payload: { page: "got", message } });
+            }
+        };
+        document.getElementById("name").oninput = input => send({ event: "setSettings", context, payload: { name: input.target.value } });
+    }
+</script>

@@ -1,0 +1,705 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Drives the real window with simulated input. Set KACHEL_SHOTS to a folder to get screenshots.
+#include "actions/deckactions.h"
+#include "core/coreactions.h"
+#include "core/deckmanager.h"
+#include "device/fakedevice.h"
+#include "fakemixer.h"
+#include "kde/desktopactions.h"
+#include "kde/mediaactions.h"
+#include "kde/systemactions.h"
+#include "statistics.h"
+#include "pluginhost/pluginhost.h"
+#include "ui/app.h"
+#include "ui/desktop.h"
+
+#include <KLocalizedQmlContext>
+#include <KLocalizedString>
+
+#include <QApplication>
+#include <QJsonDocument>
+#include <QQmlApplicationEngine>
+#include <QQuickItem>
+#include <QQuickStyle>
+#include <QQuickWindow>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QtQml/qqmlextensionplugin.h>
+#include <QtWebEngineQuick>
+
+Q_IMPORT_QML_PLUGIN(org_kachel_uiPlugin)
+
+using namespace Qt::StringLiterals;
+
+/** Lets JavaScript hand a value to a C++ function. */
+class Receiver : public QObject
+{
+    Q_OBJECT
+public:
+    explicit Receiver(std::function<void(const QVariant &)> function)
+        : m_function(std::move(function))
+    {
+    }
+    Q_INVOKABLE void take(const QVariant &value)
+    {
+        m_function(value);
+    }
+
+private:
+    std::function<void(const QVariant &)> m_function;
+};
+
+class TestUi : public QObject
+{
+    Q_OBJECT
+
+    std::unique_ptr<QTemporaryDir> dir;
+    std::unique_ptr<ProfileStore> store;
+    FakeMixer mixer;
+    std::unique_ptr<ActionRegistry> registry;
+    std::unique_ptr<PluginHost> plugins;
+    std::unique_ptr<DeckManager> decks;
+    std::unique_ptr<App> controller;
+    std::unique_ptr<QQmlApplicationEngine> engine;
+    QStringList warnings;
+    QQuickWindow *window = nullptr;
+
+    DeckController *deck() const
+    {
+        return decks->decks().value(0);
+    }
+
+    static QQuickItem *findItem(QQuickItem *parent, const QString &name)
+    {
+        if (parent->objectName() == name) {
+            return parent;
+        }
+        const auto children = parent->childItems();
+        for (QQuickItem *child : children) {
+            if (QQuickItem *found = findItem(child, name)) {
+                return found;
+            }
+        }
+        return nullptr;
+    }
+
+    QQuickItem *item(const QString &name) const
+    {
+        QQuickItem *found = nullptr;
+        (void)QTest::qWaitFor([&] {
+            found = findItem(window->contentItem(), name);
+            return found != nullptr;
+        }, 3000);
+        if (!found) {
+            qWarning() << "No item" << name;
+        }
+        return found;
+    }
+
+    QPoint center(const QString &name) const
+    {
+        const QQuickItem *target = item(name);
+        return target ? target->mapToScene(QPointF(target->width() / 2, target->height() / 2)).toPoint() : QPoint();
+    }
+
+    void drag(const QString &from, const QString &to)
+    {
+        const QPoint start = center(from);
+        const QPoint end = center(to);
+        QTest::mousePress(window, Qt::LeftButton, {}, start);
+        for (int i = 1; i <= 10; ++i) {
+            QTest::mouseMove(window, start + (end - start) * i / 10, 10);
+        }
+        QTest::mouseRelease(window, Qt::LeftButton, {}, end, 10);
+        QTest::qWait(30);
+    }
+
+    void click(const QString &name)
+    {
+        // Keeps separate clicks from being taken for a double click.
+        QTest::qWait(QApplication::doubleClickInterval() + 20);
+        QTest::mouseClick(window, Qt::LeftButton, {}, center(name));
+        QTest::qWait(30);
+    }
+
+    /** The payloads that the settings pages of the scripted plugin sent to it. */
+    QList<QJsonObject> fromPages(const QString &context = {}) const
+    {
+        QList<QJsonObject> payloads;
+        QFile file(dir->filePath(u"plugins/dev.kachel.scripted.sdPlugin/received.jsonl"_s));
+        if (file.open(QIODevice::ReadOnly)) {
+            const auto lines = file.readAll().split('\n');
+            for (const QByteArray &line : lines) {
+                const QJsonObject message = QJsonDocument::fromJson(line).object();
+                if (message["event"_L1] == "sendToPlugin"_L1 && (context.isEmpty() || message["context"_L1] == context)) {
+                    payloads.append(message["payload"_L1].toObject());
+                }
+            }
+        }
+        return payloads;
+    }
+
+    static QString scriptedPlugin()
+    {
+        return QStringLiteral(TEST_PLUGINS "/streamed.streamDeckPlugin");
+    }
+
+    void installScriptedPlugin()
+    {
+        QVERIFY(plugins->install(PluginInstaller::inspect(scriptedPlugin())));
+        QTRY_COMPARE(plugins->plugins().first()->status(), PluginBackend::Status::Running);
+    }
+
+    QVariant runInPage(const QString &script)
+    {
+        QVariant result;
+        bool done = false;
+        const QJSValue callback = engine->newQObject(new Receiver([&](const QVariant &value) {
+            result = value;
+            done = true;
+        })).property(u"take"_s);
+        QMetaObject::invokeMethod(item(u"pluginPage"_s), "runJavaScript", Q_ARG(QString, script), Q_ARG(QJSValue, callback));
+        (void)QTest::qWaitFor([&] {
+            return done;
+        });
+        return result;
+    }
+
+    void type(const QString &text)
+    {
+        for (const QChar letter : text) {
+            QTest::keyClick(window, letter.toLatin1());
+        }
+    }
+
+    void shot(const QString &name)
+    {
+        const QString folder = qEnvironmentVariable("KACHEL_SHOTS");
+        if (!folder.isEmpty()) {
+            QTest::qWait(400);
+            window->grabWindow().save(folder + u'/' + name + u".png"_s);
+        }
+    }
+
+private Q_SLOTS:
+    void init()
+    {
+        dir = std::make_unique<QTemporaryDir>();
+        store = std::make_unique<ProfileStore>(dir->path());
+        registry = std::make_unique<ActionRegistry>();
+        registry->add(std::make_unique<DeckActions>());
+        registry->add(std::make_unique<DesktopActions>(dir->filePath(u"token"_s)));
+        registry->add(std::make_unique<MediaActions>(&mixer));
+        registry->add(std::make_unique<SystemActions>());
+        Desktop::setMixer(&mixer);
+        plugins = std::make_unique<PluginHost>(registry.get(), PluginHost::Paths{dir->filePath(u"plugins"_s), dir->filePath(u"settings"_s), dir->filePath(u"logs"_s), QString()});
+        decks = std::make_unique<DeckManager>(store.get(), registry.get());
+        plugins->setDecks(decks.get());
+        plugins->start();
+        controller = std::make_unique<App>(decks.get(), registry.get(), store.get(), plugins.get());
+        engine = std::make_unique<QQmlApplicationEngine>();
+        warnings.clear();
+        connect(engine.get(), &QQmlEngine::warnings, this, [this](const QList<QQmlError> &errors) {
+            for (const QQmlError &error : errors) {
+                warnings.append(error.toString());
+            }
+        });
+        KLocalization::setupLocalizedContext(engine.get());
+        engine->loadFromModule("org.kachel.ui", "Main");
+        window = qobject_cast<QQuickWindow *>(engine->rootObjects().value(0));
+        QVERIFY(window);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+    }
+
+    void cleanup()
+    {
+        engine.reset();
+        controller.reset();
+        decks.reset();
+        plugins.reset();
+        registry.reset();
+        QCOMPARE(warnings, QStringList());
+    }
+
+    void deckAppearsAndGoes()
+    {
+        QVERIFY(!controller->hasDeck());
+        shot(u"no-deck"_s);
+        decks->addVirtualDeck();
+        QVERIFY(controller->hasDeck());
+        QVERIFY(item(u"key31"_s));
+    }
+
+    void unplugWhileEditing()
+    {
+        decks->addVirtualDeck();
+        drag(u"action:kachel.website"_s, u"key6"_s);
+        QCOMPARE(controller->editor()->key(), 6);
+        Q_EMIT deck()->device()->disconnected();
+        QTRY_VERIFY(!controller->hasDeck());
+        QTest::qWait(50);
+        decks->addVirtualDeck();
+        QVERIFY(controller->hasDeck());
+        QVERIFY(deck()->instance(6));
+        click(u"key6"_s);
+        QCOMPARE(controller->editor()->key(), 6);
+        QVERIFY(item(u"urlField"_s));
+    }
+
+    void buildAPage()
+    {
+        decks->addVirtualDeck();
+        drag(u"action:kachel.website"_s, u"key10"_s);
+        QVERIFY(deck()->instance(10));
+        QCOMPARE(deck()->instance(10)->action, u"kachel.website"_s);
+        QCOMPARE(controller->editor()->key(), 10);
+
+        click(u"titleField"_s);
+        for (const char c : {'K', 'D', 'E'}) {
+            QTest::keyClick(window, c);
+        }
+        QCOMPARE(deck()->instance(10)->appearance.first().title.toUpper(), u"KDE"_s);
+        click(u"urlField"_s);
+        for (const char c : {'k', 'd', 'e', '.', 'o', 'r', 'g'}) {
+            QTest::keyClick(window, c);
+        }
+        QCOMPARE(deck()->instance(10)->settings["url"_L1].toString(), u"kde.org"_s);
+
+        const QString context = deck()->instance(10)->context;
+        drag(u"key10"_s, u"key3"_s);
+        QVERIFY(!deck()->instance(10));
+        QCOMPARE(deck()->instance(3)->context, context);
+        QCOMPARE(controller->editor()->key(), 3);
+
+        drag(u"action:kachel.brightness"_s, u"key0"_s);
+        drag(u"action:kachel.page.next"_s, u"key31"_s);
+        drag(u"action:kachel.profile.switch"_s, u"key8"_s);
+        shot(u"editor"_s);
+
+        // Dropping next to the deck changes nothing.
+        const auto before = deck()->page().keys.size();
+        drag(u"key3"_s, u"titleField"_s);
+        QCOMPARE(deck()->page().keys.size(), before);
+
+        click(u"key3"_s);
+        QTest::keyClick(window, Qt::Key_C, Qt::ControlModifier);
+        QTest::keyClick(window, Qt::Key_Right);
+        QTest::keyClick(window, Qt::Key_V, Qt::ControlModifier);
+        QVERIFY(deck()->instance(4));
+        QTest::keyClick(window, Qt::Key_Delete);
+        QVERIFY(!deck()->instance(4));
+    }
+
+    void folders()
+    {
+        decks->addVirtualDeck();
+        drag(u"action:kachel.folder"_s, u"key5"_s);
+        QTest::qWait(QApplication::doubleClickInterval() + 20);
+        QTest::mouseDClick(window, Qt::LeftButton, {}, center(u"key5"_s));
+        QTRY_VERIFY(controller->inFolder());
+        drag(u"action:kachel.website"_s, u"key12"_s);
+        shot(u"folder"_s);
+        auto *device = static_cast<FakeDevice *>(deck()->device());
+        device->press(0);
+        device->release(0);
+        QVERIFY(!controller->inFolder());
+
+        // A folder in use is only deleted after a question.
+        click(u"key5"_s);
+        QTest::keyClick(window, Qt::Key_Delete);
+        QTest::qWait(300);
+        QVERIFY(deck()->instance(5));
+        shot(u"delete-folder"_s);
+    }
+
+    void titlePosition()
+    {
+        decks->addVirtualDeck();
+        drag(u"action:kachel.website"_s, u"key0"_s);
+        const auto alignment = [this] {
+            return int(deck()->instance(0)->appearance.first().style.alignment);
+        };
+        const auto shown = [this] {
+            QList<bool> checked;
+            for (int i = 0; i < 3; ++i) {
+                checked << item(u"alignment"_s + QString::number(i))->property("checked").toBool();
+            }
+            return checked;
+        };
+        QCOMPARE(shown(), (QList<bool>{false, false, true}));
+        click(u"alignment0"_s);
+        QCOMPARE(alignment(), 0);
+        QCOMPARE(shown(), (QList<bool>{true, false, false}));
+        click(u"alignment0"_s); // choosing it again must not unselect it
+        QCOMPARE(shown(), (QList<bool>{true, false, false}));
+        drag(u"action:kachel.website"_s, u"key1"_s); // a new key shows its own values
+        QCOMPARE(shown(), (QList<bool>{false, false, true}));
+    }
+
+    void linkProfileToApp()
+    {
+        decks->addVirtualDeck();
+        const QString home = controller->profileId();
+        controller->createProfile(u"Browser"_s);
+        const QString browser = controller->profileId();
+        QVERIFY(home != browser);
+        auto *dialog = engine->rootObjects().first()->findChild<QObject *>(u"profileAppsDialog"_s);
+        QVERIFY(dialog);
+        QMetaObject::invokeMethod(dialog, "open");
+        QVERIFY(item(u"profileApps"_s));
+        controller->addProfileApp(u"org.example.browser"_s);
+        QCOMPARE(controller->profileApps().size(), 1);
+        QTest::qWait(300);
+        shot(u"profile-apps"_s);
+
+        controller->setActiveApp(u"org.example.editor"_s, {});
+        QCOMPARE(controller->profileId(), home);
+        controller->setActiveApp(u"org.example.Browser"_s, u"browser"_s);
+        QCOMPARE(controller->profileId(), browser);
+        controller->setActiveApp({}, {});
+        QCOMPARE(controller->profileId(), home);
+        QCOMPARE(controller->otherApps(), (QStringList{u"org.example.Browser"_s, u"org.example.editor"_s}));
+    }
+
+    void desktopActions()
+    {
+        decks->addVirtualDeck();
+        const auto settings = [this](int key) {
+            return deck()->instance(key)->settings;
+        };
+        drag(u"action:kachel.app"_s, u"key0"_s);
+        click(u"appButton"_s);
+        QVERIFY(item(u"appSearch"_s));
+        QTest::qWait(300);
+        shot(u"choose-app"_s);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTest::qWait(300);
+
+        drag(u"action:kachel.command"_s, u"key1"_s);
+        click(u"commandField"_s);
+        for (const char c : {'l', 's'}) {
+            QTest::keyClick(window, c);
+        }
+        QCOMPARE(settings(1)["command"_L1].toString(), u"ls"_s);
+
+        drag(u"action:kachel.hotkey"_s, u"key2"_s);
+        QMetaObject::invokeMethod(item(u"hotkeyRecorder"_s), "startCapturing");
+        QTest::qWait(50);
+        QTest::keyClick(window, Qt::Key_T, Qt::ControlModifier | Qt::AltModifier);
+        QTRY_COMPARE(settings(2)["keys"_L1].toString(), u"Ctrl+Alt+T"_s);
+        shot(u"hotkey"_s);
+
+        drag(u"action:kachel.text"_s, u"key3"_s);
+        click(u"textField"_s);
+        QTest::keyClick(window, 'x');
+        QTest::keyClick(window, Qt::Key_Return);
+        QTest::keyClick(window, 'y');
+        QCOMPARE(settings(3)["text"_L1].toString(), u"x\ny"_s);
+        shot(u"type-text"_s);
+
+        drag(u"action:kachel.open"_s, u"key4"_s);
+        click(u"pathField"_s);
+        for (const char c : {'~', '/'}) {
+            QTest::keyClick(window, c);
+        }
+        QCOMPARE(settings(4)["path"_L1].toString(), u"~/"_s);
+
+        drag(u"action:kachel.desktop"_s, u"key5"_s);
+        click(u"targetBox"_s);
+        QTest::keyClick(window, Qt::Key_Down);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(settings(5)["mode"_L1].toString(), u"previous"_s);
+
+        drag(u"action:kachel.shortcut"_s, u"key6"_s);
+        QVERIFY(item(u"shortcutGroup"_s));
+        drag(u"action:kachel.activity"_s, u"key7"_s);
+        QVERIFY(item(u"targetBox"_s));
+        shot(u"desktop-actions"_s);
+    }
+
+    void mediaActions()
+    {
+        decks->addVirtualDeck();
+        controller->assign(0, u"kachel.media"_s);
+        click(u"key0"_s);
+        QVERIFY(item(u"mediaCommand"_s));
+        controller->assign(1, u"kachel.nowplaying"_s);
+        click(u"key1"_s);
+        click(u"key2"_s);
+        controller->assign(2, u"kachel.volume"_s);
+        QTRY_COMPARE(item(u"volumeTarget"_s)->property("count").toInt(), 2);
+        QTRY_COMPARE(item(u"volumeTarget"_s)->property("count").toInt(), 3); // the app comes later
+        click(u"volumeTarget"_s);
+        QTest::keyClick(window, Qt::Key_Down);
+        QTest::keyClick(window, Qt::Key_Down);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(deck()->instance(2)->settings["target"_L1].toString(), u"Music"_s);
+        mixer.names = {u"Browser"_s, u"Music"_s};
+        Q_EMIT mixer.changed();
+        QTRY_COMPARE(item(u"volumeTarget"_s)->property("count").toInt(), 4);
+        QCOMPARE(item(u"volumeTarget"_s)->property("displayText").toString(), u"Music"_s);
+        controller->assign(3, u"kachel.volume"_s);
+        click(u"key3"_s);
+        click(u"volumeCommand"_s);
+        QTest::keyClick(window, Qt::Key_End);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(deck()->instance(3)->settings["command"_L1].toString(), u"mute"_s);
+        click(u"key2"_s);
+        shot(u"media-actions"_s);
+    }
+
+    void systemActions()
+    {
+        Statistics statistics;
+        if (!statistics.start()) {
+            QSKIP("ksystemstats is not installed");
+        }
+        decks->addVirtualDeck();
+        for (int key = 0; key < 3; ++key) {
+            controller->assign(key, u"kachel.sensor"_s);
+        }
+        const auto choose = [this](const QString &key, const QString &text, const QString &sensor) {
+            click(key);
+            click(u"sensorButton"_s);
+            QTRY_VERIFY(item(u"sensorSearch"_s)->hasActiveFocus());
+            type(text);
+            QTest::qWait(300); // a pause in typing chooses nothing
+            shot(u"sensor-search"_s);
+            QCOMPARE(item(u"sensorSearch"_s)->property("text").toString(), text);
+            click("sensor:"_L1 + sensor);
+            QTRY_VERIFY(!findItem(window->contentItem(), u"sensorList"_s));
+        };
+        choose(u"key1"_s, u"memory usage"_s, u"memory/physical/usedPercent"_s);
+        QTRY_COMPARE(deck()->instance(1)->settings["sensor"_L1].toString(), u"memory/physical/usedPercent"_s);
+        QCOMPARE(deck()->instance(1)->settings["name"_L1].toString(), u"Memory usage"_s);
+        choose(u"key2"_s, u"network download"_s, u"network/all/download"_s);
+        QTRY_COMPARE(deck()->instance(2)->settings["sensor"_L1].toString(), u"network/all/download"_s);
+        click(u"sensorLabel"_s);
+        type(u"Net"_s);
+        QTRY_COMPARE(deck()->instance(2)->settings["label"_L1].toString(), u"Net"_s);
+        QTest::qWait(3500);
+        shot(u"system-actions"_s);
+        click(u"sensorButton"_s);
+        QTRY_VERIFY(item(u"sensorSearch"_s)->hasActiveFocus());
+        QTest::qWait(300);
+        shot(u"sensor-picker"_s);
+    }
+
+    void autostart()
+    {
+        decks->addVirtualDeck();
+        const QString path = qEnvironmentVariable("XDG_CONFIG_HOME") + "/autostart/org.kachel.kachel.desktop"_L1;
+        QVERIFY(path.contains("tests"_L1));
+        QFile::remove(path);
+        QVERIFY(!App::autostart());
+        click(u"menuButton"_s);
+        click(u"autostartItem"_s);
+        QTRY_VERIFY(App::autostart());
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QByteArray text = file.readAll();
+        QVERIFY2(text.contains("Exec=" + QCoreApplication::applicationFilePath().toUtf8() + " --background\n"), text.constData());
+        click(u"menuButton"_s);
+        QTRY_VERIFY(item(u"autostartItem"_s)->property("checked").toBool());
+        shot(u"menu"_s);
+        click(u"autostartItem"_s);
+        QTRY_VERIFY(!App::autostart());
+        QVERIFY(!file.exists());
+    }
+
+    void importProfile()
+    {
+        decks->addVirtualDeck();
+        const QUrl file = QUrl::fromLocalFile(QStringLiteral(TEST_PLUGINS "/dev.kachel.scripted.sdPlugin/profiles/bundled.streamDeckProfile"));
+        controller->importProfiles(file);
+        QCOMPARE(controller->profileName(), u"Bundled"_s);
+        QCOMPARE(controller->pages().size(), 2);
+        const QVariantMap report = controller->importReport();
+        QVERIFY2(report[u"text"_s].toString().contains(u"2 keys"_s), qPrintable(report[u"text"_s].toString()));
+        QCOMPARE(report[u"notes"_s].toStringList().size(), 1);
+        QTest::qWait(300);
+        shot(u"import-profile"_s);
+        controller->dismissImportReport();
+        controller->importProfiles(file);
+        QCOMPARE(controller->profileName(), u"Bundled (2)"_s);
+        QCOMPARE(controller->profiles().size(), 3);
+        controller->importProfiles(QUrl::fromLocalFile(scriptedPlugin()));
+        QCOMPARE(controller->profiles().size(), 3);
+        QVERIFY(controller->importReport()[u"notes"_s].toStringList().isEmpty());
+        QTest::qWait(300);
+        // The files of others, for looking at the result.
+        const QString sample = qEnvironmentVariable("KACHEL_SAMPLE_PROFILE");
+        if (!sample.isEmpty()) {
+            controller->importProfiles(QUrl::fromLocalFile(sample));
+            QTest::qWait(300);
+            shot(u"import-sample-report"_s);
+            controller->dismissImportReport();
+            QTest::qWait(400);
+            shot(u"import-sample"_s);
+        }
+    }
+
+    void installPlugin()
+    {
+        decks->addVirtualDeck();
+        click(u"pluginsButton"_s);
+        QVERIFY(item(u"pluginList"_s));
+        shot(u"plugins-empty"_s);
+        controller->plugins()->open(QUrl::fromLocalFile(scriptedPlugin()));
+        QTest::qWait(300);
+        shot(u"plugins-install"_s);
+        QVERIFY(plugins->plugins().isEmpty()); // not before the user agrees
+        controller->plugins()->installCandidate();
+        QTRY_COMPARE(plugins->plugins().size(), 1);
+        QVERIFY(controller->plugins()->candidate().isEmpty());
+        QVERIFY(item(u"plugin:dev.kachel.scripted"_s));
+        QTRY_COMPARE(plugins->plugins().first()->status(), PluginBackend::Status::Running);
+        QTest::qWait(300);
+        shot(u"plugins-installed"_s);
+        controller->plugins()->remove(u"dev.kachel.scripted"_s);
+        QTRY_VERIFY(controller->plugins()->installed().isEmpty());
+
+        QFile broken(dir->filePath(u"broken.streamDeckPlugin"_s));
+        QVERIFY(broken.open(QIODevice::WriteOnly) && broken.write("nonsense") > 0);
+        broken.close();
+        controller->plugins()->open(QUrl::fromLocalFile(broken.fileName()));
+        QVERIFY(controller->plugins()->candidate().isEmpty());
+        QVERIFY(!controller->plugins()->failure().isEmpty());
+        QTest::qWait(300);
+        shot(u"plugins-failure"_s);
+    }
+
+    void settingsPageFollowsKey()
+    {
+        decks->addVirtualDeck();
+        installScriptedPlugin();
+        QVERIFY(deck()->assign(0, u"dev.kachel.scripted.one"_s));
+        QVERIFY(deck()->assign(1, u"dev.kachel.scripted.one"_s));
+        deck()->setSettings(0, {{u"name"_s, u"first"_s}});
+        deck()->setSettings(1, {{u"name"_s, u"second"_s}});
+        const QString first = deck()->instance(0)->context;
+        const QString second = deck()->instance(1)->context;
+
+        click(u"key0"_s);
+        QTRY_COMPARE_WITH_TIMEOUT(fromPages(first).size(), 1, 20000);
+        QCOMPARE(fromPages(first).first()["settings"_L1].toObject()["name"_L1], u"first"_s);
+        shot(u"settings-page"_s);
+
+        // A plugin that updates its key all the time must not disturb the page.
+        for (int i = 0; i < 30; ++i) {
+            Q_EMIT plugins->plugins().first()->titleRequested(first, QString::number(i), -1);
+            QTest::qWait(5);
+        }
+        QTest::qWait(200);
+        QCOMPARE(fromPages(first).size(), 1);
+
+        // Another key with the same action gets a page of its own.
+        click(u"key1"_s);
+        QTRY_COMPARE_WITH_TIMEOUT(fromPages(second).size(), 1, 10000);
+        QCOMPARE(fromPages(second).first()["settings"_L1].toObject()["name"_L1], u"second"_s);
+
+        // Type into the page like a user would.
+        const QVariantList field = runInPage(u"(() => { const r = document.getElementById('name').getBoundingClientRect(); return [r.x + r.width - 5, r.y + r.height / 2]; })()"_s).toList();
+        QCOMPARE(field.size(), 2);
+        const QPoint spot = item(u"pluginPage"_s)->mapToScene(QPointF(field[0].toReal(), field[1].toReal())).toPoint();
+        QTest::mouseClick(window, Qt::LeftButton, {}, spot);
+        QTRY_COMPARE(runInPage(u"document.activeElement.id"_s).toString(), u"name"_s);
+        QTest::keyClick(window, Qt::Key_X);
+        QTRY_COMPARE(deck()->instance(1)->settings["name"_L1].toString(), u"secondx"_s);
+        QCOMPARE(deck()->instance(0)->settings["name"_L1].toString(), u"first"_s);
+
+        // Chosen files report their full path.
+        QCOMPARE(runInPage(uR"((() => {
+            const input = document.createElement("input");
+            input.type = "file";
+            const data = new DataTransfer();
+            data.items.add(new File(["x"], "a b.png"));
+            input.files = data.files;
+            const before = input.value;
+            kachelChosenFiles["a b.png"] = "/home/me/a b.png";
+            return before + "|" + input.value;
+        })())"_s)
+                     .toString(),
+                 u"C:\\fakepath\\a b.png|C:\\fakepath\\%2Fhome%2Fme%2Fa%20b.png"_s);
+
+        // A key without a page, then back.
+        click(u"key9"_s);
+        QTest::qWait(100);
+        click(u"key0"_s);
+        QTRY_COMPARE_WITH_TIMEOUT(fromPages(first).size(), 2, 10000);
+    }
+
+    /** Not run by default: set KACHEL_REAL_PLUGINS to a folder with *.streamDeckPlugin files. */
+    void realPlugins()
+    {
+        const QDir folder(qEnvironmentVariable("KACHEL_REAL_PLUGINS"));
+        if (qEnvironmentVariableIsEmpty("KACHEL_REAL_PLUGINS")) {
+            QSKIP("KACHEL_REAL_PLUGINS is not set");
+        }
+        decks->addVirtualDeck();
+        const QFileInfoList files = folder.entryInfoList({u"*.streamDeckPlugin"_s}, QDir::Files);
+        int key = 0;
+        for (const QFileInfo &file : files) {
+            const PluginPackage package = PluginInstaller::inspect(file.filePath());
+            qInfo() << file.fileName() << package.error << package.detail << "foreign parts:" << package.foreignParts;
+            if (package.error != PluginPackage::Error::None) {
+                continue;
+            }
+            QVERIFY(plugins->install(package));
+            for (const ActionDefinition &action : package.manifest.actions) {
+                if (action.supportsKeys && key < deck()->device()->keyCount()) {
+                    QVERIFY(deck()->assign(key++, action.uuid));
+                }
+            }
+        }
+        QTest::qWait(3000);
+        shot(u"real-before"_s);
+        auto *device = static_cast<FakeDevice *>(deck()->device());
+        for (int i = 0; i < key; ++i) {
+            const QImage before = device->keyImage(i);
+            device->press(i);
+            QTest::qWait(50);
+            device->release(i);
+            QTest::qWait(700);
+            qInfo() << i << deck()->instance(i)->action << (device->keyImage(i) == before ? "same picture" : "picture changed");
+        }
+        shot(u"real-after"_s);
+        for (int i = 0; i < key; ++i) {
+            controller->editor()->setKey(i);
+            if (controller->editor()->settingsPage().isEmpty()) {
+                continue;
+            }
+            QTest::qWait(1500);
+            shot(u"real-page-%1"_s.arg(i));
+        }
+        for (const PluginBackend *plugin : plugins->plugins()) {
+            qInfo() << plugin->manifest().uuid << plugin->status() << plugin->problem();
+            QCOMPARE(plugin->status(), PluginBackend::Status::Running);
+        }
+    }
+
+    void pagesAndSearch()
+    {
+        decks->addVirtualDeck();
+        click(u"addPage"_s);
+        QCOMPARE(controller->pages().size(), 2);
+        click(u"actionSearch"_s);
+        for (const char c : {'w', 'e', 'b'}) {
+            QTest::keyClick(window, c);
+        }
+        QTRY_COMPARE(controller->actions()->rowCount(), 1);
+    }
+};
+
+int main(int argc, char **argv)
+{
+    QtWebEngineQuick::initialize();
+    QApplication app(argc, argv);
+    KLocalizedString::setApplicationDomain("kachel");
+    QQuickStyle::setStyle(u"org.kde.desktop"_s);
+    TestUi test;
+    return QTest::qExec(&test, argc, argv);
+}
+
+#include "tst_ui.moc"

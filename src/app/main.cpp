@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "actions/deckactions.h"
+#include "app/mainwindow.h"
+#include "core/deckmanager.h"
+#include "kde/activewindow.h"
+#include "kde/desktopactions.h"
+#include "kde/mediaactions.h"
+#include "kde/pulsemixer.h"
+#include "kde/systemactions.h"
+#include "pluginhost/pluginhost.h"
+#include "ui/app.h"
+#include "ui/desktop.h"
+#include "version.h"
+
+#include <KAboutData>
+#include <KCrash>
+#include <KDBusService>
+#include <KIconTheme>
+#include <KLocalizedString>
+#include <KSignalHandler>
+#include <KStatusNotifierItem>
+
+#include <QApplication>
+#include <QCommandLineParser>
+#include <QMenu>
+#include <QFileInfo>
+#include <QQuickStyle>
+#include <QStandardPaths>
+#include <QtQml/qqmlextensionplugin.h>
+#include <QtWebEngineQuick>
+
+#include <csignal>
+
+Q_IMPORT_QML_PLUGIN(org_kachel_uiPlugin)
+
+using namespace Qt::StringLiterals;
+
+namespace
+{
+PluginHost::Paths pluginPaths()
+{
+    const auto below = [](QStandardPaths::StandardLocation location, QLatin1StringView folder) {
+        return QStandardPaths::writableLocation(location) + "/kachel/"_L1 + folder;
+    };
+    return {
+        .plugins = below(QStandardPaths::GenericDataLocation, "plugins"_L1),
+        .settings = below(QStandardPaths::GenericConfigLocation, "plugins"_L1),
+        .logs = below(QStandardPaths::GenericStateLocation, "logs"_L1),
+        // Next to the app when it runs from its build folder.
+        .webHost = QStandardPaths::findExecutable(u"kachel-webplugin"_s, {QCoreApplication::applicationDirPath(), QStringLiteral(KACHEL_LIBEXEC_DIR)}),
+    };
+}
+}
+
+int main(int argc, char **argv)
+{
+    KIconTheme::initTheme();
+    QtWebEngineQuick::initialize(); // only prepares; the browser starts with the first settings page
+    QApplication app(argc, argv);
+    KLocalizedString::setApplicationDomain("kachel");
+
+    KAboutData about(u"kachel"_s,
+                     i18nc("@title", "Kachel"),
+                     QStringLiteral(KACHEL_VERSION),
+                     i18n("Deck controller for KDE Plasma"),
+                     KAboutLicense::GPL_V3);
+    about.setOrganizationDomain("kachel.org");
+    about.setDesktopFileName(u"org.kachel.kachel"_s);
+    KAboutData::setApplicationData(about);
+    KCrash::initialize();
+    QApplication::setWindowIcon(QIcon::fromTheme(u"kachel"_s, QIcon(u":/kachel.svg"_s)));
+    QApplication::setQuitOnLastWindowClosed(false);
+    if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE")) {
+        QQuickStyle::setStyle(u"org.kde.desktop"_s);
+    }
+
+    QCommandLineParser parser;
+    const QCommandLineOption background(u"background"_s, i18n("Start in the system tray without opening the window."));
+    const QCommandLineOption virtualDeck(u"virtual-deck"_s, i18n("Use a simulated deck instead of a real one."));
+    parser.addOptions({background, virtualDeck});
+    parser.addPositionalArgument(u"address"_s, i18n("A plugin or profile to install, or a streamdeck:// address for a plugin."), u"[address]"_s);
+    about.setupCommandLine(&parser);
+    parser.process(app);
+    about.processCommandLine(&parser);
+
+    // A second start only brings up the window of the first.
+    KDBusService service(KDBusService::Unique);
+
+    PulseMixer mixer;
+    Desktop::setMixer(&mixer);
+    ActionRegistry registry;
+    registry.add(std::make_unique<DeckActions>());
+    registry.add(std::make_unique<DesktopActions>(QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + "/kachel/keyboard-permission"_L1));
+    registry.add(std::make_unique<MediaActions>(&mixer));
+    registry.add(std::make_unique<SystemActions>());
+    ProfileStore store(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + u"/kachel"_s);
+    // Outlives the decks, so that plugins hear about their keys going away. The actions of
+    // plugins must be known before a deck shows its first page.
+    PluginHost plugins(&registry, pluginPaths());
+    plugins.load();
+    DeckManager decks(&store, &registry);
+    plugins.setDecks(&decks);
+    if (parser.isSet(virtualDeck)) {
+        decks.addVirtualDeck();
+    } else {
+        decks.start();
+    }
+
+    plugins.start();
+
+    App controller(&decks, &registry, &store, &plugins);
+    ActiveWindow activeWindow;
+    QObject::connect(&activeWindow, &ActiveWindow::changed, &controller, &App::setActiveApp);
+    activeWindow.start();
+    MainWindow window;
+    // Returns whether there was an address that needs no window.
+    const auto openAddress = [&](const QStringList &addresses, const QString &folder) {
+        const QUrl url = addresses.isEmpty() ? QUrl() : QUrl::fromUserInput(addresses.first(), folder, QUrl::AssumeLocalFile);
+        if (url.scheme() == "streamdeck"_L1) {
+            plugins.openDeepLink(url);
+            return true;
+        }
+        if (PluginPanel::isPluginFile(url)) {
+            controller.plugins()->open(url);
+        } else if (App::isProfileFile(url)) {
+            controller.importProfiles(url);
+        }
+        return false;
+    };
+    QObject::connect(&service, &KDBusService::activateRequested, &window, [&](const QStringList &arguments, const QString &folder) {
+        QCommandLineParser again;
+        again.addOptions({background, virtualDeck});
+        again.addPositionalArgument(u"address"_s, {});
+        again.parse(arguments);
+        if (!openAddress(again.positionalArguments(), folder)) {
+            window.show();
+        }
+    });
+
+    // Quitting properly lets the deck return to its logo instead of showing dead keys.
+    KSignalHandler::self()->watchSignal(SIGINT);
+    KSignalHandler::self()->watchSignal(SIGTERM);
+    QObject::connect(KSignalHandler::self(), &KSignalHandler::signalReceived, &app, &QCoreApplication::quit);
+
+    auto *menu = new QMenu; // the tray icon takes ownership
+    menu->addAction(QIcon::fromTheme(u"configure"_s), i18nc("@action:inmenu", "Open Kachel"), &window, &MainWindow::show);
+    QAction *autostart = menu->addAction(i18nc("@option:check", "Start at Login"), &controller, &App::setAutostart);
+    autostart->setCheckable(true);
+    QObject::connect(menu, &QMenu::aboutToShow, autostart, [autostart] {
+        autostart->setChecked(App::autostart());
+    });
+    menu->addAction(QIcon::fromTheme(u"application-exit"_s), i18nc("@action:inmenu", "Quit"), &app, &QCoreApplication::quit);
+    KStatusNotifierItem tray(u"kachel"_s);
+    tray.setCategory(KStatusNotifierItem::Hardware);
+    tray.setStatus(KStatusNotifierItem::Active);
+    tray.setTitle(about.displayName());
+    tray.setToolTipTitle(about.displayName());
+    tray.setIconByPixmap(QApplication::windowIcon());
+    tray.setStandardActionsEnabled(false);
+    tray.setContextMenu(menu);
+    QObject::connect(&tray, &KStatusNotifierItem::activateRequested, &window, &MainWindow::toggle);
+
+    const bool handled = openAddress(parser.positionalArguments(), QDir::currentPath());
+    if (!parser.isSet(background) && !handled) {
+        window.show();
+    }
+    return app.exec();
+}

@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "core/profile.h"
+#include "ui/actionlistmodel.h"
+#include "ui/keyeditor.h"
+#include "ui/keygridmodel.h"
+#include "ui/pluginpanel.h"
+
+#include <QPointer>
+#include <QVariantList>
+#include <QtQmlIntegration>
+
+#include <optional>
+
+class ActionRegistry;
+class DeckController;
+class DeckManager;
+class ProfileStore;
+class QQmlEngine;
+class QJSEngine;
+
+/** What the interface knows about the app: the chosen deck, its profiles, pages and keys. */
+class App : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    QML_SINGLETON
+    Q_PROPERTY(bool hasDeck READ hasDeck NOTIFY deckChanged)
+    Q_PROPERTY(QStringList deckNames READ deckNames NOTIFY decksChanged)
+    Q_PROPERTY(int deckIndex READ deckIndex WRITE setDeckIndex NOTIFY deckChanged)
+    Q_PROPERTY(QString problemTitle READ problemTitle NOTIFY problemChanged)
+    Q_PROPERTY(QString problemText READ problemText NOTIFY problemChanged)
+    /** Objects with id and name. */
+    Q_PROPERTY(QVariantList profiles READ profiles NOTIFY structureChanged)
+    Q_PROPERTY(QString profileId READ profileId NOTIFY structureChanged)
+    Q_PROPERTY(QString profileName READ profileName NOTIFY structureChanged)
+    /** Apps linked to the current profile: objects with id, name and icon. */
+    Q_PROPERTY(QVariantList profileApps READ profileApps NOTIFY structureChanged)
+    /** Apps seen in front that are not in the start menu. */
+    Q_PROPERTY(QStringList otherApps READ otherApps NOTIFY otherAppsChanged)
+    Q_PROPERTY(QStringList pages READ pages NOTIFY structureChanged)
+    Q_PROPERTY(QString pageId READ pageId NOTIFY pageChanged)
+    Q_PROPERTY(bool inFolder READ inFolder NOTIFY pageChanged)
+    Q_PROPERTY(int brightness READ brightness WRITE setBrightness NOTIFY brightnessChanged)
+    Q_PROPERTY(bool autostart READ autostart WRITE setAutostart NOTIFY autostartChanged)
+    Q_PROPERTY(bool canPaste READ canPaste NOTIFY canPasteChanged)
+    Q_PROPERTY(KeyGridModel *keys READ keys CONSTANT)
+    Q_PROPERTY(ActionFilterModel *actions READ actions CONSTANT)
+    Q_PROPERTY(KeyEditor *editor READ editor CONSTANT)
+    Q_PROPERTY(PluginPanel *plugins READ plugins CONSTANT)
+    /** How the last import went: title, text and a list of notes. Empty once read. */
+    Q_PROPERTY(QVariantMap importReport READ importReport NOTIFY importReportChanged)
+public:
+    App(DeckManager *decks, ActionRegistry *registry, ProfileStore *store, PluginHost *plugins, QObject *parent = nullptr);
+    ~App() override;
+
+    static App *create(QQmlEngine *, QJSEngine *);
+
+    bool hasDeck() const;
+    QStringList deckNames() const;
+    int deckIndex() const;
+    void setDeckIndex(int index);
+    QString problemTitle() const;
+    QString problemText() const;
+    QVariantList profiles() const;
+    QString profileId() const;
+    QString profileName() const;
+    QVariantList profileApps() const;
+    QStringList otherApps() const;
+    QStringList pages() const;
+    QString pageId() const;
+    bool inFolder() const;
+    int brightness() const;
+    void setBrightness(int percent);
+    bool canPaste() const;
+    KeyGridModel *keys();
+    ActionFilterModel *actions();
+    KeyEditor *editor();
+    PluginPanel *plugins();
+    QVariantMap importReport() const;
+
+    static bool isProfileFile(const QUrl &file);
+
+    /** Tells all decks which app is in front. */
+    void setActiveApp(const QString &appId, const QString &windowClass);
+
+    Q_INVOKABLE void switchProfile(const QString &id);
+    Q_INVOKABLE void createProfile(const QString &name);
+    Q_INVOKABLE void renameProfile(const QString &name);
+    Q_INVOKABLE void removeProfile();
+    /** Adds the profiles in a file made by Elgato's app and shows the first one. */
+    Q_INVOKABLE void importProfiles(const QUrl &file);
+    /** Whether the app starts at login. */
+    static bool autostart();
+    void setAutostart(bool enabled);
+    Q_INVOKABLE void dismissImportReport();
+    Q_INVOKABLE void addProfileApp(const QString &app);
+    Q_INVOKABLE void removeProfileApp(const QString &app);
+
+    Q_INVOKABLE void goToPage(const QString &id);
+    Q_INVOKABLE void addPage();
+    Q_INVOKABLE void removePage();
+    /** Whether removing the current page would lose keys. */
+    Q_INVOKABLE bool pageHasKeys() const;
+    Q_INVOKABLE void leaveFolder();
+    Q_INVOKABLE void openFolder(int key);
+
+    Q_INVOKABLE void assign(int key, const QString &action);
+    Q_INVOKABLE void move(int from, int to);
+    Q_INVOKABLE void clearKey(int key);
+    Q_INVOKABLE int folderSize(int key) const;
+    Q_INVOKABLE void copyKey(int key);
+    Q_INVOKABLE void pasteKey(int key);
+
+Q_SIGNALS:
+    void decksChanged();
+    void deckChanged();
+    void problemChanged();
+    void structureChanged();
+    void pageChanged();
+    void brightnessChanged();
+    void canPasteChanged();
+    void otherAppsChanged();
+    void importReportChanged();
+    void autostartChanged();
+
+private:
+    void select(DeckController *deck);
+
+    static App *s_instance;
+    void report(const QString &title, const QString &text, const QStringList &notes = {});
+
+    DeckManager *const m_decks;
+    ActionRegistry *const m_registry;
+    ProfileStore *const m_store;
+    QPointer<DeckController> m_deck;
+    KeyGridModel m_keys;
+    ActionFilterModel m_actions;
+    KeyEditor m_editor;
+    PluginPanel m_plugins;
+    std::optional<ActionInstance> m_clipboard;
+    QStringList m_activeApp;
+    QStringList m_otherApps;
+    QVariantMap m_importReport;
+};

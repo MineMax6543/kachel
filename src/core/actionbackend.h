@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "core/actiondefinition.h"
+#include "core/profile.h"
+
+#include <QJsonObject>
+#include <QObject>
+#include <QUrl>
+
+/** What actions may do to the deck they are on. */
+class DeckNavigator
+{
+public:
+    virtual ~DeckNavigator() = default;
+
+    virtual void openFolder(const QString &page) = 0;
+    virtual void leaveFolder() = 0;
+    /** Moves by @p offset normal pages and wraps around. */
+    virtual void turnPage(int offset) = 0;
+    virtual bool switchProfile(const QString &profile) = 0;
+    virtual int brightness() const = 0;
+    virtual void setBrightness(int percent) = 0;
+};
+
+struct ActionEvent {
+    QString context;
+    QString action;
+    QString device;
+    int column = 0;
+    int row = 0;
+    int state = 0;
+    QJsonObject settings;
+    QJsonObject resources; ///< files the action refers to, by a name of its choice
+    QString title; ///< as typed by the user, may be empty
+    TitleStyle style;
+    DeckNavigator *deck = nullptr; ///< valid only during the call
+};
+
+/**
+ * A source of actions: either built into the app or a plugin. Key events come in through the
+ * virtual functions; everything an action wants to show or change goes out through signals.
+ */
+class ActionBackend : public QObject
+{
+    Q_OBJECT
+public:
+    using QObject::QObject;
+
+    virtual QString id() const = 0;
+    virtual QString category() const = 0;
+    virtual QList<ActionDefinition> actions() const = 0;
+    /** Turns an image named in an action definition into an ImageLoader reference. */
+    virtual QString resolveImage(const QString &image) const
+    {
+        return image;
+    }
+    /** A QML component for the settings of an action, or an empty URL. */
+    virtual QUrl settingsComponent(const QString &action) const
+    {
+        Q_UNUSED(action)
+        return {};
+    }
+    /** Whether the settings of an action are edited on a web page instead. */
+    virtual bool hasSettingsPage(const QString &action) const
+    {
+        Q_UNUSED(action)
+        return false;
+    }
+
+    virtual void appear(const ActionEvent &event)
+    {
+        Q_UNUSED(event)
+    }
+    virtual void disappear(const ActionEvent &event)
+    {
+        Q_UNUSED(event)
+    }
+    virtual void keyDown(const ActionEvent &event)
+    {
+        Q_UNUSED(event)
+    }
+    virtual void keyUp(const ActionEvent &event)
+    {
+        Q_UNUSED(event)
+    }
+    /** The user changed the settings in the editor. */
+    virtual void settingsEdited(const ActionEvent &event)
+    {
+        Q_UNUSED(event)
+    }
+    /** The user changed the title or how it looks. */
+    virtual void titleEdited(const ActionEvent &event)
+    {
+        Q_UNUSED(event)
+    }
+
+Q_SIGNALS:
+    // A state of -1 means every state. An empty title or image restores the default.
+    void titleRequested(const QString &context, const QString &title, int state);
+    void imageRequested(const QString &context, const QString &image, int state);
+    void stateRequested(const QString &context, int state);
+    void settingsRequested(const QString &context, const QJsonObject &settings);
+    void resourcesRequested(const QString &context, const QJsonObject &resources);
+    void feedbackRequested(const QString &context, bool ok);
+    void actionsChanged();
+};

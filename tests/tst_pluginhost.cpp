@@ -1,0 +1,437 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Runs real plugin programs from tests/plugins against a simulated deck.
+#include "core/actionregistry.h"
+#include "core/deckmanager.h"
+#include "device/fakedevice.h"
+#include "pluginhost/pluginhost.h"
+
+#include <QJsonDocument>
+#include <QSignalSpy>
+#include <QStandardPaths>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QWebSocket>
+
+#include <csignal>
+
+using namespace Qt::StringLiterals;
+using namespace std::chrono_literals;
+
+namespace
+{
+const QString One = u"dev.kachel.scripted.one"_s;
+const QString Two = u"dev.kachel.scripted.two"_s;
+
+void copyFolder(const QString &from, const QString &to)
+{
+    QDir().mkpath(to);
+    const QFileInfoList entries = QDir(from).entryInfoList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot);
+    for (const QFileInfo &entry : entries) {
+        const QString target = to + u'/' + entry.fileName();
+        entry.isDir() ? copyFolder(entry.filePath(), target) : void(QFile::copy(entry.filePath(), target));
+    }
+}
+}
+
+class TestPluginHost : public QObject
+{
+    Q_OBJECT
+
+    // Destroyed from the bottom up, as in the app.
+    std::unique_ptr<QTemporaryDir> dir;
+    std::unique_ptr<ProfileStore> store;
+    std::unique_ptr<ActionRegistry> registry;
+    std::unique_ptr<PluginHost> host;
+    std::unique_ptr<DeckManager> decks;
+
+    DeckController *deck() const
+    {
+        return decks->decks().value(0);
+    }
+    FakeDevice *device() const
+    {
+        return static_cast<FakeDevice *>(deck()->device());
+    }
+    PluginBackend *plugin() const
+    {
+        return host->plugins().value(0);
+    }
+
+    void setUp(const QString &name = u"dev.kachel.scripted"_s)
+    {
+        copyFolder(QStringLiteral(TEST_PLUGINS "/") + name + ".sdPlugin"_L1, dir->filePath(u"plugins/"_s + name + ".sdPlugin"_L1));
+        createHost();
+    }
+
+    void createHost()
+    {
+        registry = std::make_unique<ActionRegistry>();
+        host = std::make_unique<PluginHost>(registry.get(), PluginHost::Paths{dir->filePath(u"plugins"_s), dir->filePath(u"settings"_s), dir->filePath(u"logs"_s), QStringLiteral(WEB_HOST)});
+        host->setRestartDelays({50ms, 50ms});
+        host->load();
+        decks = std::make_unique<DeckManager>(store.get(), registry.get());
+        host->setDecks(decks.get());
+    }
+
+    void tearDown()
+    {
+        decks.reset();
+        host.reset();
+        registry.reset();
+    }
+
+    /** Everything the plugin got so far. */
+    QList<QJsonObject> received() const
+    {
+        QList<QJsonObject> messages;
+        QFile file(dir->filePath(u"plugins/dev.kachel.scripted.sdPlugin/received.jsonl"_s));
+        if (file.open(QIODevice::ReadOnly)) {
+            const auto lines = file.readAll().split('\n');
+            for (const QByteArray &line : lines) {
+                if (!line.isEmpty()) {
+                    messages.append(QJsonDocument::fromJson(line).object());
+                }
+            }
+        }
+        return messages;
+    }
+    QStringList events() const
+    {
+        QStringList names;
+        const auto messages = received();
+        for (const QJsonObject &message : messages) {
+            names.append(message["event"_L1].toString());
+        }
+        return names;
+    }
+    QJsonObject last(const QString &event) const
+    {
+        const auto messages = received();
+        const auto it = std::find_if(messages.rbegin(), messages.rend(), [&event](const QJsonObject &message) {
+            return message["event"_L1] == event;
+        });
+        return it == messages.rend() ? QJsonObject() : *it;
+    }
+    void tap(int key)
+    {
+        device()->press(key);
+        device()->release(key);
+    }
+    /** Has the plugin send messages, then waits until it has worked through them. */
+    void command(int key, const QJsonArray &send, const QJsonObject &more = {})
+    {
+        QJsonObject settings = more;
+        settings.insert(u"send"_s, send);
+        deck()->setSettings(key, settings);
+        const qsizetype before = events().count(u"keyUp"_s);
+        tap(key);
+        QTRY_COMPARE(events().count(u"keyUp"_s), before + 1);
+        QTest::qWait(60);
+    }
+
+private Q_SLOTS:
+    void init()
+    {
+        if (QStandardPaths::findExecutable(u"node"_s).isEmpty()) {
+            QSKIP("Node.js is not installed");
+        }
+        dir = std::make_unique<QTemporaryDir>();
+        store = std::make_unique<ProfileStore>(dir->filePath(u"config"_s));
+    }
+
+    void cleanup()
+    {
+        tearDown();
+    }
+
+    void startsWithKeysInPlace()
+    {
+        setUp();
+        decks->addVirtualDeck();
+        QVERIFY(deck()->assign(9, One));
+        const QImage before = device()->keyImage(9);
+        host->start();
+        QTRY_VERIFY(events().contains(u"titleParametersDidChange"_s));
+        QCOMPARE(events(), (QStringList{u"started"_s, u"deviceDidConnect"_s, u"willAppear"_s, u"titleParametersDidChange"_s}));
+        const QJsonObject info = received().first()["info"_L1].toObject();
+        QCOMPARE(info["devices"_L1].toArray().size(), 1);
+        QCOMPARE(info["plugin"_L1].toObject()["uuid"_L1], u"dev.kachel.scripted"_s);
+        const QJsonObject payload = last(u"willAppear"_s)["payload"_L1].toObject();
+        QCOMPARE(payload["coordinates"_L1].toObject(), (QJsonObject{{u"column"_s, 1}, {u"row"_s, 1}}));
+        QTRY_VERIFY(device()->keyImage(9) != before); // it set a title
+        QCOMPARE(plugin()->status(), PluginBackend::Status::Running);
+        QFile log(plugin()->log().path());
+        QVERIFY(log.open(QIODevice::ReadOnly) && log.readAll().contains("scripted plugin says hello"));
+    }
+
+    void deckComesAndGoes()
+    {
+        setUp();
+        decks->addVirtualDeck();
+        QVERIFY(deck()->assign(0, One));
+        Q_EMIT device()->disconnected();
+        QTRY_VERIFY(!deck());
+        host->start();
+        QTRY_COMPARE(plugin()->status(), PluginBackend::Status::Running);
+        QTest::qWait(50);
+        QCOMPARE(events(), QStringList{u"started"_s});
+
+        decks->addVirtualDeck();
+        QTRY_VERIFY(events().contains(u"titleParametersDidChange"_s));
+        QCOMPARE(events().sliced(1), (QStringList{u"deviceDidConnect"_s, u"willAppear"_s, u"titleParametersDidChange"_s}));
+        Q_EMIT device()->disconnected();
+        QTRY_VERIFY(events().contains(u"deviceDidDisconnect"_s));
+        QCOMPARE(events().sliced(4), (QStringList{u"willDisappear"_s, u"deviceDidDisconnect"_s}));
+    }
+
+    void settings()
+    {
+        setUp();
+        decks->addVirtualDeck();
+        QVERIFY(deck()->assign(0, One));
+        host->start();
+        QTRY_VERIFY(events().contains(u"willAppear"_s));
+        const QJsonArray send{
+            QJsonObject{{u"event"_s, u"setSettings"_s}, {u"context"_s, u"$context"_s}, {u"payload"_s, QJsonObject{{u"by"_s, u"plugin"_s}}}},
+            QJsonObject{{u"event"_s, u"getSettings"_s}, {u"context"_s, u"$context"_s}, {u"id"_s, u"request-1"_s}},
+            QJsonObject{{u"event"_s, u"setResources"_s}, {u"context"_s, u"$context"_s}, {u"payload"_s, QJsonObject{{u"file"_s, u"/x"_s}}}},
+        };
+        command(0, send);
+        QCOMPARE(deck()->instance(0)->settings, (QJsonObject{{u"by"_s, u"plugin"_s}}));
+        QCOMPARE(deck()->instance(0)->resources, (QJsonObject{{u"file"_s, u"/x"_s}}));
+        // One for the edit in command(), one as the reply. The plugin's own change is not echoed.
+        QCOMPARE(events().count(u"didReceiveSettings"_s), 2);
+        const QJsonObject reply = last(u"didReceiveSettings"_s);
+        QCOMPARE(reply["id"_L1], u"request-1"_s);
+        QCOMPARE(reply["payload"_L1].toObject()["settings"_L1].toObject(), (QJsonObject{{u"by"_s, u"plugin"_s}}));
+
+        KeyAppearance look = deck()->instance(0)->appearance.first();
+        look.title = u"Mine"_s;
+        deck()->setAppearance(0, 0, look);
+        QTRY_COMPARE(last(u"titleParametersDidChange"_s)["payload"_L1].toObject()["title"_L1].toString(), u"Mine"_s);
+    }
+
+    void globalSettings()
+    {
+        setUp();
+        decks->addVirtualDeck();
+        QVERIFY(deck()->assign(0, One));
+        host->start();
+        QTRY_VERIFY(events().contains(u"willAppear"_s));
+        command(0, {QJsonObject{{u"event"_s, u"setGlobalSettings"_s}, {u"context"_s, u"$plugin"_s}, {u"payload"_s, QJsonObject{{u"token"_s, u"secret"_s}}}}});
+        const QFileInfo file(dir->filePath(u"settings/dev.kachel.scripted.json"_s));
+        QVERIFY(file.exists());
+        QCOMPARE(file.permissions() & (QFile::ReadGroup | QFile::ReadOther), QFile::Permissions());
+
+        tearDown(); // and again, as after a restart
+        createHost();
+        decks->addVirtualDeck();
+        host->start();
+        QTRY_COMPARE(events().count(u"willAppear"_s), 2);
+        command(0, {QJsonObject{{u"event"_s, u"getGlobalSettings"_s}, {u"context"_s, u"$plugin"_s}, {u"id"_s, u"g"_s}}});
+        const QJsonObject reply = last(u"didReceiveGlobalSettings"_s);
+        QCOMPARE(reply["payload"_L1].toObject()["settings"_L1].toObject()["token"_L1], u"secret"_s);
+        QCOMPARE(reply["id"_L1], u"g"_s);
+
+        host->remove(u"dev.kachel.scripted"_s);
+        QVERIFY(!QFileInfo::exists(file.filePath()));
+        QVERIFY(!QFileInfo::exists(dir->filePath(u"plugins/dev.kachel.scripted.sdPlugin"_s)));
+        QVERIFY(deck()->instance(0)); // the key stays for when the plugin comes back
+    }
+
+    void onlyOwnKeys()
+    {
+        setUp();
+        decks->addVirtualDeck();
+        QVERIFY(deck()->assign(0, One));
+        // A key of another plugin, which is not installed.
+        ActionInstance foreign = *deck()->instance(0);
+        foreign.action = u"com.example.other"_s;
+        foreign.settings = {{u"password"_s, u"x"_s}};
+        QVERIFY(deck()->paste(1, foreign));
+        const QString context = deck()->instance(1)->context;
+        host->start();
+        QTRY_VERIFY(events().contains(u"willAppear"_s));
+        QSignalSpy urls(host.get(), &PluginHost::openUrlRequested);
+        const QImage before = device()->keyImage(1);
+        command(0,
+                {
+                    QJsonObject{{u"event"_s, u"getSettings"_s}, {u"context"_s, context}, {u"id"_s, u"steal"_s}},
+                    QJsonObject{{u"event"_s, u"setSettings"_s}, {u"context"_s, context}, {u"payload"_s, QJsonObject()}},
+                    QJsonObject{{u"event"_s, u"setTitle"_s}, {u"context"_s, context}, {u"payload"_s, QJsonObject{{u"title"_s, u"HA"_s}}}},
+                    QJsonObject{{u"event"_s, u"openUrl"_s}, {u"payload"_s, QJsonObject{{u"url"_s, u"file:///usr/bin/true"_s}}}},
+                    QJsonObject{{u"event"_s, u"openUrl"_s}, {u"payload"_s, QJsonObject{{u"url"_s, u"https://example.com/"_s}}}},
+                });
+        QCOMPARE(last(u"didReceiveSettings"_s)["id"_L1].toString(), QString()); // only the one from the edit in command()
+        QCOMPARE(deck()->instance(1)->settings, foreign.settings);
+        QCOMPARE(device()->keyImage(1), before);
+        QCOMPARE(urls.size(), 1);
+        QCOMPARE(urls[0][0].toUrl(), QUrl(u"https://example.com/"_s));
+    }
+
+    void statesAndImages()
+    {
+        setUp();
+        decks->addVirtualDeck();
+        QVERIFY(deck()->assign(4, Two));
+        host->start();
+        QTRY_VERIFY(events().contains(u"willAppear"_s));
+        QCOMPARE(last(u"willAppear"_s)["payload"_L1].toObject()["state"_L1], 0);
+        tap(4);
+        QCOMPARE(deck()->instance(4)->state, 1); // two states take turns by themselves
+        QTRY_COMPARE(events().count(u"keyUp"_s), 1);
+        const QString red = u"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'><rect width='1' height='1' fill='red'/></svg>"_s;
+        command(4,
+                {
+                    QJsonObject{{u"event"_s, u"setImage"_s}, {u"context"_s, u"$context"_s}, {u"payload"_s, QJsonObject{{u"image"_s, red}}}},
+                    QJsonObject{{u"event"_s, u"setTitle"_s}, {u"context"_s, u"$context"_s}, {u"payload"_s, QJsonObject{{u"title"_s, QString()}}}},
+                    QJsonObject{{u"event"_s, u"setState"_s}, {u"context"_s, u"$context"_s}, {u"payload"_s, QJsonObject{{u"state"_s, 1}}}},
+                });
+        QCOMPARE(deck()->instance(4)->state, 1);
+        QCOMPARE(device()->keyImage(4).pixelColor(48, 30), QColor(Qt::red));
+        // Without an image, the one from the manifest returns.
+        command(4, {QJsonObject{{u"event"_s, u"setImage"_s}, {u"context"_s, u"$context"_s}, {u"payload"_s, QJsonObject()}}});
+        QCOMPARE(device()->keyImage(4).pixelColor(48, 30), QColor(Qt::blue));
+    }
+
+    void crashAndRestart()
+    {
+        setUp();
+        decks->addVirtualDeck();
+        QVERIFY(deck()->assign(0, One));
+        host->start();
+        QTRY_VERIFY(events().contains(u"willAppear"_s));
+        const int firstPid = received().first()["pid"_L1].toInt();
+        QTRY_VERIFY(!device()->keyImage(0).isNull());
+        for (int run = 2; run <= 3; ++run) {
+            deck()->setSettings(0, {{u"exit"_s, 1}});
+            tap(0);
+            QTRY_COMPARE(plugin()->status(), PluginBackend::Status::Waiting);
+            tap(0); // nobody there: must not reach the next run
+            QTRY_COMPARE(events().count(u"willAppear"_s), run);
+        }
+        QCOMPARE(events().count(u"keyDown"_s), 2);
+        QVERIFY(last(u"started"_s)["pid"_L1].toInt() != firstPid);
+
+        tap(0);
+        QTRY_COMPARE(plugin()->status(), PluginBackend::Status::Failed); // no delays left
+        QVERIFY(!plugin()->problem().isEmpty());
+        plugin()->restart();
+        QTRY_COMPARE(plugin()->status(), PluginBackend::Status::Running);
+    }
+
+    void endsWithTheApp()
+    {
+        setUp();
+        host->start();
+        QTRY_COMPARE(plugin()->status(), PluginBackend::Status::Running);
+        const pid_t pid = received().first()["pid"_L1].toInt();
+        QCOMPARE(::kill(pid, 0), 0);
+        tearDown();
+        QCOMPARE(::kill(pid, 0), -1);
+    }
+
+    void settingsPage()
+    {
+        setUp();
+        decks->addVirtualDeck();
+        QVERIFY(deck()->assign(0, One));
+        host->start();
+        QTRY_VERIFY(events().contains(u"willAppear"_s));
+        const QString context = deck()->instance(0)->context;
+        QVERIFY(!host->openPage(u"unknown"_s));
+        const auto page = host->openPage(context);
+        QVERIFY(page);
+        QVERIFY(QFileInfo::exists(page->url.toLocalFile()));
+        const QJsonArray arguments = QJsonDocument::fromJson(page->script.section(u"..."_s, 1).chopped(1).toUtf8()).array();
+        QCOMPARE(arguments.size(), 5);
+
+        QWebSocket socket;
+        QSignalSpy texts(&socket, &QWebSocket::textMessageReceived);
+        const auto send = [&socket](const QJsonObject &message) {
+            socket.sendTextMessage(QString::fromUtf8(QJsonDocument(message).toJson()));
+        };
+        connect(&socket, &QWebSocket::connected, this, [&] {
+            send({{u"event"_s, arguments[2]}, {u"uuid"_s, arguments[1]}});
+        });
+        socket.open(QUrl(u"ws://127.0.0.1:"_s + arguments[0].toString()));
+        QTRY_VERIFY(events().contains(u"propertyInspectorDidAppear"_s));
+
+        // From the page to the plugin, without an echo.
+        send({{u"event"_s, u"setSettings"_s}, {u"context"_s, u"whatever"_s}, {u"payload"_s, QJsonObject{{u"by"_s, u"page"_s}}}});
+        QTRY_VERIFY(events().contains(u"didReceiveSettings"_s));
+        QCOMPARE(deck()->instance(0)->settings, (QJsonObject{{u"by"_s, u"page"_s}}));
+        QCOMPARE(texts.size(), 0);
+        send({{u"event"_s, u"sendToPlugin"_s}, {u"payload"_s, u"ping"_s}});
+        QTRY_COMPARE(texts.size(), 1);
+        QVERIFY(texts[0][0].toString().contains("sendToPropertyInspector"_L1));
+        QVERIFY(texts[0][0].toString().contains("ping"_L1));
+
+        // From the plugin to the page.
+        command(0, {QJsonObject{{u"event"_s, u"setSettings"_s}, {u"context"_s, u"$context"_s}, {u"payload"_s, QJsonObject{{u"by"_s, u"plugin"_s}}}}});
+        QTRY_COMPARE(texts.size(), 2);
+        QVERIFY(texts[1][0].toString().contains("didReceiveSettings"_L1));
+
+        QSignalSpy closed(&socket, &QWebSocket::disconnected);
+        host->closePage(context);
+        QVERIFY(closed.wait());
+        QTRY_VERIFY(events().contains(u"propertyInspectorDidDisappear"_s));
+    }
+
+    void bundledProfile()
+    {
+        setUp();
+        host->start();
+        decks->addVirtualDeck();
+        QVERIFY(deck()->assign(0, u"dev.kachel.scripted.one"_s));
+        QTRY_VERIFY(events().contains(u"willAppear"_s));
+        const QString home = deck()->profile().id;
+        const auto request = [this](const QJsonObject &payload) {
+            return QJsonObject{{u"event"_s, u"switchToProfile"_s}, {u"context"_s, u"$plugin"_s}, {u"device"_s, deck()->device()->id()}, {u"payload"_s, payload}};
+        };
+        command(0, {request({{u"profile"_s, u"profiles/bundled"_s}})});
+        QCOMPARE(deck()->profile().name, u"Bundled"_s);
+        QCOMPARE(deck()->profiles().size(), 2);
+        QCOMPARE(deck()->instance(0)->settings["bundled"_L1].toBool(), true);
+
+        command(0, {request({})}); // back to where it came from
+        QCOMPARE(deck()->profile().id, home);
+        command(0, {request({{u"profile"_s, u"profiles/bundled"_s}, {u"page"_s, 1}})});
+        QCOMPARE(deck()->profiles().size(), 2);
+        QVERIFY(deck()->instance(9));
+        deck()->switchProfile(home);
+        command(0, {request({{u"profile"_s, u"profiles/mini"_s}})}); // for another kind of deck
+        QCOMPARE(deck()->profile().id, home);
+    }
+
+    void deepLink()
+    {
+        setUp();
+        host->start();
+        QTRY_COMPARE(plugin()->status(), PluginBackend::Status::Running);
+        QVERIFY(!host->openDeepLink(QUrl(u"streamdeck://plugins/message/com.example.other/x"_s)));
+        QVERIFY(host->openDeepLink(QUrl(u"streamdeck://plugins/message/dev.kachel.scripted/auth?code=1"_s)));
+        QTRY_COMPARE(last(u"didReceiveDeepLink"_s)["payload"_L1].toObject()["url"_L1].toString(), u"auth?code=1"_s);
+    }
+
+    void htmlPlugin()
+    {
+        setUp(u"dev.kachel.web"_s);
+        decks->addVirtualDeck();
+        QVERIFY(deck()->assign(0, u"dev.kachel.web.count"_s));
+        QSignalSpy titles(plugin(), &PluginBackend::titleRequested);
+        host->start();
+        QTRY_COMPARE_WITH_TIMEOUT(titles.size(), 1, 20000);
+        QCOMPARE(titles[0][1].toString(), u"ready"_s);
+        tap(0);
+        QTRY_COMPARE(titles.size(), 2);
+        const QString title = titles[1][1].toString();
+        QVERIFY2(title.section(u' ', 1).toInt() >= 15, qPrintable(title)); // timers run at full speed
+        QFile log(plugin()->log().path());
+        QVERIFY(log.open(QIODevice::ReadOnly) && log.readAll().contains("web plugin sees a key"));
+    }
+};
+
+QTEST_MAIN(TestPluginHost)
+
+#include "tst_pluginhost.moc"

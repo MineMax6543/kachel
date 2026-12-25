@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "core/actionbackend.h"
+#include "kde/mediaplayers.h"
+
+#include <QTimer>
+
+class AudioMixer;
+class QNetworkAccessManager;
+
+/** Controlling music and videos, and the volume of devices and apps. */
+class MediaActions : public ActionBackend
+{
+    Q_OBJECT
+public:
+    static constexpr QLatin1StringView Media{"kachel.media"};
+    static constexpr QLatin1StringView NowPlaying{"kachel.nowplaying"};
+    static constexpr QLatin1StringView Volume{"kachel.volume"};
+
+    /** @p mixer must outlive the actions. */
+    explicit MediaActions(AudioMixer *mixer, QObject *parent = nullptr);
+    ~MediaActions() override;
+
+    QString id() const override;
+    QString category() const override;
+    QList<ActionDefinition> actions() const override;
+    QUrl settingsComponent(const QString &action) const override;
+    void appear(const ActionEvent &event) override;
+    void settingsEdited(const ActionEvent &event) override;
+    void disappear(const ActionEvent &event) override;
+    void keyDown(const ActionEvent &event) override;
+    void keyUp(const ActionEvent &event) override;
+
+private:
+    struct Key {
+        QString action;
+        QJsonObject settings;
+        QString image; ///< as sent last
+        QString title;
+    };
+
+    void refresh();
+    void refresh(const QString &context, Key &key);
+    bool changeVolume(const QJsonObject &settings);
+    void loadCover(const QUrl &url);
+
+    AudioMixer *const m_mixer;
+    MediaPlayers m_players;
+    QHash<QString, Key> m_keys; ///< the visible ones, by context
+    QTimer m_repeat; ///< changes the volume while a key is held
+    QJsonObject m_repeated;
+    std::unique_ptr<QNetworkAccessManager> m_network;
+    QUrl m_coverUrl;
+    QString m_cover; ///< an ImageLoader reference
+};

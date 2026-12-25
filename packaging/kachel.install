@@ -1,0 +1,4 @@
+post_install() {
+    # A deck that is already plugged in gets the new permissions.
+    udevadm trigger --action=change --subsystem-match=hidraw --property-match=ID_VENDOR_ID=0fd9 2> /dev/null || true
+}

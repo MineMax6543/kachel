@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The tests neither read nor write the settings of whoever runs them, and always look the same.
+set(test_config ${CMAKE_CURRENT_BINARY_DIR}/config)
+file(READ /usr/share/color-schemes/BreezeDark.colors test_colors)
+file(WRITE ${test_config}/kdeglobals "${test_colors}\n[Icons]\nTheme=breeze-dark\n")
+set(test_environment
+    "XDG_CONFIG_HOME=set:${test_config}"
+    "XDG_DATA_HOME=set:${CMAKE_CURRENT_BINARY_DIR}/data"
+    "XDG_CACHE_HOME=set:${CMAKE_CURRENT_BINARY_DIR}/cache"
+    "XDG_STATE_HOME=set:${CMAKE_CURRENT_BINARY_DIR}/state"
+    "QT_QPA_PLATFORM=set:offscreen"
+)
+
+# A bus of their own keeps tests away from the running desktop, such as its media players.
+set(private_bus dbus-run-session --config-file=${CMAKE_CURRENT_SOURCE_DIR}/bus.conf --)
+
+function(kachel_test name)
+    add_executable(${name} ${name}.cpp)
+    target_link_libraries(${name} PRIVATE Qt6::Test ${ARGN})
+    add_test(NAME ${name} COMMAND ${private_bus} $<TARGET_FILE:${name}>)
+    set_tests_properties(${name} PROPERTIES ENVIRONMENT_MODIFICATION "${test_environment}")
+endfunction()
+
+kachel_test(tst_deckprotocol kacheldevice)
+kachel_test(tst_pluginmanifest kachelpluginhost)
+kachel_test(tst_pluginserver kachelpluginhost)
+kachel_test(tst_imageloader kachelcore)
+kachel_test(tst_deckcontroller kachelactions)
+kachel_test(tst_deckmanager kachelactions)
+add_compile_definitions(TEST_PLUGINS="${CMAKE_CURRENT_SOURCE_DIR}/plugins")
+kachel_test(tst_plugininstaller kachelpluginhost PkgConfig::LibArchive)
+kachel_test(tst_pluginprotocol kachelpluginhost)
+kachel_test(tst_installedapps kachelkde)
+kachel_test(tst_elgatoprofile kachelimport kachelactions kachelkde PkgConfig::LibArchive)
+
+# Talks to stand-ins for desktop services.
+function(kachel_bus_test name)
+    add_executable(${name} ${name}.cpp)
+    target_link_libraries(${name} PRIVATE Qt6::Test Qt6::DBus ${ARGN})
+    add_test(NAME ${name} COMMAND ${private_bus} $<TARGET_FILE:${name}>)
+    set_tests_properties(${name} PROPERTIES ENVIRONMENT_MODIFICATION "${test_environment}")
+endfunction()
+kachel_bus_test(tst_activewindow kachelkde)
+kachel_bus_test(tst_desktopactions kachelkde PkgConfig::Xkbcommon)
+kachel_bus_test(tst_mediaactions kachelkde Qt6::Network)
+kachel_bus_test(tst_systemactions kachelkde Qt6::Qml KF6::I18n KSysGuard::Sensors)
+target_sources(tst_systemactions PRIVATE ${PROJECT_SOURCE_DIR}/src/ui/sensormodel.cpp)
+
+add_executable(tst_pulsemixer tst_pulsemixer.cpp)
+target_link_libraries(tst_pulsemixer PRIVATE Qt6::Test kachelkde)
+add_test(NAME tst_pulsemixer COMMAND ${private_bus}
+    ${CMAKE_CURRENT_SOURCE_DIR}/soundserver.sh $<TARGET_FILE:tst_pulsemixer>)
+set_tests_properties(tst_pulsemixer PROPERTIES ENVIRONMENT_MODIFICATION "${test_environment}" SKIP_RETURN_CODE 77 TIMEOUT 40)
+
+# These wait a lot, so every case is a test of its own and they run at the same time.
+function(kachel_split_test name)
+    add_executable(${name} ${name}.cpp)
+    target_link_libraries(${name} PRIVATE Qt6::Test ${ARGN})
+    target_compile_definitions(${name} PRIVATE
+        WEB_HOST="$<TARGET_FILE:kachel-webplugin>"
+    )
+    add_dependencies(${name} kachel-webplugin)
+    file(READ ${name}.cpp source)
+    string(REGEX REPLACE "^.*private Q_SLOTS:" "" source "${source}")
+    string(REGEX MATCHALL "\n    void [a-zA-Z]+\\(\\)" cases "${source}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${name}.cpp)
+    foreach(line ${cases})
+        string(REGEX REPLACE "^.*void ([a-zA-Z]+).*" "\\1" case "${line}")
+        if(NOT case MATCHES "^(init|cleanup)$")
+            add_test(NAME ${name}.${case} COMMAND ${private_bus} $<TARGET_FILE:${name}> ${case})
+            set_tests_properties(${name}.${case} PROPERTIES
+                ENVIRONMENT_MODIFICATION "${test_environment}"
+                TIMEOUT 60
+            )
+        endif()
+    endforeach()
+endfunction()
+kachel_split_test(tst_pluginhost kachelpluginhost kachelactions)
+kachel_split_test(tst_ui kachelactions kachelui kacheluiplugin KF6::I18n KF6::I18nQml Qt6::QuickControls2 Qt6::WebEngineQuick Qt6::Widgets)

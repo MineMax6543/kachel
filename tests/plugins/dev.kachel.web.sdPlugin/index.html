@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script>
+    // Shows how many 50 ms ticks passed since the key was pressed, to notice slowed down timers.
+    function connectElgatoStreamDeckSocket(port, uuid, event, info) {
+        const socket = new WebSocket(`ws://127.0.0.1:${port}`);
+        const send = message => socket.send(JSON.stringify(message));
+        socket.onopen = () => send({ event, uuid });
+        socket.onmessage = ({ data }) => {
+            const message = JSON.parse(data);
+            const title = text => send({ event: "setTitle", context: message.context, payload: { title: text } });
+            if (message.event === "willAppear") {
+                console.log("web plugin sees a key");
+                title("ready");
+            } else if (message.event === "keyDown") {
+                let ticks = 0;
+                const timer = setInterval(() => ++ticks, 50);
+                setTimeout(() => { clearInterval(timer); title(`ticks ${ticks}`); }, 1000);
+            }
+        };
+    }
+</script>

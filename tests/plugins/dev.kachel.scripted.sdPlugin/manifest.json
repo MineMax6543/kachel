@@ -1,0 +1,18 @@
+{
+    "UUID": "dev.kachel.scripted",
+    "Name": "Scripted",
+    "Version": "1.0.0.0",
+    "Author": "Kachel",
+    "Description": "Test plugin that does what its settings say",
+    "Category": "Scripted",
+    "Icon": "imgs/key",
+    "CodePath": "plugin.js",
+    "PropertyInspectorPath": "ui/page.html",
+    "SDKVersion": 2,
+    "Nodejs": { "Version": "20" },
+    "Profiles": [{ "Name": "profiles/bundled", "DeviceType": 2 }, { "Name": "profiles/mini", "DeviceType": 1 }],
+    "Actions": [
+        { "UUID": "dev.kachel.scripted.one", "Name": "One", "Icon": "imgs/key", "States": [{ "Image": "imgs/key" }] },
+        { "UUID": "dev.kachel.scripted.two", "Name": "Two", "Icon": "imgs/key", "States": [{ "Image": "imgs/key", "Title": "off" }, { "Image": "imgs/key", "Title": "on" }] }
+    ]
+}

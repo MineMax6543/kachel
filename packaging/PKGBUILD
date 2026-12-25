@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Builds the package from the files around it: run "makepkg -si" in this folder.
+pkgname=kachel
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Native KDE Plasma app for the Stream Deck XL that runs Stream Deck plugins"
+arch=(x86_64 aarch64)
+license=(GPL-3.0-or-later)
+depends=(
+    cairo glib2 glibc hicolor-icon-theme kconfig kcoreaddons kcrash kdbusaddons kdeclarative
+    ki18n kiconthemes kio kirigami kservice kstatusnotifieritem ksystemstats kwindowsystem
+    libarchive libgcc libksysguard librsvg libstdc++ libxkbcommon pulseaudio-qt qqc2-desktop-style qt6-base
+    qt6-declarative qt6-webengine qt6-websockets systemd-libs
+)
+makedepends=(cmake extra-cmake-modules ninja)
+checkdepends=(breeze breeze-icons dbus nodejs)
+optdepends=(
+    'nodejs: plugins written for Node.js'
+    'plasma-systemmonitor: opens when a System Monitor key is pressed'
+)
+install=kachel.install
+options=(!debug)
+
+build() {
+    cmake -S "$startdir/.." -B build -G Ninja \
+        -DCMAKE_BUILD_TYPE=None \
+        -DCMAKE_INSTALL_PREFIX=/usr \
+        -DCMAKE_INSTALL_LIBEXECDIR=lib \
+        -DKACHEL_SPIKES=OFF \
+        -Wno-dev
+    cmake --build build
+}
+
+check() {
+    ctest --test-dir build -j6 --output-on-failure -E realPlugins
+}
+
+package() {
+    DESTDIR="$pkgdir" cmake --install build
+}

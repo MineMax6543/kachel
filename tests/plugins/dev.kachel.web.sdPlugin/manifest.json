@@ -1,0 +1,7 @@
+{
+    "Name": "Web",
+    "Version": "2.0",
+    "Icon": "icon",
+    "CodePath": "index.html",
+    "Actions": [{ "UUID": "dev.kachel.web.count", "Name": "Count", "Icon": "icon", "States": [{ "Image": "icon" }] }]
+}
