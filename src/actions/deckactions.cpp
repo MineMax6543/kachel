@@ -28,17 +28,22 @@ QString DeckActions::category() const
     return i18nc("category of actions", "Deck");
 }
 
+QString DeckActions::categoryIcon() const
+{
+    return u"icon:tabler-layout-grid"_s;
+}
+
 QList<ActionDefinition> DeckActions::actions() const
 {
-    ActionDefinition back = define(CoreActions::Back, i18n("Back"), u"icon:go-up"_s, i18n("Leaves the folder"));
+    ActionDefinition back = define(CoreActions::Back, i18n("Back"), u"icon:tabler-corner-left-up"_s, i18n("Leaves the folder"));
     back.visible = false; // placed automatically in every folder
     return {
-        define(CoreActions::Folder, i18n("Folder"), u"icon:folder"_s, i18n("Opens a page with more keys")),
+        define(CoreActions::Folder, i18n("Folder"), u"icon:tabler-folder"_s, i18n("Opens a page with more keys")),
         back,
-        define(PreviousPage, i18n("Previous Page"), u"icon:go-previous"_s, i18n("Goes to the previous page")),
-        define(NextPage, i18n("Next Page"), u"icon:go-next"_s, i18n("Goes to the next page")),
-        define(SwitchProfile, i18n("Switch Profile"), u"icon:exchange-positions"_s, i18n("Changes to another profile")),
-        define(Brightness, i18n("Brightness"), u"icon:brightness-high"_s, i18n("Changes the brightness of the deck")),
+        define(PreviousPage, i18n("Previous Page"), u"icon:tabler-chevron-left"_s, i18n("Goes to the previous page")),
+        define(NextPage, i18n("Next Page"), u"icon:tabler-chevron-right"_s, i18n("Goes to the next page")),
+        define(SwitchProfile, i18n("Switch Profile"), u"icon:tabler-switch-horizontal"_s, i18n("Changes to another profile")),
+        define(Brightness, i18n("Brightness"), u"icon:tabler-sun"_s, i18n("Changes the brightness of the deck")),
     };
 }
 

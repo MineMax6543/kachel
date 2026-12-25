@@ -49,6 +49,11 @@ public:
 
     virtual QString id() const = 0;
     virtual QString category() const = 0;
+    /** An ImageLoader reference, or an empty string. */
+    virtual QString categoryIcon() const
+    {
+        return {};
+    }
     virtual QList<ActionDefinition> actions() const = 0;
     /** Turns an image named in an action definition into an ImageLoader reference. */
     virtual QString resolveImage(const QString &image) const

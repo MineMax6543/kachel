@@ -17,6 +17,7 @@ public:
 
     QString id() const override;
     QString category() const override;
+    QString categoryIcon() const override;
     QList<ActionDefinition> actions() const override;
     QUrl settingsComponent(const QString &action) const override;
     void keyDown(const ActionEvent &event) override;

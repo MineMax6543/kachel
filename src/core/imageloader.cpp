@@ -8,6 +8,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QIcon>
+#include <QImageReader>
 #include <QPainter>
 #include <QUrl>
 
@@ -161,4 +162,25 @@ QImage ImageLoader::load(const QString &reference, int pixels)
         return {};
     }
     return decode(file.readAll(), pixels);
+}
+
+QImage ImageLoader::loadPhoto(const QString &path, const QSize &size)
+{
+    if (path.isEmpty()) {
+        return {};
+    }
+    QImageReader reader(path);
+    reader.setDecideFormatFromContent(true); // the end of the name may be wrong
+    reader.setAutoTransform(true);
+    const bool turned = reader.transformation() & QImageIOHandler::TransformationRotate90;
+    if (const QSize whole = reader.size(); whole.isValid()) {
+        // Saves time and memory with large photos, and keeps drawings sharp.
+        reader.setScaledSize(whole.scaled(turned ? size.transposed() : size, Qt::KeepAspectRatioByExpanding));
+    }
+    const QImage read = reader.read();
+    if (read.isNull()) {
+        return {};
+    }
+    const QImage image = read.scaled(size, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+    return image.copy(QRect(QPoint((image.width() - size.width()) / 2, (image.height() - size.height()) / 2), size));
 }

@@ -30,6 +30,8 @@ public:
 
 namespace PluginInstaller
 {
+/** Version of the installed Node.js, or an empty string. */
+QString nodeVersion();
 /** Looks into @p file without writing anything. */
 PluginPackage inspect(const QString &file);
 /**
@@ -37,5 +39,4 @@ PluginPackage inspect(const QString &file);
  * in place until the new one is complete. Returns the folder, or an empty string on failure.
  */
 QString install(const PluginPackage &package, const QDir &pluginsDir, QString *error = nullptr);
-QString folderName(const QString &uuid);
 }

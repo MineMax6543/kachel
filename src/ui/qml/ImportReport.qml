@@ -9,14 +9,17 @@ import org.kachel.ui
 Item {
     id: root
 
+    /** Whether this window is the one to tell in. */
+    property bool active: true
+
     readonly property var report: App.importReport
 
     function update(): void {
-        if (report.title) {
+        if (active && report.title) {
             // Kept while the dialog fades out.
             prompt.details = report;
             prompt.open();
-        } else {
+        } else if (prompt.visible) {
             prompt.close();
         }
     }

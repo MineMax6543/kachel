@@ -1,6 +1,6 @@
 # The `.streamDeckProfile` format
 
-Elgato does not document this format. These notes come from 26 public profiles with format versions 1.0, 2.0 and 3.0. `src/import/elgatoprofile.cpp` follows them.
+Elgato does not document this format. These notes come from 26 public profiles with format versions 1.0, 2.0 and 3.0. `rust/src/elgato.rs` follows them.
 
 ## Container
 

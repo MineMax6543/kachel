@@ -5,6 +5,7 @@
 #include "device/fakedevice.h"
 #include "pluginhost/pluginhost.h"
 
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QSignalSpy>
 #include <QStandardPaths>

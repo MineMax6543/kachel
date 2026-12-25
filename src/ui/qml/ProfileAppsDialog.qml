@@ -15,7 +15,7 @@ Kirigami.Dialog {
     standardButtons: Kirigami.Dialog.NoButton
     customFooterActions: Kirigami.Action {
         text: i18nc("@action:button", "Add App…")
-        icon.name: "list-add"
+        icon.name: "tabler-plus"
         onTriggered: picker.open()
     }
 
@@ -63,7 +63,7 @@ Kirigami.Dialog {
                     elide: Text.ElideRight
                 }
                 IconButton {
-                    icon.name: "edit-delete-remove"
+                    icon.name: "tabler-x"
                     text: i18nc("@action:button remove an app from a list", "Remove from List")
                     onClicked: App.removeProfileApp(item.modelData.id)
                 }
@@ -74,7 +74,7 @@ Kirigami.Dialog {
             anchors.centerIn: parent
             width: parent.width - Kirigami.Units.gridUnit * 4
             visible: list.count === 0
-            icon.name: "preferences-system-windows"
+            icon.name: "tabler-app-window"
             text: i18n("Not linked to any app")
             explanation: i18n("Add an app to show this profile automatically while that app is in front.")
         }

@@ -18,6 +18,7 @@
 
 #include <QApplication>
 #include <QJsonDocument>
+#include <QPainter>
 #include <QQmlApplicationEngine>
 #include <QQuickItem>
 #include <QQuickStyle>
@@ -87,7 +88,13 @@ class TestUi : public QObject
     {
         QQuickItem *found = nullptr;
         (void)QTest::qWaitFor([&] {
-            found = findItem(window->contentItem(), name);
+            // The settings have a window of their own.
+            const auto windows = QGuiApplication::topLevelWindows();
+            for (QWindow *candidate : windows) {
+                if (auto *quick = qobject_cast<QQuickWindow *>(candidate); quick && !found && quick->isVisible()) {
+                    found = findItem(quick->contentItem(), name);
+                }
+            }
             return found != nullptr;
         }, 3000);
         if (!found) {
@@ -104,6 +111,7 @@ class TestUi : public QObject
 
     void drag(const QString &from, const QString &to)
     {
+        QTest::qWait(50); // until nothing moves any more
         const QPoint start = center(from);
         const QPoint end = center(to);
         QTest::mousePress(window, Qt::LeftButton, {}, start);
@@ -118,7 +126,9 @@ class TestUi : public QObject
     {
         // Keeps separate clicks from being taken for a double click.
         QTest::qWait(QApplication::doubleClickInterval() + 20);
-        QTest::mouseClick(window, Qt::LeftButton, {}, center(name));
+        if (const QQuickItem *target = item(name)) {
+            QTest::mouseClick(target->window(), Qt::LeftButton, {}, center(name));
+        }
         QTest::qWait(30);
     }
 
@@ -172,12 +182,23 @@ class TestUi : public QObject
         }
     }
 
-    void shot(const QString &name)
+    QQuickWindow *settingsWindow() const
+    {
+        const auto windows = QGuiApplication::topLevelWindows();
+        for (QWindow *candidate : windows) {
+            if (candidate->objectName() == "settingsWindow"_L1) {
+                return qobject_cast<QQuickWindow *>(candidate);
+            }
+        }
+        return nullptr;
+    }
+
+    void shot(const QString &name, QQuickWindow *of = nullptr)
     {
         const QString folder = qEnvironmentVariable("KACHEL_SHOTS");
         if (!folder.isEmpty()) {
             QTest::qWait(400);
-            window->grabWindow().save(folder + u'/' + name + u".png"_s);
+            (of ? of : window)->grabWindow().save(folder + u'/' + name + u".png"_s);
         }
     }
 
@@ -197,6 +218,10 @@ private Q_SLOTS:
         plugins->setDecks(decks.get());
         plugins->start();
         controller = std::make_unique<App>(decks.get(), registry.get(), store.get(), plugins.get());
+        const auto backends = registry->backends();
+        for (const ActionBackend *backend : backends) {
+            controller->actions()->setExpanded(backend->id(), true);
+        }
         engine = std::make_unique<QQmlApplicationEngine>();
         warnings.clear();
         connect(engine.get(), &QQmlEngine::warnings, this, [this](const QList<QQmlError> &errors) {
@@ -327,13 +352,18 @@ private Q_SLOTS:
             }
             return checked;
         };
+        click(u"titleStyle"_s);
         QCOMPARE(shown(), (QList<bool>{false, false, true}));
+        shot(u"title-style"_s);
         click(u"alignment0"_s);
         QCOMPARE(alignment(), 0);
         QCOMPARE(shown(), (QList<bool>{true, false, false}));
         click(u"alignment0"_s); // choosing it again must not unselect it
         QCOMPARE(shown(), (QList<bool>{true, false, false}));
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTest::qWait(300);
         drag(u"action:kachel.website"_s, u"key1"_s); // a new key shows its own values
+        click(u"titleStyle"_s);
         QCOMPARE(shown(), (QList<bool>{false, false, true}));
     }
 
@@ -500,12 +530,71 @@ private Q_SLOTS:
         QVERIFY(file.open(QIODevice::ReadOnly));
         const QByteArray text = file.readAll();
         QVERIFY2(text.contains("Exec=" + QCoreApplication::applicationFilePath().toUtf8() + " --background\n"), text.constData());
-        click(u"menuButton"_s);
-        QTRY_VERIFY(item(u"autostartItem"_s)->property("checked").toBool());
-        shot(u"menu"_s);
+        QVERIFY(item(u"autostartItem"_s)->property("checked").toBool());
+        shot(u"settings-general"_s, settingsWindow());
         click(u"autostartItem"_s);
         QTRY_VERIFY(!App::autostart());
         QVERIFY(!file.exists());
+    }
+
+    void deckSettings()
+    {
+        controller->showSettings(u"screensaver"_s); // without a deck there is only a hint
+        QTRY_VERIFY(settingsWindow()->isVisible());
+        shot(u"settings-no-deck"_s, settingsWindow());
+        decks->addVirtualDeck();
+        auto *device = static_cast<FakeDevice *>(deck()->device());
+        shot(u"settings-screensaver-dark"_s, settingsWindow());
+
+        click(u"screensaverLocked"_s);
+        QVERIFY(deck()->screensaver().whenLocked);
+        QMetaObject::invokeMethod(item(u"screensaverDelay"_s), "activated", Q_ARG(int, 3));
+        QCOMPARE(deck()->screensaver().minutes, 5);
+        QCOMPARE(item(u"screensaverDelay"_s)->property("currentIndex").toInt(), 3);
+        controller->options()->setScreensaverMinutes(7);
+        QCOMPARE(item(u"screensaverDelay"_s)->property("displayText").toString(), u"After 7 minutes"_s);
+
+        QImage picture(1600, 1200, QImage::Format_RGB32);
+        QPainter painter(&picture);
+        QLinearGradient gradient(0, 0, 1600, 1200);
+        gradient.setColorAt(0, QColor(0x1b, 0x2a, 0x6b));
+        gradient.setColorAt(1, QColor(0xe0, 0x6c, 0x9f));
+        painter.fillRect(picture.rect(), gradient);
+        painter.end();
+        const QString path = dir->filePath(u"sunset.png"_s);
+        QVERIFY(picture.save(path));
+        QVERIFY(controller->options()->chooseScreensaverPicture(QUrl::fromLocalFile(path)));
+        QVERIFY(deck()->screensaver().picture.startsWith(dir->path() + "/images/"_L1)); // a copy
+        QVERIFY(!controller->options()->chooseScreensaverPicture(QUrl::fromLocalFile(scriptedPlugin())));
+        QVERIFY(!deck()->screensaver().picture.isEmpty());
+        QTRY_COMPARE(item(u"screensaverPicturePreview"_s)->property("status").toInt(), 1);
+        shot(u"settings-screensaver"_s, settingsWindow());
+        click(u"screensaverPreview"_s);
+        QVERIFY(deck()->isAsleep());
+        QCOMPARE(device->screenImage().size(), QSize(1024, 600));
+        QVERIFY(!item(u"screensaverPreview"_s)->isEnabled());
+        device->press(0);
+        QVERIFY(!deck()->isAsleep());
+        QTRY_VERIFY(item(u"screensaverPreview"_s)->isEnabled());
+
+        click(u"settings:deck"_s);
+        QVERIFY(item(u"brightnessSlider"_s));
+        QVERIFY(controller->options()->chooseExitPicture(QUrl::fromLocalFile(path)));
+        QVERIFY(!device->exitImage().isNull());
+        shot(u"settings-deck"_s, settingsWindow());
+        click(u"exitPictureRemove"_s);
+        QVERIFY(deck()->exitPicture().isEmpty());
+        QVERIFY(device->exitImage().isNull());
+        click(u"settings:about"_s);
+        shot(u"settings-about"_s, settingsWindow());
+
+        // Pulling the plug with the settings open
+        click(u"settings:screensaver"_s);
+        Q_EMIT device->disconnected();
+        QTRY_VERIFY(!controller->hasDeck());
+        QTest::qWait(100);
+        QTest::keyClick(settingsWindow(), Qt::Key_Escape);
+        QTRY_VERIFY(!settingsWindow()->isVisible());
     }
 
     void importProfile()
@@ -545,10 +634,10 @@ private Q_SLOTS:
         decks->addVirtualDeck();
         click(u"pluginsButton"_s);
         QVERIFY(item(u"pluginList"_s));
-        shot(u"plugins-empty"_s);
+        shot(u"plugins-empty"_s, settingsWindow());
         controller->plugins()->open(QUrl::fromLocalFile(scriptedPlugin()));
         QTest::qWait(300);
-        shot(u"plugins-install"_s);
+        shot(u"plugins-install"_s, settingsWindow());
         QVERIFY(plugins->plugins().isEmpty()); // not before the user agrees
         controller->plugins()->installCandidate();
         QTRY_COMPARE(plugins->plugins().size(), 1);
@@ -556,7 +645,7 @@ private Q_SLOTS:
         QVERIFY(item(u"plugin:dev.kachel.scripted"_s));
         QTRY_COMPARE(plugins->plugins().first()->status(), PluginBackend::Status::Running);
         QTest::qWait(300);
-        shot(u"plugins-installed"_s);
+        shot(u"plugins-installed"_s, settingsWindow());
         controller->plugins()->remove(u"dev.kachel.scripted"_s);
         QTRY_VERIFY(controller->plugins()->installed().isEmpty());
 
@@ -567,7 +656,7 @@ private Q_SLOTS:
         QVERIFY(controller->plugins()->candidate().isEmpty());
         QVERIFY(!controller->plugins()->failure().isEmpty());
         QTest::qWait(300);
-        shot(u"plugins-failure"_s);
+        shot(u"plugins-failure"_s, settingsWindow());
     }
 
     void settingsPageFollowsKey()
@@ -679,6 +768,43 @@ private Q_SLOTS:
         }
     }
 
+    void categories()
+    {
+        decks->addVirtualDeck();
+        ActionListModel *actions = controller->actions();
+        const auto backends = registry->backends();
+        for (const ActionBackend *backend : backends) {
+            actions->setExpanded(backend->id(), false);
+        }
+        QCOMPARE(actions->rowCount(), backends.size());
+        QTest::qWait(100);
+        shot(u"categories"_s);
+        click(u"category:kachel.media"_s);
+        QCOMPARE(actions->rowCount(), backends.size() + 3);
+        drag(u"action:kachel.volume"_s, u"key0"_s);
+        QVERIFY(deck()->instance(0));
+        actions->setFilterText(u"cpu load"_s);
+        QCOMPARE(actions->rowCount(), 0);
+        actions->setFilterText(u"hotkey"_s); // opens what it finds
+        QCOMPARE(actions->rowCount(), 2);
+        actions->setFilterText({});
+        QCOMPARE(actions->rowCount(), backends.size() + 3);
+        click(u"category:kachel.media"_s);
+        QCOMPARE(actions->rowCount(), backends.size());
+    }
+
+    void switchProfiles()
+    {
+        decks->addVirtualDeck();
+        controller->createProfile(u"Second"_s);
+        QCOMPARE(controller->profileName(), u"Second"_s);
+        click(u"profileBox"_s);
+        QTest::qWait(300);
+        shot(u"profile-menu"_s);
+        click(u"profile:Default"_s);
+        QTRY_COMPARE(controller->profileName(), u"Default"_s);
+    }
+
     void pagesAndSearch()
     {
         decks->addVirtualDeck();
@@ -688,7 +814,7 @@ private Q_SLOTS:
         for (const char c : {'w', 'e', 'b'}) {
             QTest::keyClick(window, c);
         }
-        QTRY_COMPARE(controller->actions()->rowCount(), 1);
+        QTRY_COMPARE(controller->actions()->rowCount(), 2); // the category and the action
     }
 };
 

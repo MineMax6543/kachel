@@ -24,6 +24,7 @@ public:
 
     QString id() const override;
     QString category() const override;
+    QString categoryIcon() const override;
     QList<ActionDefinition> actions() const override;
     QUrl settingsComponent(const QString &action) const override;
     void appear(const ActionEvent &event) override;

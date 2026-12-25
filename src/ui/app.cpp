@@ -42,6 +42,7 @@ App::App(DeckManager *decks, ActionRegistry *registry, ProfileStore *store, Plug
     , m_actions(registry)
     , m_editor(registry, store)
     , m_plugins(plugins)
+    , m_options(store)
 {
     s_instance = this;
     connect(decks, &DeckManager::problemChanged, this, &App::problemChanged);
@@ -92,6 +93,7 @@ void App::select(DeckController *deck)
     }
     m_keys.setDeck(deck);
     m_editor.setDeck(deck);
+    m_options.setDeck(deck);
     Q_EMIT deckChanged();
     Q_EMIT structureChanged();
     Q_EMIT pageChanged();
@@ -253,6 +255,11 @@ void App::importProfiles(const QUrl &file)
            notes);
 }
 
+void App::showSettings(const QString &page)
+{
+    Q_EMIT settingsRequested(page);
+}
+
 QVariantList App::profileApps() const
 {
     QVariantList list;
@@ -349,7 +356,7 @@ KeyGridModel *App::keys()
     return &m_keys;
 }
 
-ActionFilterModel *App::actions()
+ActionListModel *App::actions()
 {
     return &m_actions;
 }
@@ -357,6 +364,11 @@ ActionFilterModel *App::actions()
 KeyEditor *App::editor()
 {
     return &m_editor;
+}
+
+DeckOptions *App::options()
+{
+    return &m_options;
 }
 
 PluginPanel *App::plugins()

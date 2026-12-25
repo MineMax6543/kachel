@@ -2,19 +2,24 @@
 #pragma once
 
 #include <QAbstractListModel>
-#include <QSortFilterProxyModel>
+#include <QSet>
 #include <QtQmlIntegration>
 
+class ActionBackend;
 class ActionRegistry;
 
-/** All actions that can be placed on a key. */
+/**
+ * All actions that can be placed on a key. Every category has a row of its own, followed by its
+ * actions while it is open. A search text narrows the list down and opens what it finds.
+ */
 class ActionListModel : public QAbstractListModel
 {
     Q_OBJECT
     QML_ELEMENT
     QML_UNCREATABLE("Provided by App")
+    Q_PROPERTY(QString filterText READ filterText WRITE setFilterText NOTIFY filterTextChanged)
 public:
-    enum Role { UuidRole = Qt::UserRole, NameRole, TooltipRole, CategoryRole, ImageRole };
+    enum Role { GroupRole = Qt::UserRole, IsCategoryRole, ExpandedRole, UuidRole, NameRole, TooltipRole, ImageRole };
 
     explicit ActionListModel(ActionRegistry *registry, QObject *parent = nullptr);
 
@@ -22,30 +27,32 @@ public:
     QVariant data(const QModelIndex &index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
 
-private:
-    ActionRegistry *const m_registry;
-    QList<int> m_rows; ///< visible entries of the registry
-};
-
-/** The same, narrowed down by a search text. */
-class ActionFilterModel : public QSortFilterProxyModel
-{
-    Q_OBJECT
-    QML_ELEMENT
-    QML_UNCREATABLE("Provided by App")
-    Q_PROPERTY(QString filterText READ filterText WRITE setFilterText NOTIFY filterTextChanged)
-public:
-    explicit ActionFilterModel(ActionRegistry *registry, QObject *parent = nullptr);
-
     QString filterText() const;
     void setFilterText(const QString &text);
+
+    /** Opens or closes a category, and remembers it for the next start. */
+    Q_INVOKABLE void toggle(const QString &group);
+    void setExpanded(const QString &group, bool expanded);
 
 Q_SIGNALS:
     void filterTextChanged();
 
-protected:
-    bool filterAcceptsRow(int row, const QModelIndex &parent) const override;
-
 private:
+    struct Group {
+        ActionBackend *backend;
+        QList<int> entries; ///< of the registry, only those that match the search
+    };
+    struct Row {
+        qsizetype group;
+        int entry; ///< -1 for the category itself
+    };
+
+    void rebuild();
+    bool isExpanded(const Group &group) const;
+
+    ActionRegistry *const m_registry;
+    QList<Group> m_groups;
+    QList<Row> m_rows;
+    QSet<QString> m_expanded; ///< IDs of backends
     QString m_text;
 };

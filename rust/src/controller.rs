@@ -1,0 +1,948 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The state of one deck: its profiles, the page it shows, and what actions put on the keys.
+//!
+//! Nothing in here calls out. Every change leaves a list of effects, which the owner carries out
+//! in order. Carrying one out may well lead to the next change, for example when an action turns
+//! the page as soon as its key is pressed.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+use crate::ffi::{Effect, EffectKind, ImageTarget, Look, Overlay};
+use crate::json::{self, Lenient, Object};
+use crate::model::{self, Action, Appearance, Event, Instance, Page, Profile, Style, find_action};
+use crate::store::{DeckSettings, Screensaver, Store};
+
+/// The size of a deck and the name it saves its profiles under.
+pub struct Deck {
+    pub id: String,
+    pub columns: i32,
+    pub rows: i32,
+}
+
+pub struct Controller {
+    deck: Deck,
+    store: Store,
+    actions: Vec<Action>,
+    settings: DeckSettings,
+    profiles: Vec<Profile>,
+    /// The last shown profile that is not linked to an app.
+    home: String,
+    /// The shown page.
+    page: String,
+    /// Contexts whose action was told that they are visible.
+    appeared: HashSet<String>,
+    /// Key to context, as of the moment it went down.
+    pressed: HashMap<i32, String>,
+    /// Titles set by actions, by context and state. Has an empty one where there is only an image.
+    titles: HashMap<String, BTreeMap<i32, String>>,
+    overlays: HashMap<String, Overlay>,
+    /// Nobody has used the deck or the computer for a while.
+    idle: bool,
+    /// The screen of the computer is locked.
+    locked: bool,
+    /// The screensaver covers the keys. Follows from the two above.
+    asleep: bool,
+    dirty: BTreeSet<String>,
+    settings_dirty: bool,
+    revision: u64,
+    effects: Vec<Effect>,
+}
+
+/// Where a key is: indexes of its profile and page, and its number.
+type Location = (usize, usize, i32);
+
+impl Controller {
+    /// @p profiles are those saved for the deck, in the order to show them. Without any, one
+    /// named @p default_name is created.
+    pub fn new(deck: Deck, store: Store, mut profiles: Vec<Profile>, actions: Vec<Action>, default_name: &str) -> Self {
+        let mut settings = store.load_settings(&deck.id);
+        let mut dirty = BTreeSet::new();
+        if profiles.is_empty() {
+            let first = Profile::new(default_name);
+            dirty.insert(first.id.clone());
+            profiles.push(first);
+        }
+        let mut settings_dirty = false;
+        if !profiles.iter().any(|profile| profile.id == settings.profile) {
+            settings.profile = profiles.first().map(|profile| profile.id.clone()).unwrap_or_default();
+            settings_dirty = true;
+        }
+        let mut controller = Self {
+            deck,
+            store,
+            actions,
+            settings,
+            profiles,
+            home: String::new(),
+            page: String::new(),
+            appeared: HashSet::new(),
+            pressed: HashMap::new(),
+            titles: HashMap::new(),
+            overlays: HashMap::new(),
+            idle: false,
+            locked: false,
+            asleep: false,
+            dirty,
+            settings_dirty,
+            revision: 0,
+            effects: Vec::new(),
+        };
+        controller.add_missing_states();
+        controller.effect_value(EffectKind::DeckBrightness, controller.settings.brightness);
+        controller.leave_exit_picture();
+        controller.show_page(controller.current().first_page());
+        if controller.settings_dirty || !controller.dirty.is_empty() {
+            controller.effect(EffectKind::Save);
+        }
+        controller
+    }
+
+    pub fn take_effects(&mut self) -> Vec<Effect> {
+        std::mem::take(&mut self.effects)
+    }
+
+    /// Changes whenever a profile or the shown page does.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub fn profiles(&self) -> &[Profile] {
+        &self.profiles
+    }
+
+    pub fn profile_id(&self) -> String {
+        self.settings.profile.clone()
+    }
+
+    pub fn page_id(&self) -> String {
+        self.page.clone()
+    }
+
+    pub fn brightness(&self) -> i32 {
+        self.settings.brightness
+    }
+
+    // Effects
+
+    fn effect(&mut self, kind: EffectKind) {
+        self.effects.push(Effect { kind, ..Effect::default() });
+    }
+
+    fn effect_value(&mut self, kind: EffectKind, value: i32) {
+        self.effects.push(Effect { kind, value, ..Effect::default() });
+    }
+
+    fn effect_context(&mut self, kind: EffectKind, context: &str, value: i32) {
+        self.effects.push(Effect { kind, value, context: context.to_owned(), ..Effect::default() });
+    }
+
+    fn effect_event(&mut self, kind: EffectKind, event: Event) {
+        self.effects.push(Effect { kind, event, ..Effect::default() });
+    }
+
+    fn update(&mut self, key: i32) {
+        self.effect_value(EffectKind::Draw, key);
+    }
+
+    /// The profile with this ID has to be saved.
+    fn mark(&mut self, profile: &str) {
+        self.revision += 1;
+        self.dirty.insert(profile.to_owned());
+        self.effect(EffectKind::Save);
+    }
+
+    fn mark_current(&mut self) {
+        let id = self.profile_id();
+        self.mark(&id);
+    }
+
+    // Finding things
+
+    fn index(&self, id: &str) -> Option<usize> {
+        self.profiles.iter().position(|profile| profile.id == id)
+    }
+
+    /// The active profile. There is always one.
+    fn current(&self) -> &Profile {
+        static NONE: Profile = Profile { id: String::new(), name: String::new(), pages: Vec::new(), apps: Vec::new() };
+        self.profiles.iter().find(|profile| profile.id == self.settings.profile).unwrap_or(&NONE)
+    }
+
+    fn current_mut(&mut self) -> Option<&mut Profile> {
+        self.profiles.iter_mut().find(|profile| profile.id == self.settings.profile)
+    }
+
+    fn shown(&self) -> Option<&Page> {
+        self.current().page(&self.page)
+    }
+
+    fn shown_mut(&mut self) -> Option<&mut Page> {
+        self.profiles.iter_mut().find(|profile| profile.id == self.settings.profile)?.page_mut(&self.page)
+    }
+
+    fn instance(&self, key: i32) -> Option<&Instance> {
+        self.shown()?.keys.get(&key)
+    }
+
+    fn shown_keys(&self) -> Vec<i32> {
+        self.shown().map(|page| page.keys.keys().copied().collect()).unwrap_or_default()
+    }
+
+    fn key_count(&self) -> i32 {
+        self.deck.columns * self.deck.rows
+    }
+
+    fn is_key(&self, key: i32) -> bool {
+        (0..self.key_count()).contains(&key)
+    }
+
+    fn definition(&self, action: &str) -> Option<&Action> {
+        find_action(&self.actions, action)
+    }
+
+    /// Actions may change keys on pages and profiles that are not shown.
+    fn locate(&self, context: &str) -> Option<Location> {
+        self.profiles.iter().enumerate().find_map(|(profile, content)| {
+            content
+                .pages
+                .iter()
+                .enumerate()
+                .find_map(|(page, content)| content.keys.iter().find(|(_, instance)| instance.context == context).map(|(key, _)| (profile, page, *key)))
+        })
+    }
+
+    fn at(&self, (profile, page, key): Location) -> Option<(&Profile, &Page, &Instance)> {
+        let profile = self.profiles.get(profile)?;
+        let page = profile.pages.get(page)?;
+        Some((profile, page, page.keys.get(&key)?))
+    }
+
+    fn at_mut(&mut self, (profile, page, key): Location) -> Option<&mut Instance> {
+        self.profiles.get_mut(profile)?.pages.get_mut(page)?.keys.get_mut(&key)
+    }
+
+    /// The number of the key with this context if it is on the shown page.
+    fn shown_key(&self, context: &str) -> Option<i32> {
+        let location = self.locate(context)?;
+        self.at(location).filter(|(_, page, _)| page.id == self.page).map(|_| location.2)
+    }
+
+    fn event(&self, key: i32, instance: &Instance) -> Event {
+        let look = instance.current();
+        Event {
+            valid: true,
+            context: instance.context.clone(),
+            action: instance.action.clone(),
+            device: self.deck.id.clone(),
+            column: key % self.deck.columns.max(1),
+            row: key / self.deck.columns.max(1),
+            state: instance.state,
+            settings: json::write(&instance.settings),
+            resources: json::write(&instance.resources),
+            title: look.title,
+            style: look.style,
+        }
+    }
+
+    /// Describes the key with this context, on whatever page or profile it is.
+    pub fn find(&self, context: &str) -> Event {
+        let location = self.locate(context);
+        location.and_then(|location| self.at(location).map(|(_, _, instance)| self.event(location.2, instance))).unwrap_or_default()
+    }
+
+    /// Describes the keys whose actions were told that they are visible.
+    pub fn visible(&self) -> Vec<Event> {
+        self.shown()
+            .into_iter()
+            .flat_map(|page| &page.keys)
+            .filter(|(_, instance)| self.appeared.contains(&instance.context))
+            .map(|(key, instance)| self.event(*key, instance))
+            .collect()
+    }
+
+    // Profiles
+
+    pub fn create_profile(&mut self, name: &str) -> String {
+        let profile = Profile::new(name);
+        let id = profile.id.clone();
+        self.profiles.push(profile);
+        self.mark(&id);
+        self.show_profile(&id);
+        id
+    }
+
+    /// Adds a finished profile without showing it. Does nothing if there is one with its ID.
+    pub fn add_profile(&mut self, profile: Profile) -> bool {
+        if self.index(&profile.id).is_some() {
+            return false;
+        }
+        let id = profile.id.clone();
+        self.profiles.push(profile);
+        self.add_missing_states();
+        self.mark(&id);
+        self.effect(EffectKind::StructureChanged);
+        true
+    }
+
+    pub fn rename_profile(&mut self, id: &str, name: &str) {
+        let name = name.trim();
+        if let Some(profile) = self.profiles.iter_mut().find(|profile| profile.id == id && !name.is_empty()) {
+            name.clone_into(&mut profile.name);
+            self.mark(id);
+            self.effect(EffectKind::StructureChanged);
+        }
+    }
+
+    /// The last profile cannot be removed.
+    pub fn remove_profile(&mut self, id: &str) -> bool {
+        let other = self.profiles.iter().find(|profile| profile.id != id).map(|profile| profile.id.clone());
+        let (Some(_), Some(other)) = (self.index(id), other) else {
+            return false;
+        };
+        if id == self.settings.profile {
+            self.show_profile(&other);
+        }
+        self.profiles.retain(|profile| profile.id != id);
+        self.dirty.remove(id);
+        self.store.remove(&self.deck.id, id);
+        self.revision += 1;
+        self.effect(EffectKind::StructureChanged);
+        true
+    }
+
+    pub fn switch_profile(&mut self, id: &str) -> bool {
+        let known = self.index(id).is_some();
+        if known {
+            self.show_profile(id);
+        }
+        known
+    }
+
+    fn show_profile(&mut self, id: &str) {
+        if id == self.settings.profile {
+            return;
+        }
+        self.hide_page();
+        if self.current().apps.is_empty() {
+            self.home = self.profile_id();
+        }
+        id.clone_into(&mut self.settings.profile);
+        self.settings_dirty = true;
+        self.effect(EffectKind::Save);
+        self.show_page(self.current().first_page());
+        self.effect(EffectKind::StructureChanged);
+    }
+
+    /// The profile for apps without one of their own, if not every profile is linked.
+    fn home_profile(&self) -> Option<String> {
+        let unlinked = |profile: &&Profile| profile.apps.is_empty();
+        let home = self.profiles.iter().find(|profile| profile.id == self.home);
+        Some(self.current()).filter(unlinked).or(home.filter(unlinked)).or_else(|| self.profiles.iter().find(unlinked)).map(|profile| profile.id.clone())
+    }
+
+    /// Links an app to the active profile. An app belongs to one profile at most.
+    pub fn add_app(&mut self, app: &str) {
+        for profile in &mut self.profiles {
+            let before = profile.apps.len();
+            profile.apps.retain(|linked| linked != app);
+            if profile.apps.len() != before {
+                self.dirty.insert(profile.id.clone());
+            }
+        }
+        if let Some(profile) = self.current_mut() {
+            profile.apps.push(app.to_owned());
+        }
+        self.mark_current();
+        self.effect(EffectKind::StructureChanged);
+    }
+
+    pub fn remove_app(&mut self, app: &str) {
+        let Some(profile) = self.current_mut().filter(|profile| profile.apps.iter().any(|linked| linked == app)) else {
+            return;
+        };
+        profile.apps.retain(|linked| linked != app);
+        self.mark_current();
+        self.effect(EffectKind::StructureChanged);
+    }
+
+    /// Shows the profile linked to the app in front, known under any of @p ids. For other apps,
+    /// a linked profile gives way to the last one that is not linked to any app.
+    pub fn follow_app(&mut self, ids: &[String]) {
+        let ids: Vec<String> = ids.iter().map(|id| id.to_lowercase()).collect();
+        let linked = self.profiles.iter().find(|profile| profile.apps.iter().any(|app| ids.contains(&app.to_lowercase()))).map(|profile| profile.id.clone());
+        if let Some(id) = linked.or_else(|| self.home_profile()) {
+            self.show_profile(&id);
+        }
+    }
+
+    // Pages
+
+    pub fn go_to_page(&mut self, id: &str) {
+        if id != self.page && self.current().page(id).is_some() {
+            self.hide_page();
+            self.show_page(id.to_owned());
+        }
+    }
+
+    pub fn add_page(&mut self) {
+        let page = Page::new("");
+        let id = page.id.clone();
+        if let Some(profile) = self.current_mut() {
+            profile.pages.push(page);
+        }
+        self.mark_current();
+        self.go_to_page(&id);
+        self.effect(EffectKind::StructureChanged);
+    }
+
+    /// The last normal page is emptied instead of removed.
+    pub fn remove_page(&mut self, id: &str) {
+        let Some(parent) = self.current().page(id).map(|page| page.parent.clone()) else {
+            return;
+        };
+        let index = self.current().page_order().iter().position(|page| page == id).unwrap_or(0);
+        self.hide_page();
+        if let Some(profile) = self.current_mut() {
+            profile.remove_page(id);
+        }
+        self.mark_current();
+        // The shown page may have been the removed one or a folder below it.
+        let profile = self.current();
+        let shown = if profile.page(&self.page).is_some() {
+            self.page.clone()
+        } else if profile.page(&parent).is_some() {
+            parent
+        } else {
+            let mut order = profile.page_order();
+            order.truncate(index + 1);
+            order.pop().unwrap_or_default()
+        };
+        self.show_page(shown);
+        self.effect(EffectKind::StructureChanged);
+    }
+
+    pub fn open_folder(&mut self, page: &str) {
+        if self.current().page(page).is_some_and(Page::is_folder) {
+            self.go_to_page(page);
+        }
+    }
+
+    pub fn leave_folder(&mut self) {
+        if let Some(parent) = self.shown().filter(|page| page.is_folder()).map(|page| page.parent.clone()) {
+            let profile = self.current();
+            let target = if profile.page(&parent).is_some() { parent } else { profile.first_page() };
+            self.go_to_page(&target);
+        }
+    }
+
+    /// Moves by @p offset normal pages and wraps around.
+    pub fn turn_page(&mut self, offset: i32) {
+        let order = self.current().page_order();
+        if let Some(index) = order.iter().position(|page| *page == self.page) {
+            let target = (index as i64 + i64::from(offset)).rem_euclid(order.len() as i64);
+            if let Some(page) = order.get(target as usize) {
+                self.go_to_page(page);
+            }
+        }
+    }
+
+    fn show_page(&mut self, id: String) {
+        self.page = id;
+        self.revision += 1;
+        for key in self.shown_keys() {
+            self.appear(key);
+        }
+        for key in 0..self.key_count() {
+            self.update(key);
+        }
+        self.effect(EffectKind::PageChanged);
+    }
+
+    pub fn hide_page(&mut self) {
+        for key in self.shown_keys() {
+            self.disappear(key);
+        }
+    }
+
+    // Keys of the shown page
+
+    pub fn assign(&mut self, key: i32, action: &str) -> bool {
+        let Some(definition) = self.definition(action).filter(|_| self.is_key(key)) else {
+            return false;
+        };
+        let mut instance = Instance::new(action, Some(definition));
+        self.clear(key);
+        if action == model::FOLDER {
+            let mut folder = Page::new(&self.page);
+            if let Some(back) = self.definition(model::BACK) {
+                folder.keys.insert(0, Instance::new(model::BACK, Some(back)));
+            }
+            instance.settings.insert(model::FOLDER_PAGE.to_owned(), folder.id.clone().into());
+            if let Some(profile) = self.current_mut() {
+                profile.pages.push(folder);
+            }
+        }
+        self.put(key, instance);
+        true
+    }
+
+    /// Places a copy with a new identity. Folders cannot be copied.
+    pub fn paste(&mut self, key: i32, source: Instance) -> bool {
+        if !self.is_key(key) || source.is_folder() {
+            return false;
+        }
+        self.clear(key);
+        self.put(key, Instance { context: model::create_id(), ..source });
+        true
+    }
+
+    fn put(&mut self, key: i32, instance: Instance) {
+        if let Some(page) = self.shown_mut() {
+            page.keys.insert(key, instance);
+        }
+        self.mark_current();
+        self.appear(key);
+        self.update(key);
+    }
+
+    /// Swaps the two keys.
+    pub fn swap(&mut self, from: i32, to: i32) {
+        if from == to || !self.is_key(from) || !self.is_key(to) || self.instance(from).is_none() {
+            return;
+        }
+        self.disappear(from);
+        self.disappear(to);
+        if let Some(page) = self.shown_mut() {
+            let (moved, other) = (page.keys.remove(&from), page.keys.remove(&to));
+            page.keys.extend(moved.map(|instance| (to, instance)));
+            page.keys.extend(other.map(|instance| (from, instance)));
+        }
+        self.mark_current();
+        for key in [from, to] {
+            self.appear(key);
+            self.update(key);
+        }
+    }
+
+    pub fn clear(&mut self, key: i32) {
+        self.disappear(key);
+        let Some(removed) = self.shown_mut().and_then(|page| page.keys.remove(&key)) else {
+            return;
+        };
+        if removed.is_folder() {
+            let folder = removed.settings.string(model::FOLDER_PAGE);
+            // Only what lies below this page may go with the key.
+            let below = self.current().page(&folder).is_some_and(|page| page.parent == self.page);
+            if let Some(profile) = self.current_mut().filter(|_| below) {
+                profile.remove_page(&folder);
+            }
+        }
+        self.forget(&removed.context);
+        self.overlays.remove(&removed.context);
+        self.mark_current();
+        self.update(key);
+    }
+
+    /// Drops what the action drew.
+    fn forget(&mut self, context: &str) {
+        if self.titles.remove(context).is_some() {
+            self.effect_context(EffectKind::ForgetImages, context, 0);
+        }
+    }
+
+    /// Number of keys in use below the folder on @p key; 0 if it is no folder.
+    pub fn folder_size(&self, key: i32) -> i32 {
+        let Some(folder) = self.instance(key).filter(|instance| instance.is_folder()) else {
+            return 0;
+        };
+        let mut size = 0;
+        let mut pending = vec![folder.settings.string(model::FOLDER_PAGE)];
+        let mut seen = HashSet::new(); // a damaged file may contain a circle
+        while let Some(id) = pending.pop() {
+            for page in &self.current().pages {
+                if page.id == id {
+                    size += page.keys.values().filter(|key| key.action != model::BACK).count();
+                } else if page.parent == id && seen.insert(page.id.clone()) {
+                    pending.push(page.id.clone());
+                }
+            }
+        }
+        size as i32
+    }
+
+    pub fn set_appearance(&mut self, key: i32, state: i32, appearance: Appearance) {
+        let Some(instance) = self.shown_mut().and_then(|page| page.keys.get_mut(&key)) else {
+            return;
+        };
+        let is_current = state == instance.state;
+        let Some(look) = usize::try_from(state).ok().and_then(|state| instance.appearance.get_mut(state)).filter(|look| **look != appearance) else {
+            return;
+        };
+        let title_changed = look.title != appearance.title || look.style != appearance.style;
+        *look = appearance;
+        self.mark_current();
+        self.update(key);
+        if is_current && title_changed {
+            self.tell(EffectKind::TitleEdited, key);
+        }
+    }
+
+    pub fn set_settings(&mut self, key: i32, settings: Object) {
+        let Some(instance) = self.shown_mut().and_then(|page| page.keys.get_mut(&key)).filter(|instance| instance.settings != settings) else {
+            return;
+        };
+        instance.settings = settings;
+        self.mark_current();
+        self.tell(EffectKind::SettingsEdited, key);
+        self.effect_value(EffectKind::KeyChanged, key);
+    }
+
+    /// Tells the action on @p key about something, if it is installed.
+    fn tell(&mut self, kind: EffectKind, key: i32) {
+        if let Some(instance) = self.instance(key).filter(|instance| self.definition(&instance.action).is_some()) {
+            let event = self.event(key, instance);
+            self.effect_event(kind, event);
+        }
+    }
+
+    // What the deck and its owner report
+
+    fn appear(&mut self, key: i32) {
+        if let Some(context) = self.instance(key).map(|instance| instance.context.clone()) {
+            self.effect_context(EffectKind::Appear, &context, 0);
+        }
+    }
+
+    /// Called when it is the turn of the effect. The page may be another one by now, and the key
+    /// may have appeared already.
+    pub fn take_appearance(&mut self, context: &str) -> Event {
+        let found = self.shown().and_then(|page| page.keys.iter().find(|(_, instance)| instance.context == context));
+        let Some((key, instance)) = found.filter(|(_, instance)| !self.appeared.contains(context) && self.definition(&instance.action).is_some()) else {
+            return Event::default();
+        };
+        let event = self.event(*key, instance);
+        self.appeared.insert(context.to_owned());
+        event
+    }
+
+    fn disappear(&mut self, key: i32) {
+        let Some(context) = self.instance(key).map(|instance| instance.context.clone()) else {
+            return;
+        };
+        if self.appeared.remove(&context) {
+            self.tell(EffectKind::Disappear, key);
+        }
+    }
+
+    pub fn press(&mut self, key: i32) {
+        if self.asleep {
+            // Only wakes the deck, because nobody can see what the key would do. A locked computer
+            // must not be controlled.
+            self.set_idle(false);
+            return;
+        }
+        let Some(context) = self.instance(key).map(|instance| instance.context.clone()) else {
+            return;
+        };
+        self.pressed.insert(key, context);
+        self.update(key);
+        self.tell(EffectKind::KeyDown, key);
+    }
+
+    /// The release belongs to the action that got the press, even if the page changed since.
+    pub fn release(&mut self, key: i32) {
+        let Some(context) = self.pressed.remove(&key) else {
+            return;
+        };
+        let Some(location) = self.locate(&context) else {
+            return;
+        };
+        let Some((_, _, instance)) = self.at(location) else {
+            return;
+        };
+        if let Some(definition) = self.definition(&instance.action) {
+            let event = self.event(location.2, instance);
+            let next = (definition.automatic_states && definition.states.len() == 2).then(|| i32::from(instance.state == 0));
+            self.effect_event(EffectKind::KeyUp, event.clone());
+            if let Some(state) = next {
+                self.effects.push(Effect { kind: EffectKind::ChangeState, value: state, event, ..Effect::default() });
+            }
+        }
+        self.effect_context(EffectKind::DrawIfShown, &context, key);
+    }
+
+    pub fn is_shown(&self, context: &str) -> bool {
+        self.shown_key(context).is_some()
+    }
+
+    pub fn set_brightness(&mut self, percent: i32) {
+        let value = percent.clamp(0, 100);
+        if value != self.settings.brightness {
+            self.settings.brightness = value;
+            self.settings_dirty = true;
+            self.effect(EffectKind::Save);
+            self.effect_value(EffectKind::DeckBrightness, self.shown_brightness());
+            self.effect(EffectKind::BrightnessChanged);
+        }
+    }
+
+    /// Sends everything again, for example after the computer slept.
+    pub fn refresh(&mut self) {
+        self.effect_value(EffectKind::DeckBrightness, self.shown_brightness());
+        if self.asleep {
+            let picture = self.settings.screensaver.picture.clone();
+            self.effect_context(EffectKind::ShowScreensaver, &picture, 0);
+            return;
+        }
+        for key in 0..self.key_count() {
+            self.update(key);
+        }
+    }
+
+    // Screensaver
+
+    /// Without a picture, the screensaver switches the light off.
+    fn shown_brightness(&self) -> i32 {
+        if self.asleep && self.settings.screensaver.picture.is_empty() { 0 } else { self.settings.brightness }
+    }
+
+    pub fn screensaver(&self) -> Screensaver {
+        self.settings.screensaver.clone()
+    }
+
+    pub fn set_screensaver(&mut self, screensaver: Screensaver) {
+        if screensaver == self.settings.screensaver {
+            return;
+        }
+        let picture_changed = screensaver.picture != self.settings.screensaver.picture;
+        self.settings.screensaver = screensaver;
+        self.save_options();
+        self.update_sleep();
+        if picture_changed && self.asleep {
+            self.refresh();
+        }
+    }
+
+    pub fn exit_picture(&self) -> String {
+        self.settings.exit_picture.clone()
+    }
+
+    pub fn set_exit_picture(&mut self, picture: &str) {
+        if picture != self.settings.exit_picture {
+            picture.clone_into(&mut self.settings.exit_picture);
+            self.save_options();
+            self.leave_exit_picture();
+        }
+    }
+
+    fn leave_exit_picture(&mut self) {
+        let picture = self.exit_picture();
+        self.effect_context(EffectKind::SetExitPicture, &picture, 0);
+    }
+
+    fn save_options(&mut self) {
+        self.settings_dirty = true;
+        self.effect(EffectKind::Save);
+        self.effect(EffectKind::OptionsChanged);
+    }
+
+    pub fn is_asleep(&self) -> bool {
+        self.asleep
+    }
+
+    pub fn set_idle(&mut self, idle: bool) {
+        self.idle = idle;
+        self.update_sleep();
+    }
+
+    pub fn set_locked(&mut self, locked: bool) {
+        self.locked = locked;
+        self.update_sleep();
+    }
+
+    fn update_sleep(&mut self) {
+        let asleep = self.idle || (self.locked && self.settings.screensaver.when_locked);
+        if asleep != self.asleep {
+            self.asleep = asleep;
+            if !asleep {
+                self.effect(EffectKind::HideScreensaver);
+            }
+            self.refresh();
+            self.effect(EffectKind::SleepChanged);
+        }
+    }
+
+    pub fn save(&mut self) {
+        let dirty = std::mem::take(&mut self.dirty);
+        for profile in self.profiles.iter().filter(|profile| dirty.contains(&profile.id)) {
+            if !self.store.save(&self.deck.id, profile) {
+                self.dirty.insert(profile.id.clone()); // tried again with the next change
+            }
+        }
+        if self.settings_dirty {
+            // The next start begins without an app in front.
+            let settings = DeckSettings { profile: self.home_profile().unwrap_or_else(|| self.profile_id()), ..self.settings.clone() };
+            self.settings_dirty = !self.store.save_settings(&self.deck.id, &settings);
+        }
+    }
+
+    // Actions and their backends
+
+    /// The list of installed actions changed.
+    pub fn set_actions(&mut self, actions: Vec<Action>) {
+        self.actions = actions;
+        self.add_missing_states();
+        for key in self.shown_keys() {
+            self.appear(key);
+            self.update(key);
+        }
+    }
+
+    /// The actions of @p backend are about to be removed.
+    pub fn remove_backend(&mut self, backend: &str) {
+        let belongs = |controller: &Self, action: &str| controller.definition(action).is_some_and(|action| action.backend == backend);
+        for key in self.shown_keys() {
+            if self.instance(key).is_some_and(|instance| belongs(self, &instance.action)) {
+                self.disappear(key);
+            }
+        }
+        // What a removed plugin drew must not stay on its keys.
+        let stale: Vec<String> = self
+            .titles
+            .keys()
+            .filter(|context| {
+                let action = self.locate(context).and_then(|location| self.at(location)).map(|(_, _, instance)| &instance.action);
+                action.is_none_or(|action| self.definition(action).is_none() || belongs(self, action))
+            })
+            .cloned()
+            .collect();
+        for context in stale {
+            self.forget(&context);
+        }
+    }
+
+    /// An update of a plugin can bring more states than its keys were created with.
+    fn add_missing_states(&mut self) {
+        let instances = self.profiles.iter_mut().flat_map(|profile| &mut profile.pages).flat_map(|page| page.keys.values_mut());
+        for instance in instances {
+            let known = instance.appearance.len();
+            for state in find_action(&self.actions, &instance.action).into_iter().flat_map(|action| &action.states).skip(known) {
+                instance.appearance.push(Appearance { style: Style::from_state(state), ..Appearance::default() });
+            }
+        }
+        self.revision += 1;
+    }
+
+    /// The states that a request for @p state means, where -1 stands for all of them.
+    fn states(instance: &Instance, state: i32) -> impl Iterator<Item = i32> + use<> {
+        (0..instance.appearance.len() as i32).filter(move |index| state < 0 || state == *index)
+    }
+
+    pub fn title_requested(&mut self, context: &str, title: &str, state: i32) {
+        let Some((_, _, instance)) = self.locate(context).and_then(|location| self.at(location)) else {
+            return;
+        };
+        let states = Self::states(instance, state);
+        let titles = self.titles.entry(context.to_owned()).or_default();
+        titles.extend(states.map(|state| (state, title.to_owned())));
+        if let Some(key) = self.shown_key(context) {
+            self.update(key);
+        }
+    }
+
+    /// The caller keeps the picture, because it is the one who can decode it.
+    pub fn image_requested(&mut self, context: &str, state: i32) -> ImageTarget {
+        let Some((_, _, instance)) = self.locate(context).and_then(|location| self.at(location)) else {
+            return ImageTarget { states: Vec::new(), key: -1 };
+        };
+        let states: Vec<i32> = Self::states(instance, state).collect();
+        let titles = self.titles.entry(context.to_owned()).or_default();
+        for state in &states {
+            titles.entry(*state).or_default();
+        }
+        ImageTarget { states, key: self.shown_key(context).unwrap_or(-1) }
+    }
+
+    /// Changes the key with this context, if there is one.
+    fn change(&mut self, context: &str, change: impl FnOnce(&mut Instance) -> bool) -> bool {
+        let Some(location) = self.locate(context) else {
+            return false;
+        };
+        let changed = self.at_mut(location).is_some_and(change);
+        if let (true, Some(profile)) = (changed, self.profiles.get(location.0).map(|profile| profile.id.clone())) {
+            self.mark(&profile);
+        }
+        changed
+    }
+
+    pub fn state_requested(&mut self, context: &str, state: i32) {
+        let changed = self.change(context, |instance| {
+            let valid = (0..instance.appearance.len() as i32).contains(&state) && state != instance.state;
+            if valid {
+                instance.state = state;
+            }
+            valid
+        });
+        if let Some(key) = self.shown_key(context).filter(|_| changed) {
+            self.update(key);
+        }
+    }
+
+    pub fn settings_requested(&mut self, context: &str, settings: Object) {
+        self.change(context, |instance| {
+            instance.settings = settings;
+            true
+        });
+        if let Some(key) = self.shown_key(context) {
+            self.effect_value(EffectKind::KeyChanged, key);
+        }
+    }
+
+    pub fn resources_requested(&mut self, context: &str, resources: Object) {
+        self.change(context, |instance| {
+            instance.resources = resources;
+            true
+        });
+    }
+
+    pub fn feedback_requested(&mut self, context: &str, ok: bool) {
+        if let Some(key) = self.shown_key(context) {
+            self.overlays.insert(context.to_owned(), if ok { Overlay::Ok } else { Overlay::Alert });
+            self.update(key);
+            self.effect_context(EffectKind::EndFeedbackLater, context, 0);
+        }
+    }
+
+    pub fn end_feedback(&mut self, context: &str) {
+        self.overlays.remove(context);
+        if let Some(key) = self.shown_key(context) {
+            self.update(key);
+        }
+    }
+
+    /// What there is to see on @p key. The user's choice wins over what the action sends, which
+    /// wins over the action's default.
+    pub fn look(&self, key: i32) -> Look {
+        let Some(instance) = self.instance(key) else {
+            return Look::default();
+        };
+        let chosen = instance.current();
+        let states = self.definition(&instance.action).map(|action| action.states.as_slice());
+        let default = states.and_then(|states| states.get((instance.state.max(0) as usize).min(states.len().saturating_sub(1))));
+        let sent = self.titles.get(&instance.context).and_then(|titles| titles.get(&instance.state));
+        let title = [Some(&chosen.title), sent, default.map(|state| &state.title)].into_iter().flatten().find(|title| !title.is_empty());
+        Look {
+            occupied: true,
+            installed: states.is_some(),
+            context: instance.context.clone(),
+            action: instance.action.clone(),
+            state: instance.state,
+            title: title.cloned().unwrap_or_default(),
+            style: chosen.style,
+            image: chosen.image,
+            default_image: default.map(|state| state.image.clone()).unwrap_or_default(),
+            overlay: self.overlays.get(&instance.context).copied().unwrap_or(Overlay::None),
+            pressed: self.pressed.get(&key) == Some(&instance.context),
+        }
+    }
+}

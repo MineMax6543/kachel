@@ -2,26 +2,44 @@
 # Builds the package from the files around it: run "makepkg -si" in this folder.
 pkgname=kachel
 pkgver=0.1.0
-pkgrel=1
+pkgrel=3
 pkgdesc="Native KDE Plasma app for the Stream Deck XL that runs Stream Deck plugins"
 arch=(x86_64 aarch64)
 license=(GPL-3.0-or-later)
 depends=(
     cairo glib2 glibc hicolor-icon-theme kconfig kcoreaddons kcrash kdbusaddons kdeclarative
-    ki18n kiconthemes kio kirigami kservice kstatusnotifieritem ksystemstats kwindowsystem
-    libarchive libgcc libksysguard librsvg libstdc++ libxkbcommon pulseaudio-qt qqc2-desktop-style qt6-base
-    qt6-declarative qt6-webengine qt6-websockets systemd-libs
+    ki18n kiconthemes kio kirigami kirigami-addons kservice kstatusnotifieritem ksystemstats kwindowsystem
+    libgcc libksysguard librsvg libstdc++ libxkbcommon pulseaudio-qt qqc2-desktop-style qt6-base
+    qt6-declarative qt6-webengine systemd-libs wayland
 )
-makedepends=(cmake extra-cmake-modules ninja)
+makedepends=(cargo cmake extra-cmake-modules libarchive ninja qt6-websockets wayland-protocols)
 checkdepends=(breeze breeze-icons dbus nodejs)
 optdepends=(
     'nodejs: plugins written for Node.js'
     'plasma-systemmonitor: opens when a System Monitor key is pressed'
 )
 install=kachel.install
-options=(!debug)
+options=(!debug !lto) # the C++ objects that Cargo builds could not be linked with lto
+
+_cargo_environment() {
+    export CARGO_NET_OFFLINE=true
+    # Keeps the folders of whoever builds this out of the program.
+    local from to
+    while read -r from to; do
+        RUSTFLAGS+=" --remap-path-prefix=$from=$to"
+        CXXFLAGS+=" -ffile-prefix-map=$from=$to"
+    done <<< "$(realpath "$startdir/..") /kachel
+${CARGO_HOME:-$HOME/.cargo} /cargo
+$srcdir /build"
+    export RUSTFLAGS CXXFLAGS
+}
+
+prepare() {
+    cargo fetch --locked --manifest-path "$startdir/../rust/Cargo.toml" --target "$(rustc --print host-tuple)"
+}
 
 build() {
+    _cargo_environment
     cmake -S "$startdir/.." -B build -G Ninja \
         -DCMAKE_BUILD_TYPE=None \
         -DCMAKE_INSTALL_PREFIX=/usr \
@@ -32,6 +50,7 @@ build() {
 }
 
 check() {
+    _cargo_environment
     ctest --test-dir build -j6 --output-on-failure -E realPlugins
 }
 

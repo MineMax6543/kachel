@@ -13,6 +13,20 @@ Kirigami.ApplicationWindow {
     minimumWidth: Kirigami.Units.gridUnit * 44
     minimumHeight: Kirigami.Units.gridUnit * 32
 
+    Connections {
+        target: App
+
+        function onSettingsRequested(page: string): void {
+            settingsWindow.open(page);
+        }
+    }
+
+    SettingsWindow {
+        id: settingsWindow
+
+        transientParent: root
+    }
+
     pageStack.globalToolBar.style: Kirigami.ApplicationHeaderStyle.None
     pageStack.initialPage: Kirigami.Page {
         padding: 0
@@ -22,29 +36,27 @@ Kirigami.ApplicationWindow {
             visible: App.hasDeck
         }
 
-        DropArea {
-            anchors.fill: parent
-            z: -1
-            onEntered: drag => drag.accepted = drag.hasUrls && /\.streamDeck(Plugin|Profile|ProfilesBackup)$/i.test(drag.urls[0])
-            onDropped: drop => {
-                if (/Plugin$/i.test(drop.urls[0])) {
-                    App.plugins.open(drop.urls[0]);
-                } else {
-                    App.importProfiles(drop.urls[0]);
-                }
-            }
-        }
+        DropFiles {}
 
-        InstallPrompts {}
-        ImportReport {}
+        InstallPrompts {
+            active: !settingsWindow.visible
+        }
+        ImportReport {
+            active: !settingsWindow.visible
+        }
 
         Kirigami.PlaceholderMessage {
             anchors.centerIn: parent
             width: parent.width - Kirigami.Units.gridUnit * 8
             visible: !App.hasDeck
-            icon.name: "input-dialpad-symbolic"
+            icon.name: "tabler-layout-grid"
             text: App.problemTitle
             explanation: App.problemText
+            helpfulAction: Kirigami.Action {
+                text: i18nc("@action:button", "Settings…")
+                icon.name: "tabler-settings"
+                onTriggered: App.showSettings()
+            }
         }
     }
 }

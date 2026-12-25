@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core/deckmanager.h"
 
+#include "bridge/bridge.h"
 #include "device/devicemonitor.h"
 #include "device/fakedevice.h"
 #include "device/hidrawdevice.h"
 
-#include <QCoreApplication>
 #include <QDBusConnection>
-#include <QDir>
+#include <QFile>
 #include <QLoggingCategory>
 
 #include <algorithm>
@@ -57,6 +57,8 @@ void DeckManager::add(std::unique_ptr<DeckDevice> device, const QString &node)
     connect(raw, &DeckDevice::disconnected, this, [this, raw] { remove(raw); }, Qt::QueuedConnection);
     Q_EMIT deviceConnected(raw);
     m_decks.push_back({node, std::make_unique<DeckController>(std::move(device), m_store, m_registry)});
+    m_decks.back().controller->setAway(m_away);
+    m_decks.back().controller->setLocked(m_locked);
     Q_EMIT decksChanged();
 }
 
@@ -88,6 +90,22 @@ QList<DeckController *> DeckManager::decks() const
         decks.append(deck.controller.get());
     }
     return decks;
+}
+
+void DeckManager::setAway(bool away)
+{
+    m_away = away;
+    for (const Deck &deck : m_decks) {
+        deck.controller->setAway(away);
+    }
+}
+
+void DeckManager::setLocked(bool locked)
+{
+    m_locked = locked;
+    for (const Deck &deck : m_decks) {
+        deck.controller->setLocked(locked);
+    }
 }
 
 std::optional<ActionEvent> DeckManager::find(const QString &context) const
@@ -137,23 +155,7 @@ void DeckManager::setProblem(Problem problem, const QString &detail)
 
 QString DeckManager::userOf(const QString &node)
 {
-    const QString self = QString::number(QCoreApplication::applicationPid());
-    const QStringList processes = QDir(u"/proc"_s).entryList({u"[0-9]*"_s}, QDir::Dirs);
-    for (const QString &process : processes) {
-        if (process == self) {
-            continue;
-        }
-        const QDir descriptors(u"/proc/%1/fd"_s.arg(process));
-        const QStringList entries = descriptors.entryList(QDir::Files | QDir::System | QDir::NoDotAndDotDot);
-        const bool uses = std::ranges::any_of(entries, [&](const QString &entry) {
-            return QFile::symLinkTarget(descriptors.filePath(entry)) == node;
-        });
-        if (uses) {
-            QFile name(u"/proc/%1/comm"_s.arg(process));
-            return name.open(QIODevice::ReadOnly) ? QString::fromUtf8(name.readAll()).trimmed() : process;
-        }
-    }
-    return {};
+    return Bridge::text(core::user_of(Bridge::text(node)));
 }
 
 void DeckManager::scan()

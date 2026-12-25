@@ -4,6 +4,7 @@
 #include "core/deckmanager.h"
 #include "kde/activewindow.h"
 #include "kde/desktopactions.h"
+#include "kde/idlewatch.h"
 #include "kde/mediaactions.h"
 #include "kde/pulsemixer.h"
 #include "kde/systemactions.h"
@@ -112,6 +113,10 @@ int main(int argc, char **argv)
     ActiveWindow activeWindow;
     QObject::connect(&activeWindow, &ActiveWindow::changed, &controller, &App::setActiveApp);
     activeWindow.start();
+    IdleWatch idleWatch;
+    QObject::connect(&idleWatch, &IdleWatch::awayChanged, &decks, &DeckManager::setAway);
+    QObject::connect(&idleWatch, &IdleWatch::lockedChanged, &decks, &DeckManager::setLocked);
+    idleWatch.start();
     MainWindow window;
     // Returns whether there was an address that needs no window.
     const auto openAddress = [&](const QStringList &addresses, const QString &folder) {
@@ -143,13 +148,17 @@ int main(int argc, char **argv)
     QObject::connect(KSignalHandler::self(), &KSignalHandler::signalReceived, &app, &QCoreApplication::quit);
 
     auto *menu = new QMenu; // the tray icon takes ownership
-    menu->addAction(QIcon::fromTheme(u"configure"_s), i18nc("@action:inmenu", "Open Kachel"), &window, &MainWindow::show);
+    menu->addAction(QIcon::fromTheme(u"tabler-layout-grid"_s), i18nc("@action:inmenu", "Open Kachel"), &window, &MainWindow::show);
+    menu->addAction(QIcon::fromTheme(u"tabler-settings"_s), i18nc("@action:inmenu", "Settings…"), &window, [&window, &controller] {
+        window.show();
+        controller.showSettings();
+    });
     QAction *autostart = menu->addAction(i18nc("@option:check", "Start at Login"), &controller, &App::setAutostart);
     autostart->setCheckable(true);
     QObject::connect(menu, &QMenu::aboutToShow, autostart, [autostart] {
         autostart->setChecked(App::autostart());
     });
-    menu->addAction(QIcon::fromTheme(u"application-exit"_s), i18nc("@action:inmenu", "Quit"), &app, &QCoreApplication::quit);
+    menu->addAction(QIcon::fromTheme(u"tabler-logout"_s), i18nc("@action:inmenu", "Quit"), &app, &QCoreApplication::quit);
     KStatusNotifierItem tray(u"kachel"_s);
     tray.setCategory(KStatusNotifierItem::Hardware);
     tray.setStatus(KStatusNotifierItem::Active);

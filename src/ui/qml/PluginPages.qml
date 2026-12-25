@@ -78,6 +78,15 @@ Item {
         });
     })()`
 
+    // The usual style sheet paints pages in the colour of Elgato's window, to look like a part of
+    // it. They should look like a part of this window instead. Other colours are on purpose.
+    readonly property string backgroundScript: `
+        for (const element of [document.documentElement, document.body]) {
+            if (element && getComputedStyle(element).backgroundColor === "rgb(45, 45, 45)") {
+                element.style.backgroundColor = "transparent";
+            }
+        }`
+
     Dialogs.FileDialog {
         id: fileDialog
 
@@ -124,6 +133,12 @@ Item {
                 injectionPoint: WebEngineScript.DocumentCreation,
                 worldId: WebEngineScript.MainWorld,
                 runsOnSubFrames: true
+            },
+            {
+                name: "background",
+                sourceCode: root.backgroundScript,
+                injectionPoint: WebEngineScript.DocumentReady,
+                worldId: WebEngineScript.ApplicationWorld
             }
         ]
         onFileDialogRequested: request => {

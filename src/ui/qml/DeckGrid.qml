@@ -12,8 +12,11 @@ Item {
 
     signal removeRequested(int key)
 
+    readonly property bool dark: Kirigami.ColorUtils.brightnessForColor(Kirigami.Theme.backgroundColor) === Kirigami.ColorUtils.Dark
     readonly property int columns: Math.max(App.keys.columns, 1)
     readonly property int rows: Math.max(App.keys.rows, 1)
+    /** From the left edge of the window to the outline of the first key. */
+    readonly property int margin: x + grid.x + Math.round(cellSize * 0.08)
     readonly property int cellSize: Math.floor(Math.min(width / columns, height / rows, Kirigami.Units.gridUnit * 7))
 
     GridView {
@@ -80,19 +83,25 @@ Item {
             Accessible.selected: selected
 
             Rectangle {
-                anchors.fill: parent
-                anchors.margins: Kirigami.Units.smallSpacing / 2
-                radius: width * 0.15
-                color: "transparent"
-                border.width: 2
-                border.color: dropArea.containsDrag ? Kirigami.Theme.positiveTextColor : cell.selected ? Kirigami.Theme.highlightColor : hover.hovered ? Kirigami.Theme.disabledTextColor : "transparent"
-            }
+                id: frame
 
-            KeyImage {
+                readonly property color neutral: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, hover.hovered ? 0.4 : 0.2)
+
                 anchors.fill: parent
-                anchors.margins: Kirigami.Units.smallSpacing / 2 + 4
-                image: cell.image
-                opacity: dragHandler.active ? 0.4 : 1
+                anchors.margins: Math.round(cell.width * 0.08)
+                radius: width * 0.18
+                color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, "black", root.dark ? 0.25 : 0.06)
+                border.width: Math.max(2, Math.round(width * 0.035))
+                border.color: dropArea.containsDrag ? Kirigami.Theme.positiveTextColor : cell.selected ? Kirigami.Theme.highlightColor : neutral
+
+                KeyImage {
+                    anchors.fill: parent
+                    anchors.margins: frame.border.width
+                    visible: cell.occupied
+                    roundness: 0.155
+                    image: cell.image
+                    opacity: dragHandler.active ? 0.4 : 1
+                }
             }
 
             HoverHandler {
@@ -154,27 +163,27 @@ Item {
 
                 QQC2.MenuItem {
                     text: i18nc("@action:inmenu", "Open Folder")
-                    icon.name: "document-open-folder"
+                    icon.name: "tabler-folder-open"
                     visible: cell.isFolder
                     height: visible ? implicitHeight : 0
                     onTriggered: App.openFolder(cell.index)
                 }
                 QQC2.MenuItem {
                     text: i18nc("@action:inmenu", "Copy")
-                    icon.name: "edit-copy"
+                    icon.name: "tabler-copy"
                     enabled: cell.occupied && !cell.isFolder
                     onTriggered: App.copyKey(cell.index)
                 }
                 QQC2.MenuItem {
                     text: i18nc("@action:inmenu", "Paste")
-                    icon.name: "edit-paste"
+                    icon.name: "tabler-clipboard"
                     enabled: App.canPaste
                     onTriggered: App.pasteKey(cell.index)
                 }
                 QQC2.MenuSeparator {}
                 QQC2.MenuItem {
                     text: i18nc("@action:inmenu", "Delete")
-                    icon.name: "edit-delete"
+                    icon.name: "tabler-trash"
                     enabled: cell.occupied
                     onTriggered: root.removeRequested(cell.index)
                 }

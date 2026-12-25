@@ -490,12 +490,12 @@ private Q_SLOTS:
         QCOMPARE(title.takeLast()[1].toString(), u"Ctrl+Alt+T"_s);
         actions->settingsEdited(event(DesktopActions::OpenFile, {{u"path"_s, dir->path()}}));
         QCOMPARE(title.takeLast()[1].toString(), QFileInfo(dir->path()).fileName());
-        QCOMPARE(image.takeLast()[1].toString(), u"icon:inode-directory"_s);
+        QCOMPARE(image.takeLast()[1].toString(), u"icon:tabler-folder"_s);
         actions->appear(event(DesktopActions::VirtualDesktop, {{u"mode"_s, u"goto"_s}, {u"name"_s, u"Games"_s}}));
         QCOMPARE(title.takeLast()[1].toString(), u"Games"_s);
         QCOMPARE(image.takeLast()[1].toString(), QString());
         actions->appear(event(DesktopActions::VirtualDesktop, {{u"mode"_s, u"previous"_s}}));
-        QCOMPARE(image.takeLast()[1].toString(), u"icon:go-previous"_s);
+        QCOMPARE(image.takeLast()[1].toString(), u"icon:tabler-chevron-left"_s);
     }
 };
 

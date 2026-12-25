@@ -2,35 +2,17 @@
 #pragma once
 
 #include "core/actionbackend.h"
-#include "pluginhost/pluginmanifest.h"
-
-#include <QJsonArray>
-#include <QUrl>
 
 #include <optional>
 
-/** Builds the messages of the Stream Deck plugin protocol. See docs/protocol.md. */
+/** Parts of the Stream Deck plugin protocol. See docs/protocol.md; the core does the work. */
 namespace PluginProtocol
 {
-struct Device {
-    QString id;
-    QString name;
-    int columns = 0;
-    int rows = 0;
-};
-
 /** The language to ask plugins for, one of those they can be translated to. */
 QString language();
-/** The -info argument of plugins and settings pages. */
-QJsonObject info(const PluginManifest &manifest, const QList<Device> &devices);
-QJsonObject deviceDidConnect(const Device &device);
-QJsonObject deviceDidDisconnect(const QString &id);
 /** An event about a key. @p multiState: whether the action has more than one state. */
 QJsonObject keyEvent(QLatin1StringView name, const ActionEvent &event, bool multiState);
-/** An event about a key that carries nothing but its identity. */
-QJsonObject plainEvent(QLatin1StringView name, const ActionEvent &event);
 QJsonObject titleParametersDidChange(const ActionEvent &event, bool multiState);
-QJsonObject didReceiveGlobalSettings(const QJsonObject &settings);
 
 struct DeepLink {
     QString plugin;

@@ -16,7 +16,7 @@ SettingsForm {
         objectName: "appButton"
         Layout.minimumWidth: Kirigami.Units.gridUnit * 12
         text: root.info?.name ?? i18n("Choose an app")
-        icon.name: root.info?.icon ?? "applications-all"
+        icon.name: root.info?.icon ?? "tabler-apps"
         onClicked: picker.open()
     }
 

@@ -8,6 +8,9 @@ KeyImage::KeyImage(QQuickItem *parent)
     : QQuickPaintedItem(parent)
 {
     setAntialiasing(true);
+    connect(this, &KeyImage::lookChanged, this, [this] {
+        update();
+    });
 }
 
 QImage KeyImage::image() const
@@ -25,11 +28,11 @@ void KeyImage::setImage(const QImage &image)
 void KeyImage::paint(QPainter *painter)
 {
     const QRectF rect = boundingRect();
-    const double radius = rect.width() * 0.13;
+    const double radius = rect.width() * m_roundness;
     QPainterPath shape;
     shape.addRoundedRect(rect, radius, radius);
     painter->setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
-    painter->fillPath(shape, Qt::black);
+    painter->fillPath(shape, m_backdrop);
     if (!m_image.isNull()) {
         // A brush instead of a clip keeps the corners smooth.
         QBrush brush(m_image);

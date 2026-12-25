@@ -1,119 +1,66 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "device/deckprotocol.h"
 
-#include <QBuffer>
+#include "bridge/bridge.h"
+
 #include <QPainter>
-#include <QtEndian>
 
-#include <algorithm>
-
-namespace DeckProtocol
+namespace
 {
-QByteArray encodeKeyImage(const QImage &image)
+/** Red, green and blue bytes of the picture, made to fit on black. */
+QByteArray pixels(const QImage &image, const QSize &area)
 {
-    // JPEG has no alpha channel, so flatten onto black first.
-    QImage canvas(KeyPixels, KeyPixels, QImage::Format_RGB32);
+    QImage canvas(area, QImage::Format_RGB888);
     canvas.fill(Qt::black);
     if (!image.isNull()) {
         QPainter painter(&canvas);
         painter.setRenderHint(QPainter::SmoothPixmapTransform);
-        painter.translate(KeyPixels, KeyPixels);
-        painter.rotate(180);
-        const QSize size = image.size().scaled(KeyPixels, KeyPixels, Qt::KeepAspectRatio);
-        const QRect target(QPoint((KeyPixels - size.width()) / 2, (KeyPixels - size.height()) / 2), size);
-        painter.drawImage(target, image);
+        const QSize size = image.size().scaled(area, Qt::KeepAspectRatio);
+        painter.drawImage(QRect(QPoint((area.width() - size.width()) / 2, (area.height() - size.height()) / 2), size), image);
     }
-
-    QByteArray jpeg;
-    QBuffer buffer(&jpeg);
-    buffer.open(QIODevice::WriteOnly);
-    canvas.save(&buffer, "JPEG", 92);
-    return jpeg;
+    return QByteArray(reinterpret_cast<const char *>(canvas.constBits()), canvas.sizeInBytes());
+}
 }
 
-QList<QByteArray> keyImageReports(int key, const QByteArray &jpeg)
+QByteArray DeckProtocol::keyPixels(const QImage &image)
 {
+    static_assert(KeyPixels % 4 == 0, "or the lines are longer than their pixels");
+    return pixels(image, QSize(KeyPixels, KeyPixels));
+}
+
+QByteArray DeckProtocol::screenPixels(const QImage &image)
+{
+    static_assert(ScreenWidth % 4 == 0, "or the lines are longer than their pixels");
+    return image.isNull() ? QByteArray() : pixels(image, QSize(ScreenWidth, ScreenHeight));
+}
+
+QByteArray DeckProtocol::encodeKeyImage(const QImage &image)
+{
+    return Bridge::bytes(core::encode_key_image(Bridge::bytes(keyPixels(image))));
+}
+
+QList<QByteArray> DeckProtocol::keyImageReports(int key, const QByteArray &jpeg)
+{
+    const QByteArray all = Bridge::bytes(core::key_image_reports(key, Bridge::bytes(jpeg)));
     QList<QByteArray> reports;
-    if (key < 0 || key >= KeyCount || jpeg.isEmpty()) {
-        return reports;
-    }
-    quint16 index = 0;
-    for (qsizetype offset = 0; offset < jpeg.size(); offset += ImageChunkSize, ++index) {
-        const auto size = std::min<qsizetype>(ImageChunkSize, jpeg.size() - offset);
-        QByteArray report(OutputReportSize, '\0');
-        char *data = report.data();
-        data[0] = 0x02;
-        data[1] = 0x07;
-        data[2] = char(key);
-        data[3] = offset + size >= jpeg.size() ? 1 : 0;
-        qToLittleEndian<quint16>(quint16(size), data + 4);
-        qToLittleEndian<quint16>(index, data + 6);
-        std::copy_n(jpeg.constData() + offset, size, data + ImageHeaderSize);
-        reports.append(report);
+    for (qsizetype start = 0; start < all.size(); start += OutputReportSize) {
+        reports.append(all.mid(start, OutputReportSize));
     }
     return reports;
 }
 
-QByteArray brightnessReport(int percent)
+QByteArray DeckProtocol::brightnessReport(int percent)
 {
-    QByteArray report(FeatureReportSize, '\0');
-    report[0] = 0x03;
-    report[1] = 0x08;
-    report[2] = char(std::clamp(percent, 0, 100));
-    return report;
+    return Bridge::bytes(core::brightness_report(percent));
 }
 
-QByteArray showLogoReport()
+std::optional<QList<bool>> DeckProtocol::parseKeyReport(const QByteArray &report)
 {
-    QByteArray report(FeatureReportSize, '\0');
-    report[0] = 0x03;
-    report[1] = 0x02;
-    return report;
+    const auto keys = core::parse_key_report(Bridge::bytes(report));
+    return keys.empty() ? std::nullopt : std::optional(QList<bool>(keys.begin(), keys.end()));
 }
 
-std::optional<QList<bool>> parseKeyReport(const QByteArray &report)
+QString DeckProtocol::parseSerial(const QByteArray &report)
 {
-    if (report.size() < 4 || report[0] != 0x01 || report[1] != 0x00) {
-        return std::nullopt;
-    }
-    const int count = qFromLittleEndian<quint16>(report.constData() + 2);
-    if (count != KeyCount || report.size() < 4 + count) {
-        return std::nullopt;
-    }
-    QList<bool> keys(count);
-    for (int i = 0; i < count; ++i) {
-        keys[i] = report[4 + i] != 0;
-    }
-    return keys;
-}
-
-QString parseSerial(const QByteArray &report)
-{
-    if (report.size() < 2 || report[0] != 0x06) {
-        return {};
-    }
-    const auto length = std::min<qsizetype>(quint8(report[1]), report.size() - 2);
-    const QByteArray text = report.mid(2, length);
-    return QString::fromLatin1(text.constData()); // stops at the first NUL
-}
-
-QString parseFirmware(const QByteArray &report)
-{
-    if (report.size() < 14) {
-        return {};
-    }
-    const QByteArray text = report.mid(6, 8);
-    return QString::fromLatin1(text.constData());
-}
-
-std::optional<UnitInfo> parseUnitInfo(const QByteArray &report)
-{
-    if (report.size() < 11 || report[0] != 0x08) {
-        return std::nullopt;
-    }
-    const auto u16 = [&report](int offset) {
-        return int(qFromLittleEndian<quint16>(report.constData() + offset));
-    };
-    return UnitInfo{quint8(report[1]), quint8(report[2]), QSize(u16(3), u16(5)), QSize(u16(7), u16(9))};
-}
+    return Bridge::text(core::parse_serial(Bridge::bytes(report)));
 }

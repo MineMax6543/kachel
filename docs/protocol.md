@@ -7,6 +7,8 @@ Sources: `docs.elgato.com/streamdeck/hid/{general,stream-deck-xl}` and `docs.elg
 - 8×4 keys, 96×96 px JPEG, rotated 180° before upload.
 - **Key image**, 1024-byte output report, zero-padded: `02 07`, key index u8, last-chunk flag u8, chunk size u16, chunk index u16, data (at most 1016 bytes, derived).
 - **Full screen:** `02 08`, same layout, key index reserved. **Background `02 0D`** swaps the order: chunk index at +4, size at +6.
+- **What Kachel uses for the whole screen:** 1024×600 px, JPEG, rotated 180°, sent with `02 08`. The screensaver and the picture left behind on exit work this way. Fill the screen with `03 05 <r> <g> <b>`.
+- **Boot logo:** Elgato documents only showing it (`03 02`), not replacing it. An unofficial page names `02 09` for the 15- and 32-key modules, without a size limit or word on the XL. Kachel does not send it.
 - **Input report:** `01 00`, u16 key count, then one byte per key (0 or 1). Max 512 bytes.
 - **Feature reports**, max 32 bytes, zero-padded: brightness `03 08 <0-100>`; show logo `03 02` (use on exit); fill key `03 06 <key> <r> <g> <b>`; sleep duration `03 0D`.
 - **Read:** serial `06` (length at +1, ASCII from +2); firmware `05` (ASCII, 8 bytes from +6); unit info `08`.

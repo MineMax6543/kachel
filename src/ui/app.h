@@ -3,6 +3,7 @@
 
 #include "core/profile.h"
 #include "ui/actionlistmodel.h"
+#include "ui/deckoptions.h"
 #include "ui/keyeditor.h"
 #include "ui/keygridmodel.h"
 #include "ui/pluginpanel.h"
@@ -46,9 +47,10 @@ class App : public QObject
     Q_PROPERTY(bool autostart READ autostart WRITE setAutostart NOTIFY autostartChanged)
     Q_PROPERTY(bool canPaste READ canPaste NOTIFY canPasteChanged)
     Q_PROPERTY(KeyGridModel *keys READ keys CONSTANT)
-    Q_PROPERTY(ActionFilterModel *actions READ actions CONSTANT)
+    Q_PROPERTY(ActionListModel *actions READ actions CONSTANT)
     Q_PROPERTY(KeyEditor *editor READ editor CONSTANT)
     Q_PROPERTY(PluginPanel *plugins READ plugins CONSTANT)
+    Q_PROPERTY(DeckOptions *options READ options CONSTANT)
     /** How the last import went: title, text and a list of notes. Empty once read. */
     Q_PROPERTY(QVariantMap importReport READ importReport NOTIFY importReportChanged)
 public:
@@ -75,9 +77,10 @@ public:
     void setBrightness(int percent);
     bool canPaste() const;
     KeyGridModel *keys();
-    ActionFilterModel *actions();
+    ActionListModel *actions();
     KeyEditor *editor();
     PluginPanel *plugins();
+    DeckOptions *options();
     QVariantMap importReport() const;
 
     static bool isProfileFile(const QUrl &file);
@@ -85,6 +88,8 @@ public:
     /** Tells all decks which app is in front. */
     void setActiveApp(const QString &appId, const QString &windowClass);
 
+    /** Opens the settings window at @p page, such as "plugins", or at the first page. */
+    Q_INVOKABLE void showSettings(const QString &page = {});
     Q_INVOKABLE void switchProfile(const QString &id);
     Q_INVOKABLE void createProfile(const QString &name);
     Q_INVOKABLE void renameProfile(const QString &name);
@@ -114,6 +119,7 @@ public:
     Q_INVOKABLE void pasteKey(int key);
 
 Q_SIGNALS:
+    void settingsRequested(const QString &page);
     void decksChanged();
     void deckChanged();
     void problemChanged();
@@ -136,9 +142,10 @@ private:
     ProfileStore *const m_store;
     QPointer<DeckController> m_deck;
     KeyGridModel m_keys;
-    ActionFilterModel m_actions;
+    ActionListModel m_actions;
     KeyEditor m_editor;
     PluginPanel m_plugins;
+    DeckOptions m_options;
     std::optional<ActionInstance> m_clipboard;
     QStringList m_activeApp;
     QStringList m_otherApps;

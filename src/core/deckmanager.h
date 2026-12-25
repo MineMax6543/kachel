@@ -35,6 +35,11 @@ public:
     /** The program that uses the deck, or a technical message, depending on problem(). */
     QString problemDetail() const;
 
+    /** Whether nobody uses the computer. */
+    void setAway(bool away);
+    /** Whether the screen of the computer is locked. */
+    void setLocked(bool locked);
+
     /** Describes the key with this context on any deck. */
     std::optional<ActionEvent> find(const QString &context) const;
     /** The deck with this device ID, or nullptr. */
@@ -74,4 +79,6 @@ private:
     QTimer m_retry;
     Problem m_problem = Problem::None;
     QString m_problemDetail;
+    bool m_away = false;
+    bool m_locked = false;
 };

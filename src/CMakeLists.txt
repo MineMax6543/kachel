@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+add_subdirectory(bridge)
+
 add_library(kacheldevice STATIC
     device/deckdevice.h
     device/deckprotocol.cpp device/deckprotocol.h
@@ -7,12 +9,13 @@ add_library(kacheldevice STATIC
     device/hidrawdevice.cpp device/hidrawdevice.h
 )
 target_include_directories(kacheldevice PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(kacheldevice PUBLIC Qt6::Core Qt6::Gui PRIVATE PkgConfig::Udev)
+target_link_libraries(kacheldevice PUBLIC kachelbridge Qt6::Core Qt6::Gui PRIVATE PkgConfig::Udev)
 
 add_library(kachelcore STATIC
     core/actionbackend.h
     core/actiondefinition.h
     core/actionregistry.cpp core/actionregistry.h
+    core/convert.cpp core/convert.h
     core/coreactions.h
     core/deckcontroller.cpp core/deckcontroller.h
     core/deckmanager.cpp core/deckmanager.h
@@ -22,6 +25,9 @@ add_library(kachelcore STATIC
     core/profilestore.cpp core/profilestore.h
 )
 # glib's headers use "signals" as a name; QT_NO_KEYWORDS already keeps Qt out of the way.
+# The icon loader of KDE looks here, too, so the names work like those of theme icons.
+file(GLOB icon_files CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/data/icons/*.svg)
+qt_add_resources(kachelcore icons PREFIX /icons/hicolor/scalable/actions BASE ${PROJECT_SOURCE_DIR}/data/icons FILES ${icon_files})
 target_link_libraries(kachelcore PUBLIC kacheldevice PRIVATE KF6::I18n KF6::IconThemes Qt6::DBus PkgConfig::Librsvg)
 
 add_library(kachelactions STATIC
@@ -31,21 +37,17 @@ target_link_libraries(kachelactions PUBLIC kachelcore PRIVATE KF6::I18n)
 
 add_library(kachelimport STATIC
     import/elgatoprofile.cpp import/elgatoprofile.h
-    import/ziparchive.cpp import/ziparchive.h
 )
-target_link_libraries(kachelimport PUBLIC kachelcore PRIVATE PkgConfig::LibArchive)
+target_link_libraries(kachelimport PUBLIC kachelcore)
 
 add_library(kachelpluginhost STATIC
     pluginhost/pluginbackend.cpp pluginhost/pluginbackend.h
     pluginhost/pluginhost.cpp pluginhost/pluginhost.h
     pluginhost/plugininstaller.cpp pluginhost/plugininstaller.h
-    pluginhost/pluginlog.cpp pluginhost/pluginlog.h
     pluginhost/pluginmanifest.cpp pluginhost/pluginmanifest.h
-    pluginhost/pluginprocess.cpp pluginhost/pluginprocess.h
     pluginhost/pluginprotocol.cpp pluginhost/pluginprotocol.h
-    pluginhost/pluginserver.cpp pluginhost/pluginserver.h
 )
-target_link_libraries(kachelpluginhost PUBLIC kachelcore kachelimport Qt6::Network Qt6::WebSockets PRIVATE KF6::I18n)
+target_link_libraries(kachelpluginhost PUBLIC kachelcore PRIVATE kachelimport KF6::I18n)
 
 # HTML plugins run in this program, so that the app itself needs no browser in the background.
 add_executable(kachel-webplugin webplugin/main.cpp)
@@ -57,6 +59,7 @@ add_library(kachelkde STATIC
     kde/desktopactions.cpp kde/desktopactions.h
     kde/installedapps.cpp kde/installedapps.h
     kde/audiomixer.h
+    kde/idlewatch.cpp kde/idlewatch.h
     kde/autostart.cpp kde/autostart.h
     kde/keysender.cpp kde/keysender.h
     kde/mediaactions.cpp kde/mediaactions.h
@@ -65,7 +68,9 @@ add_library(kachelkde STATIC
     kde/pulsemixer.cpp kde/pulsemixer.h
     kde/systemactions.cpp kde/systemactions.h
 )
-target_link_libraries(kachelkde PUBLIC kachelcore Qt6::DBus PRIVATE KF6::ConfigCore KF6::CoreAddons KF6::I18n KF6::KIOGui KF6::PulseAudioQt KF6::Service KSysGuard::Formatter KSysGuard::Sensors PkgConfig::Xkbcommon Qt6::Network)
+target_link_libraries(kachelkde PUBLIC kachelcore Qt6::DBus PRIVATE KF6::ConfigCore KF6::CoreAddons KF6::I18n KF6::KIOGui KF6::PulseAudioQt KF6::Service KSysGuard::Formatter KSysGuard::Sensors PkgConfig::Xkbcommon Qt6::Network Qt6::WaylandClient)
+# Written in C and not by us
+qt_generate_wayland_protocol_client_sources(kachelkde PRIVATE_CODE FILES ${WaylandProtocols_DATADIR}/staging/ext-idle-notify/ext-idle-notify-v1.xml)
 
 set(qml_files
     ui/qml/ActionList.qml
@@ -73,7 +78,9 @@ set(qml_files
     ui/qml/DeckGrid.qml
     ui/qml/DeckHeader.qml
     ui/qml/DragItem.qml
+    ui/qml/DropFiles.qml
     ui/qml/EditorView.qml
+    ui/qml/HeaderButton.qml
     ui/qml/IconButton.qml
     ui/qml/ImportReport.qml
     ui/qml/InstallPrompts.qml
@@ -81,9 +88,18 @@ set(qml_files
     ui/qml/Main.qml
     ui/qml/PageBar.qml
     ui/qml/PickerDialog.qml
+    ui/qml/PillButton.qml
     ui/qml/PluginPages.qml
-    ui/qml/PluginsDialog.qml
     ui/qml/ProfileAppsDialog.qml
+    ui/qml/SettingsWindow.qml
+    ui/qml/TitleStylePopup.qml
+    ui/qml/preferences/AboutPage.qml
+    ui/qml/preferences/DeckPage.qml
+    ui/qml/preferences/GeneralPage.qml
+    ui/qml/preferences/PictureCard.qml
+    ui/qml/preferences/PluginsPage.qml
+    ui/qml/preferences/PreferencePage.qml
+    ui/qml/preferences/ScreensaverPage.qml
     ui/qml/settings/ActivitySettings.qml
     ui/qml/settings/BrightnessSettings.qml
     ui/qml/settings/ChoiceBox.qml
@@ -118,6 +134,7 @@ qt_add_qml_module(kachelui
         ui/actionlistmodel.cpp ui/actionlistmodel.h
         ui/app.cpp ui/app.h
         ui/appmodel.cpp ui/appmodel.h
+        ui/deckoptions.cpp ui/deckoptions.h
         ui/desktop.cpp ui/desktop.h
         ui/keyeditor.cpp ui/keyeditor.h
         ui/keygridmodel.cpp ui/keygridmodel.h
@@ -126,7 +143,7 @@ qt_add_qml_module(kachelui
         ui/sensormodel.cpp ui/sensormodel.h
 )
 target_include_directories(kachelui PUBLIC ui)
-target_link_libraries(kachelui PUBLIC kachelcore kachelimport kachelkde kachelpluginhost Qt6::Quick PRIVATE KF6::I18n KSysGuard::Sensors)
+target_link_libraries(kachelui PUBLIC kachelcore kachelimport kachelkde kachelpluginhost Qt6::Quick PRIVATE KF6::ConfigCore KF6::I18n KSysGuard::Sensors)
 
 configure_file(app/version.h.in version.h)
 add_executable(kachel

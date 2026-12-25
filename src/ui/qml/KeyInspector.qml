@@ -5,7 +5,6 @@ import QtQuick.Dialogs as Dialogs
 import QtQuick.Layouts
 import org.kde.iconthemes as KIconThemes
 import org.kde.kirigami as Kirigami
-import org.kde.kquickcontrols as KQuickControls
 import org.kachel.ui
 
 /** Look and settings of the selected key. */
@@ -16,35 +15,53 @@ Item {
 
     signal removeRequested
 
-    Kirigami.PlaceholderMessage {
+    function useImageFile(file: url): void {
+        if (!editor.setImageFile(file)) {
+            applicationWindow().showPassiveNotification(i18n("This file is not a picture that can be used."));
+        }
+    }
+
+    QQC2.Label {
         anchors.centerIn: parent
         width: parent.width - Kirigami.Units.gridUnit * 4
         visible: !root.editor.occupied
-        text: root.editor.key < 0 ? i18n("Select a key") : i18n("This key is empty")
-        explanation: i18n("Drag an action from the list onto a key.")
+        horizontalAlignment: Text.AlignHCenter
+        wrapMode: Text.Wrap
+        font.bold: true
+        opacity: 0.7
+        text: root.editor.key < 0 ? i18n("Select a key to set it up.") : i18n("Drag an action from the list onto this key.")
     }
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: Kirigami.Units.largeSpacing
+        anchors.margins: Kirigami.Units.gridUnit
+        anchors.topMargin: Kirigami.Units.largeSpacing
         visible: root.editor.occupied
         spacing: Kirigami.Units.smallSpacing
 
         RowLayout {
             Layout.fillWidth: true
+            spacing: Kirigami.Units.largeSpacing
 
-            Kirigami.Heading {
-                Layout.fillWidth: true
-                level: 3
-                elide: Text.ElideRight
-                text: root.editor.category.length > 0 ? i18nc("@title category, action", "%1: %2", root.editor.category, root.editor.actionName) : root.editor.actionName
+            QQC2.Label {
+                visible: root.editor.category.length > 0
+                text: i18nc("@title category of the action, followed by its name", "%1:", root.editor.category)
+                font.bold: true
             }
-
+            QQC2.Label {
+                Layout.fillWidth: true
+                elide: Text.ElideRight
+                text: root.editor.actionName
+            }
             IconButton {
-                icon.name: "edit-delete"
+                icon.name: "tabler-trash"
                 text: i18nc("@action:button", "Remove from Key")
                 onClicked: root.removeRequested()
             }
+        }
+
+        Kirigami.Separator {
+            Layout.fillWidth: true
         }
 
         Kirigami.InlineMessage {
@@ -57,201 +74,222 @@ Item {
         RowLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            spacing: Kirigami.Units.gridUnit
+            Layout.topMargin: Kirigami.Units.largeSpacing
+            spacing: Kirigami.Units.gridUnit * 2
 
-            Kirigami.FormLayout {
+            QQC2.AbstractButton {
+                id: preview
+
+                objectName: "keyPicture"
                 Layout.alignment: Qt.AlignTop
-                Layout.fillWidth: false
-                Layout.preferredWidth: Math.min(root.width * 0.46, Kirigami.Units.gridUnit * 24)
-                wideMode: true
+                implicitWidth: Kirigami.Units.gridUnit * 5
+                implicitHeight: implicitWidth
+                Accessible.name: i18nc("@action:button", "Change Picture")
+                Accessible.role: Accessible.ButtonMenu
+                onClicked: pictureMenu.popup(preview, 0, height)
 
-                QQC2.ComboBox {
-                    Kirigami.FormData.label: i18nc("@label:listbox state of the key", "State:")
-                    visible: root.editor.stateNames.length > 1
-                    model: root.editor.stateNames
-                    currentIndex: root.editor.stateIndex
-                    onActivated: index => root.editor.stateIndex = index
+                QQC2.ToolTip.text: Accessible.name
+                QQC2.ToolTip.visible: hovered && !pictureMenu.visible
+                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+
+                background: Rectangle {
+                    radius: width * 0.18
+                    color: "black"
+                    border.width: 3
+                    border.color: pictureDrop.containsDrag ? Kirigami.Theme.positiveTextColor : Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, preview.hovered || preview.visualFocus ? 0.45 : 0.25)
                 }
 
-                QQC2.TextArea {
-                    id: titleField
+                contentItem: Item {
+                    KeyImage {
+                        anchors.fill: parent
+                        anchors.margins: 3
+                        roundness: 0.155
+                        image: root.editor.image
+                    }
+                    Rectangle {
+                        anchors {
+                            top: parent.top
+                            right: parent.right
+                            margins: Kirigami.Units.smallSpacing + 2
+                        }
+                        width: Kirigami.Units.iconSizes.small
+                        height: width
+                        radius: width / 2
+                        color: "#aa000000"
 
-                    Kirigami.FormData.label: i18nc("@label:textbox", "Title:")
-                    objectName: "titleField"
-                    Layout.fillWidth: true
-                    enabled: root.editor.titleEditable
-                    wrapMode: TextEdit.NoWrap
-                    placeholderText: root.editor.titleEditable ? i18nc("@info:placeholder", "Set by the action") : i18nc("@info:placeholder", "This action sets its own title")
-                    KeyNavigation.priority: KeyNavigation.BeforeItem
-                    KeyNavigation.tab: showTitle
-                    onTextChanged: {
-                        if (activeFocus && text !== root.editor.title) {
-                            root.editor.title = text;
+                        Kirigami.Icon {
+                            anchors.fill: parent
+                            anchors.margins: 2
+                            source: "tabler-chevron-down"
+                            isMask: true
+                            color: "white"
                         }
                     }
+                }
 
-                    Connections {
-                        target: root.editor
+                DropArea {
+                    id: pictureDrop
 
-                        function onChanged(): void {
-                            // Only write real changes, or the cursor would jump while typing.
-                            if (titleField.text !== root.editor.title) {
-                                titleField.text = root.editor.title;
+                    anchors.fill: parent
+                    onEntered: drag => drag.accepted = drag.hasUrls
+                    onDropped: drop => root.useImageFile(drop.urls[0])
+                }
+
+                QQC2.Menu {
+                    id: pictureMenu
+
+                    QQC2.MenuItem {
+                        text: i18nc("@action:inmenu", "Choose Icon…")
+                        icon.name: "tabler-icons"
+                        onTriggered: iconDialog.open()
+                    }
+                    QQC2.MenuItem {
+                        text: i18nc("@action:inmenu", "Choose File…")
+                        icon.name: "tabler-photo"
+                        onTriggered: fileDialog.open()
+                    }
+                    QQC2.MenuItem {
+                        text: i18nc("@action:inmenu", "Use Original Picture")
+                        icon.name: "tabler-restore"
+                        enabled: root.editor.hasOwnImage
+                        onTriggered: root.editor.resetImage()
+                    }
+                }
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.maximumWidth: Kirigami.Units.gridUnit * 34
+                spacing: Kirigami.Units.smallSpacing
+
+                Kirigami.FormLayout {
+                    id: lookForm
+
+                    // Pages of plugins have their own layout, with fields that start further left.
+                    Layout.fillWidth: !pageLoader.visible
+                    Layout.leftMargin: pageLoader.visible ? Math.round(Kirigami.Units.gridUnit * 3.3) : 0
+                    wideMode: true
+                    // Lines the labels up with those of the action below.
+                    twinFormLayouts: settingsLoader.item ? [settingsLoader.item] : []
+
+                    QQC2.ComboBox {
+                        Kirigami.FormData.label: i18nc("@label:listbox state of the key", "State:")
+                        visible: root.editor.stateNames.length > 1
+                        model: root.editor.stateNames
+                        currentIndex: root.editor.stateIndex
+                        onActivated: index => root.editor.stateIndex = index
+                    }
+
+                    RowLayout {
+                        Kirigami.FormData.label: i18nc("@label:textbox", "Title:")
+                        Layout.fillWidth: true
+                        enabled: root.editor.titleEditable
+                        spacing: Kirigami.Units.smallSpacing
+
+                        QQC2.TextArea {
+                            id: titleField
+
+                            objectName: "titleField"
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: Kirigami.Units.gridUnit * 12
+                            wrapMode: TextEdit.NoWrap
+                            placeholderText: root.editor.titleEditable ? i18nc("@info:placeholder", "Set by the action") : i18nc("@info:placeholder", "This action sets its own title")
+                            KeyNavigation.priority: KeyNavigation.BeforeItem
+                            KeyNavigation.tab: titleStyle
+                            onTextChanged: {
+                                if (activeFocus && text !== root.editor.title) {
+                                    root.editor.title = text;
+                                }
+                            }
+
+                            Connections {
+                                target: root.editor
+
+                                function onChanged(): void {
+                                    // Only write real changes, or the cursor would jump while typing.
+                                    if (titleField.text !== root.editor.title) {
+                                        titleField.text = root.editor.title;
+                                    }
+                                }
+                            }
+                        }
+
+                        QQC2.ToolButton {
+                            id: titleStyle
+
+                            objectName: "titleStyle"
+                            Layout.alignment: Qt.AlignTop
+                            text: i18nc("@action:button", "Title Style")
+                            icon.name: "tabler-typography"
+                            display: QQC2.AbstractButton.IconOnly
+                            down: pressed || stylePopup.visible
+                            Accessible.role: Accessible.ButtonMenu
+                            onClicked: stylePopup.open()
+
+                            QQC2.ToolTip.text: text
+                            QQC2.ToolTip.visible: hovered && !stylePopup.visible
+                            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+
+                            TitleStylePopup {
+                                id: stylePopup
+
+                                editor: root.editor
+                                x: titleStyle.width - width
+                                y: titleStyle.height
                             }
                         }
                     }
                 }
-
-                RowLayout {
-                    enabled: root.editor.titleEditable
-                    spacing: Kirigami.Units.smallSpacing
-
-                    IconButton {
-                        id: showTitle
-
-                        icon.name: root.editor.titleVisible ? "view-visible" : "view-hidden"
-                        text: i18nc("@action:button", "Show Title")
-                        toggle: true
-                        active: root.editor.titleVisible
-                        onClicked: root.editor.titleVisible = !root.editor.titleVisible
-                    }
-
-                    Repeater {
-                        model: [
-                            {
-                                "icon": "align-vertical-top",
-                                "name": i18nc("@action:button title position", "Top")
-                            },
-                            {
-                                "icon": "align-vertical-center",
-                                "name": i18nc("@action:button title position", "Middle")
-                            },
-                            {
-                                "icon": "align-vertical-bottom",
-                                "name": i18nc("@action:button title position", "Bottom")
-                            }
-                        ]
-
-                        IconButton {
-                            required property int index
-                            required property var modelData
-
-                            objectName: "alignment" + index
-                            icon.name: modelData.icon
-                            text: modelData.name
-                            toggle: true
-                            active: root.editor.titleAlignment === index
-                            onClicked: root.editor.titleAlignment = index
-                        }
-                    }
-
-                    IconButton {
-                        icon.name: "format-text-bold"
-                        text: i18nc("@action:button", "Bold")
-                        toggle: true
-                        active: root.editor.titleBold
-                        onClicked: root.editor.titleBold = !root.editor.titleBold
-                    }
-                    IconButton {
-                        icon.name: "format-text-italic"
-                        text: i18nc("@action:button", "Italic")
-                        toggle: true
-                        active: root.editor.titleItalic
-                        onClicked: root.editor.titleItalic = !root.editor.titleItalic
-                    }
-                    IconButton {
-                        icon.name: "format-text-underline"
-                        text: i18nc("@action:button", "Underline")
-                        toggle: true
-                        active: root.editor.titleUnderline
-                        onClicked: root.editor.titleUnderline = !root.editor.titleUnderline
-                    }
-                }
-
-                RowLayout {
-                    enabled: root.editor.titleEditable
-                    spacing: Kirigami.Units.smallSpacing
-
-                    QQC2.SpinBox {
-                        from: 6
-                        to: 36
-                        value: root.editor.titleSize
-                        Accessible.name: i18n("Title size")
-                        onValueModified: root.editor.titleSize = value
-                    }
-                    KQuickControls.ColorButton {
-                        color: root.editor.titleColor
-                        dialogTitle: i18nc("@title:window", "Title Color")
-                        onAccepted: color => root.editor.titleColor = color
-                    }
-                }
-
-                RowLayout {
-                    Kirigami.FormData.label: i18nc("@label picture on the key", "Picture:")
-                    spacing: Kirigami.Units.smallSpacing
-
-                    QQC2.Button {
-                        text: i18nc("@action:button", "Icon…")
-                        icon.name: "preferences-desktop-icons"
-                        onClicked: iconDialog.open()
-                    }
-                    QQC2.Button {
-                        text: i18nc("@action:button", "File…")
-                        icon.name: "document-open"
-                        onClicked: fileDialog.open()
-                    }
-                    IconButton {
-                        visible: root.editor.hasOwnImage
-                        icon.name: "edit-undo"
-                        text: i18nc("@action:button", "Use Original Picture")
-                        onClicked: root.editor.resetImage()
-                    }
-                }
-            }
-
-            Kirigami.Separator {
-                Layout.fillHeight: true
-            }
-
-            Loader {
-                id: pageLoader
-
-                // Stays loaded once used, so that the next page appears faster.
-                property bool used: false
-
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                visible: root.editor.settingsPage.length > 0
-                active: used
-                source: "PluginPages.qml"
-                onVisibleChanged: used = used || visible
-                Component.onCompleted: used = visible
-                onLoaded: item.context = Qt.binding(() => root.editor.settingsPage)
-            }
-
-            QQC2.ScrollView {
-                visible: !pageLoader.visible
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                contentWidth: availableWidth
 
                 Loader {
-                    id: settingsLoader
+                    id: pageLoader
 
-                    objectName: "settingsLoader"
-                    width: parent.width
-                    source: root.editor.settingsComponent
-                    onLoaded: item.settings = Qt.binding(() => root.editor.settings)
+                    // Stays loaded once used, so that the next page appears faster.
+                    property bool used: false
 
-                    Connections {
-                        target: settingsLoader.item
-                        ignoreUnknownSignals: true
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    visible: root.editor.settingsPage.length > 0
+                    active: used
+                    source: "PluginPages.qml"
+                    onVisibleChanged: used = used || visible
+                    Component.onCompleted: used = visible
+                    onLoaded: item.context = Qt.binding(() => root.editor.settingsPage)
+                }
 
-                        function onEdited(settings: var): void {
-                            root.editor.settings = settings;
+                QQC2.ScrollView {
+                    visible: !pageLoader.visible
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    contentWidth: availableWidth
+
+                    Loader {
+                        id: settingsLoader
+
+                        objectName: "settingsLoader"
+                        width: parent.width
+                        source: root.editor.settingsComponent
+                        onLoaded: {
+                            item.settings = Qt.binding(() => root.editor.settings);
+                            item.wideMode = true;
+                            item.twinFormLayouts = [lookForm];
+                        }
+
+                        Connections {
+                            target: settingsLoader.item
+                            ignoreUnknownSignals: true
+
+                            function onEdited(settings: var): void {
+                                root.editor.settings = settings;
+                            }
                         }
                     }
                 }
+            }
+
+            Item {
+                Layout.fillWidth: true
             }
         }
     }
@@ -267,10 +305,6 @@ Item {
 
         title: i18nc("@title:window", "Choose Picture")
         nameFilters: [i18n("Pictures (%1)", "*.png *.jpg *.jpeg *.svg *.webp *.gif")]
-        onAccepted: {
-            if (!root.editor.setImageFile(selectedFile)) {
-                applicationWindow().showPassiveNotification(i18n("This file is not a picture that can be used."));
-            }
-        }
+        onAccepted: root.useImageFile(selectedFile)
     }
 }

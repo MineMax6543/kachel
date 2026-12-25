@@ -28,9 +28,30 @@ int FakeDevice::keyPixels() const
     return DeckProtocol::KeyPixels;
 }
 
+QSize FakeDevice::screenSize() const
+{
+    return QSize(DeckProtocol::ScreenWidth, DeckProtocol::ScreenHeight);
+}
+
+QString FakeDevice::firmware() const
+{
+    return {};
+}
+
 void FakeDevice::setKeyImage(int key, const QImage &image)
 {
     m_images.insert(key, image);
+}
+
+void FakeDevice::setScreenImage(const QImage &image)
+{
+    m_images.clear();
+    m_screen = image;
+}
+
+void FakeDevice::setExitImage(const QImage &image)
+{
+    m_exit = image;
 }
 
 void FakeDevice::setBrightness(int percent)
@@ -51,6 +72,16 @@ void FakeDevice::release(int key)
 QImage FakeDevice::keyImage(int key) const
 {
     return m_images.value(key);
+}
+
+QImage FakeDevice::screenImage() const
+{
+    return m_screen;
+}
+
+QImage FakeDevice::exitImage() const
+{
+    return m_exit;
 }
 
 int FakeDevice::brightness() const

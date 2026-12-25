@@ -4,9 +4,10 @@
 #include "pluginhost/pluginbackend.h"
 #include "pluginhost/plugininstaller.h"
 #include "pluginhost/pluginprotocol.h"
-#include "pluginhost/pluginserver.h"
 
+#include <QHash>
 #include <QPointer>
+#include <QSocketNotifier>
 
 #include <chrono>
 
@@ -15,8 +16,8 @@ class DeckController;
 class DeckManager;
 
 /**
- * Runs the installed plugins and carries messages between them, their settings pages and the
- * decks. A plugin or page can only read and change keys that show one of the plugin's actions.
+ * Connects the installed plugins to the actions and decks. The core runs their programs and
+ * talks to them and their settings pages.
  */
 class PluginHost : public QObject
 {
@@ -49,6 +50,7 @@ public:
     bool install(const PluginPackage &package, QString *error = nullptr);
     /** Deletes the plugin and its settings. Its keys stay, but show that something is missing. */
     void remove(const QString &uuid);
+    void restart(const PluginBackend &plugin);
 
     std::optional<SettingsPage> openPage(const QString &context);
     void closePage(const QString &context);
@@ -56,13 +58,9 @@ public:
     /** Passes a streamdeck:// address to the plugin it names. Returns false if there is none. */
     bool openDeepLink(const QUrl &url);
 
-    // For PluginBackend
-    const Paths &paths() const;
-    PluginServer &server();
-    const QList<PluginProtocol::Device> &devices() const;
-    QList<ActionEvent> visibleKeys(const PluginBackend &plugin) const;
-    const QList<std::chrono::milliseconds> &restartDelays() const;
     void setRestartDelays(const QList<std::chrono::milliseconds> &delays);
+    /** For PluginBackend */
+    core::Host &core();
 
 Q_SIGNALS:
     void pluginsChanged();
@@ -70,31 +68,27 @@ Q_SIGNALS:
 
 private:
     PluginBackend *add(const QString &folder);
-    void unload(PluginBackend *plugin);
-    void broadcast(const QJsonObject &message);
-    void handleMessage(const QString &sender, const QJsonObject &message);
-    /** Requests that plugins and pages have in common. Returns false if it is none of them. */
-    bool handleShared(PluginBackend *plugin, bool fromPage, const QString &context, const QJsonObject &message);
-    void handlePlugin(PluginBackend *plugin, const QString &context, const QJsonObject &message);
-    std::optional<ActionEvent> find(const PluginBackend *plugin, const QString &context) const;
-    void sendToPage(const ActionEvent &event, QLatin1StringView name, const PluginBackend *plugin, const QString &requestId = {});
-    void switchProfile(PluginBackend *plugin, const QJsonObject &message);
+    /** Takes the actions of the plugin away and deletes @p plugin. The core still knows it. */
+    void detach(PluginBackend *plugin);
+    /** Tells the core about the language and colors, which plugins get to know when they start. */
+    void describeDesktop();
+    /** Works through what plugins and pages have sent. */
+    void receive();
+    /** Carries out what the core asks for after a call to it. */
+    void run();
+    void carryOut(const core::HostEffect &effect);
+    /** Describes the key with this context, if there is one. */
+    core::Event find(const rust::String &context) const;
+    void switchProfile(PluginBackend *plugin, const core::HostEffect &effect);
     /** The profile that a plugin calls @p name. Fetches it from the plugin if necessary. */
-    QString profileFor(PluginBackend *plugin, DeckController *deck, const QString &name) const;
-
-    QString settingsFile(const QString &uuid) const;
-    QJsonObject globalSettings(const QString &uuid);
-    void setGlobalSettings(PluginBackend *plugin, const QJsonObject &settings);
+    QString profileFor(PluginBackend *plugin, DeckController *deck, const QString &name);
 
     ActionRegistry *const m_registry;
-    const Paths m_paths;
-    PluginServer m_server;
+    const QString m_directory;
+    rust::Box<core::Host> m_core;
+    QSocketNotifier m_news;
     QPointer<DeckManager> m_decks;
-    QList<PluginProtocol::Device> m_devices;
     QList<PluginBackend *> m_plugins; ///< owned by the registry
-    QHash<QString, PluginBackend *> m_pages; ///< open settings pages by context
-    QHash<QString, QJsonObject> m_globalSettings;
     QHash<QString, QString> m_previousProfiles; ///< device to profile, for plugins that switch back
-    QList<std::chrono::milliseconds> m_restartDelays;
     bool m_started = false;
 };

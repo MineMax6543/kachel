@@ -25,12 +25,12 @@ SettingsForm {
             onTextEdited: root.set("path", text)
         }
         IconButton {
-            icon.name: "document-open"
+            icon.name: "tabler-file"
             text: i18nc("@action:button", "Choose File…")
             onClicked: fileDialog.open()
         }
         IconButton {
-            icon.name: "folder-open"
+            icon.name: "tabler-folder-open"
             text: i18nc("@action:button", "Choose Folder…")
             onClicked: folderDialog.open()
         }

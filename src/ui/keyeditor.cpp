@@ -248,6 +248,11 @@ void KeyEditor::setTitleUnderline(bool underline)
     });
 }
 
+QImage KeyEditor::image() const
+{
+    return instance() ? m_deck->render(m_key, 192) : QImage();
+}
+
 bool KeyEditor::hasOwnImage() const
 {
     return !appearance().image.isEmpty();

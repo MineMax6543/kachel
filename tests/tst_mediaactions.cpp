@@ -108,7 +108,7 @@ private Q_SLOTS:
         };
         press({{u"command"_s, u"mute"_s}});
         QCOMPARE(titles[u"key"_s], u"Muted"_s);
-        QCOMPARE(images[u"key"_s], u"icon:audio-volume-muted"_s);
+        QCOMPARE(images[u"key"_s], u"icon:tabler-volume-off"_s);
         press({{u"command"_s, u"down"_s}, {u"value"_s, 50}});
         QCOMPARE(mixer->levels[AudioMixer::Output].percent, 0);
         QVERIFY(mixer->levels[AudioMixer::Output].muted);
@@ -155,18 +155,18 @@ private Q_SLOTS:
         actions->appear(toggle);
         actions->appear(next);
         actions->appear(now);
-        QCOMPARE(images[u"next"_s], u"icon:media-skip-forward"_s);
+        QCOMPARE(images[u"next"_s], u"icon:tabler-player-skip-forward"_s);
         QTRY_COMPARE(titles[u"now"_s], u"One"_s);
-        QCOMPARE(images[u"toggle"_s], u"icon:media-playback-start"_s);
+        QCOMPARE(images[u"toggle"_s], u"icon:tabler-player-play"_s);
 
         FakePlayer second(u"second"_s); // one that comes later
         second.set(u"Playing"_s, u"Two"_s);
         QTRY_COMPARE(titles[u"now"_s], u"Two"_s);
-        QCOMPARE(images[u"toggle"_s], u"icon:media-playback-pause"_s);
+        QCOMPARE(images[u"toggle"_s], u"icon:tabler-player-pause"_s);
         actions->keyDown(next);
         QTRY_COMPARE(second.log, QStringList{u"Next"_s});
         second.set(u"Paused"_s, u"Two"_s); // still the one that played last
-        QTRY_COMPARE(images[u"toggle"_s], u"icon:media-playback-start"_s);
+        QTRY_COMPARE(images[u"toggle"_s], u"icon:tabler-player-play"_s);
         QCOMPARE(titles[u"now"_s], u"Two"_s);
         first.set(u"Playing"_s, u"One"_s);
         QTRY_COMPARE(titles[u"now"_s], u"One"_s);

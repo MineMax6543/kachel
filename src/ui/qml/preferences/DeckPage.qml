@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import QtQuick
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+import org.kde.kirigamiaddons.formcard as FormCard
+import org.kachel.ui
+
+PreferencePage {
+    needsDeck: true
+
+    FormCard.FormHeader {
+        title: App.deckNames[App.deckIndex] ?? ""
+    }
+    FormCard.FormCard {
+        FormCard.FormSliderDelegate {
+            objectName: "brightnessSlider"
+            label: i18nc("@label:slider", "Brightness")
+            valueText: i18nc("brightness in percent", "%1%", App.brightness)
+            from: 5
+            to: 100
+            stepSize: 1
+            value: App.brightness
+            onMoved: App.brightness = value
+        }
+        FormCard.FormDelegateSeparator {}
+        FormCard.FormTextDelegate {
+            text: i18nc("@label", "Serial number")
+            description: App.options.serial
+        }
+        FormCard.FormDelegateSeparator {
+            visible: firmware.visible
+        }
+        FormCard.FormTextDelegate {
+            id: firmware
+
+            text: i18nc("@label", "Firmware version")
+            description: App.options.firmware
+            visible: description.length > 0
+        }
+    }
+
+    FormCard.FormHeader {
+        title: i18nc("@title:group", "Picture While Kachel Is Not Running")
+    }
+    PictureCard {
+        kind: "exitPicture"
+        picture: App.options.exitPicture
+        fallback: i18n("Logo of the deck")
+        fallbackIcon: "tabler-photo"
+        choose: file => App.options.chooseExitPicture(file)
+    }
+    FormCard.FormSectionText {
+        text: i18n("Kachel leaves this picture on the deck when it quits. After the deck was without power, it shows its own logo until Kachel starts. That logo is part of the deck, and Kachel does not change it.")
+    }
+}

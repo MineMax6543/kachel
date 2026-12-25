@@ -14,7 +14,7 @@ SettingsForm {
         objectName: "sensorButton"
         Layout.minimumWidth: Kirigami.Units.gridUnit * 12
         text: root.settings.name ?? i18n("CPU usage")
-        icon.name: "utilities-system-monitor"
+        icon.name: "tabler-activity"
         onClicked: {
             picker.active = true;
             picker.item.open();

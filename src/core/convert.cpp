@@ -1,0 +1,223 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "core/convert.h"
+
+#include "core/actionregistry.h"
+
+using Bridge::json;
+using Bridge::list;
+using Bridge::text;
+
+static core::State convert(const StateDefinition &state)
+{
+    return {
+        .image = text(state.image),
+        .name = text(state.name),
+        .title = text(state.title),
+        .show_title = state.showTitle,
+        .title_alignment = text(state.titleAlignment),
+        .title_color = text(state.titleColor),
+        .font_family = text(state.fontFamily),
+        .font_size = state.fontSize,
+        .font_style = text(state.fontStyle),
+        .font_underline = state.fontUnderline,
+    };
+}
+
+core::Action Convert::action(const ActionDefinition &action, const QString &backend)
+{
+    core::Action converted{
+        .backend = text(backend),
+        .uuid = text(action.uuid),
+        .name = text(action.name),
+        .icon = text(action.icon),
+        .tooltip = text(action.tooltip),
+        .property_inspector = text(action.propertyInspector),
+        .states = {},
+        .supports_keys = action.supportsKeys,
+        .user_title_enabled = action.userTitleEnabled,
+        .automatic_states = action.automaticStates,
+        .visible = action.visible,
+    };
+    for (const StateDefinition &each : action.states) {
+        converted.states.push_back(convert(each));
+    }
+    return converted;
+}
+
+ActionDefinition Convert::action(const core::Action &action)
+{
+    ActionDefinition converted{
+        .uuid = text(action.uuid),
+        .name = text(action.name),
+        .icon = text(action.icon),
+        .tooltip = text(action.tooltip),
+        .propertyInspector = text(action.property_inspector),
+        .supportsKeys = action.supports_keys,
+        .userTitleEnabled = action.user_title_enabled,
+        .automaticStates = action.automatic_states,
+        .visible = action.visible,
+    };
+    for (const core::State &state : action.states) {
+        converted.states.append({
+            .image = text(state.image),
+            .name = text(state.name),
+            .title = text(state.title),
+            .showTitle = state.show_title,
+            .titleAlignment = text(state.title_alignment),
+            .titleColor = text(state.title_color),
+            .fontFamily = text(state.font_family),
+            .fontSize = state.font_size,
+            .fontStyle = text(state.font_style),
+            .fontUnderline = state.font_underline,
+        });
+    }
+    return converted;
+}
+
+rust::Vec<core::Action> Convert::actions(const ActionRegistry &registry)
+{
+    rust::Vec<core::Action> actions;
+    for (const ActionRegistry::Entry &entry : registry.entries()) {
+        actions.push_back(action(entry.definition, entry.backend->id()));
+    }
+    return actions;
+}
+
+core::Style Convert::style(const TitleStyle &style)
+{
+    return {
+        .visible = style.visible,
+        .alignment = core::Alignment(style.alignment),
+        .color = style.color.rgba(),
+        .family = text(style.family),
+        .size = style.size,
+        .bold = style.bold,
+        .italic = style.italic,
+        .underline = style.underline,
+    };
+}
+
+TitleStyle Convert::style(const core::Style &style)
+{
+    return {
+        .visible = style.visible,
+        .alignment = TitleStyle::Alignment(style.alignment),
+        .color = QColor::fromRgba(style.color),
+        .family = text(style.family),
+        .size = style.size,
+        .bold = style.bold,
+        .italic = style.italic,
+        .underline = style.underline,
+    };
+}
+
+core::Appearance Convert::appearance(const KeyAppearance &appearance)
+{
+    return {.title = text(appearance.title), .image = text(appearance.image), .style = style(appearance.style)};
+}
+
+core::KeyData Convert::key(int key, const ActionInstance &instance)
+{
+    core::KeyData converted{
+        .key = key,
+        .context = text(instance.context),
+        .action = text(instance.action),
+        .settings = json(instance.settings),
+        .resources = json(instance.resources),
+        .state = instance.state,
+        .appearance = {},
+    };
+    for (const KeyAppearance &each : instance.appearance) {
+        converted.appearance.push_back(appearance(each));
+    }
+    return converted;
+}
+
+ActionInstance Convert::key(const core::KeyData &key)
+{
+    ActionInstance instance{
+        .context = text(key.context),
+        .action = text(key.action),
+        .settings = json(key.settings),
+        .resources = json(key.resources),
+        .state = key.state,
+    };
+    for (const core::Appearance &each : key.appearance) {
+        instance.appearance.append({.title = text(each.title), .image = text(each.image), .style = style(each.style)});
+    }
+    return instance;
+}
+
+Page Convert::page(const core::PageData &page)
+{
+    Page converted{.id = text(page.id), .parent = text(page.parent)};
+    for (const core::KeyData &each : page.keys) {
+        converted.keys.insert(each.key, key(each));
+    }
+    return converted;
+}
+
+core::ProfileData Convert::profile(const Profile &profile)
+{
+    core::ProfileData converted{.id = text(profile.id), .name = text(profile.name), .pages = {}, .apps = list(profile.apps)};
+    for (const Page &page : profile.pages) {
+        core::PageData data{.id = text(page.id), .parent = text(page.parent), .keys = {}};
+        for (auto it = page.keys.begin(); it != page.keys.end(); ++it) {
+            data.keys.push_back(key(it.key(), *it));
+        }
+        converted.pages.push_back(std::move(data));
+    }
+    return converted;
+}
+
+Profile Convert::profile(const core::ProfileData &profile)
+{
+    Profile converted{.id = text(profile.id), .name = text(profile.name), .apps = list(profile.apps)};
+    for (const core::PageData &each : profile.pages) {
+        converted.pages.append(page(each));
+    }
+    return converted;
+}
+
+QList<Profile> Convert::profiles(const rust::Vec<core::ProfileData> &profiles)
+{
+    QList<Profile> converted;
+    for (const core::ProfileData &each : profiles) {
+        converted.append(profile(each));
+    }
+    return converted;
+}
+
+core::Event Convert::event(const ActionEvent &event)
+{
+    return {
+        .valid = true,
+        .context = text(event.context),
+        .action = text(event.action),
+        .device = text(event.device),
+        .column = event.column,
+        .row = event.row,
+        .state = event.state,
+        .settings = json(event.settings),
+        .resources = json(event.resources),
+        .title = text(event.title),
+        .style = style(event.style),
+    };
+}
+
+ActionEvent Convert::event(const core::Event &event, DeckNavigator *deck)
+{
+    return {
+        .context = text(event.context),
+        .action = text(event.action),
+        .device = text(event.device),
+        .column = event.column,
+        .row = event.row,
+        .state = event.state,
+        .settings = json(event.settings),
+        .resources = json(event.resources),
+        .title = text(event.title),
+        .style = style(event.style),
+        .deck = deck,
+    };
+}

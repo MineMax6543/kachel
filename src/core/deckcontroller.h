@@ -1,21 +1,35 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "bridge/bridge.h"
 #include "core/actionregistry.h"
-#include "core/keyrenderer.h"
 #include "core/profilestore.h"
 #include "device/deckdevice.h"
 
 #include <QHash>
-#include <QSet>
 #include <QTimer>
 
+#include <chrono>
 #include <memory>
 #include <optional>
+
+/** What a deck shows while nobody uses it. */
+struct Screensaver {
+    /** How long nobody has to use the deck and the computer. 0 turns this off. */
+    int minutes = 0;
+    /** Also ignores the keys while the screen of the computer is locked. */
+    bool whenLocked = false;
+    /** File with a picture. The deck goes dark without one. */
+    QString picture;
+};
 
 /**
  * Runs one deck: shows the current page on it, passes key presses to actions, and applies
  * what the editor and the actions change. Changes are saved shortly after they happen.
+ *
+ * The core keeps the profiles and decides what happens. This class draws the keys and connects
+ * it to the device and the actions. References to profiles, pages and keys are valid until the
+ * next change.
  */
 class DeckController : public QObject, public DeckNavigator
 {
@@ -78,6 +92,22 @@ public:
 
     int brightness() const override;
     void setBrightness(int percent) override;
+    Screensaver screensaver() const;
+    void setScreensaver(const Screensaver &screensaver);
+    /** File with the picture that the deck shows while the app is not running, or empty for its logo. */
+    QString exitPicture() const;
+    void setExitPicture(const QString &path);
+    /** Whether the screensaver covers the keys. The next key press only ends it. */
+    bool isAsleep() const;
+    /** Shows the screensaver for a moment. */
+    void previewScreensaver();
+    /** Whether nobody uses the computer. The time until the screensaver starts then. */
+    void setAway(bool away);
+    /** How long a minute of the screensaver is, for tests. */
+    void setIdleMinute(std::chrono::milliseconds length);
+    /** Whether the screen of the computer is locked. */
+    void setLocked(bool locked);
+
     /** Sends everything again, for example after the computer slept. */
     void refresh();
     void saveNow();
@@ -88,50 +118,36 @@ Q_SIGNALS:
     /** The list of profiles, the active one, or the list of pages changed. */
     void structureChanged();
     void brightnessChanged();
+    /** The screensaver or the exit picture was set up differently. */
+    void optionsChanged();
+    void sleepChanged();
 
 private:
-    struct Dynamic {
-        QString title;
-        QImage image;
-    };
-    struct Location {
-        Page *page = nullptr;
-        int key = -1;
-    };
-
-    Profile &current();
-    void showProfile(const QString &id);
-    /** The profile for apps without one of their own; empty if every profile is linked. */
-    QString homeProfile() const;
-    Page &currentPage();
-    Location locate(const QString &context);
-    bool isShown(const Location &location) const;
-    ActionEvent event(int key, const ActionInstance &instance);
-    void addMissingStates();
-    void appear(int key);
-    void disappear(int key);
-    void showPage(const QString &id);
-    void hidePage();
-    void handleKey(int key, bool pressed);
     void attach(ActionBackend *backend);
-    void update(int key);
-    /** The active profile changed. */
-    void markDirty();
-    /** The profile containing @p page changed. */
-    void markDirty(const QString &page);
+    /** Carries out what the core asks for after a call to it. */
+    void run();
+    void carryOut(const core::Effect &effect);
+    void draw(int key);
+    void handleKey(int key, bool pressed);
+    void setIdle(bool idle);
+    /** Starts to wait for the screensaver from the beginning, if there is reason to. */
+    void waitForIdle();
+    /** Fetches the profiles again if they have changed. */
+    void sync() const;
 
     const std::unique_ptr<DeckDevice> m_device;
-    ProfileStore *const m_store;
     ActionRegistry *const m_registry;
-    DeckSettings m_settings;
-    QList<Profile> m_profiles;
-    QString m_home; ///< the last shown profile that is not linked to an app
-    QString m_page;
-    QSet<QString> m_appeared; ///< contexts whose backend was told that they are visible
-    QHash<int, QString> m_pressed; ///< key to context, as of the moment it went down
-    QHash<QString, QHash<int, Dynamic>> m_dynamic; ///< context, then state
-    QHash<QString, KeyRenderer::Overlay> m_overlays;
+    rust::Box<core::Controller> m_core;
+    QHash<QString, QHash<int, QImage>> m_images; ///< sent by actions; context, then state
     QTimer m_saveTimer;
-    QSet<QString> m_dirtyProfiles;
-    bool m_settingsDirty = false;
+    QTimer m_idleTimer;
+    QTimer m_previewTimer;
+    std::chrono::milliseconds m_minute = std::chrono::minutes(1);
+    bool m_away = false;
+
+    // A copy of what the core has
+    mutable QList<Profile> m_profiles;
+    mutable qsizetype m_profile = 0;
+    mutable qsizetype m_page = 0;
+    mutable std::optional<quint64> m_revision;
 };

@@ -9,6 +9,7 @@
 #include <QTest>
 
 using namespace Qt::StringLiterals;
+using namespace std::chrono_literals;
 
 class RecordingBackend : public ActionBackend
 {
@@ -391,6 +392,113 @@ private Q_SLOTS:
         QCOMPARE(deck->profile().id, game);
         deck->followApp({u"org.example.text"_s});
         QCOMPARE(deck->profile().id, game);
+    }
+
+    void screensaver()
+    {
+        deck->assign(4, u"t.plain"_s);
+        deck->assign(5, u"t.plain"_s);
+        QImage picture(300, 100, QImage::Format_RGB32);
+        picture.fill(Qt::red);
+        const QString path = dir->filePath(u"picture.png"_s);
+        QVERIFY(picture.save(path));
+        deck->setBrightness(60);
+        QSignalSpy sleep(deck.get(), &DeckController::sleepChanged);
+
+        // Dark, with a key still held down.
+        device->press(4);
+        deck->setScreensaver({.minutes = 0, .whenLocked = true, .picture = {}});
+        backend->log.clear();
+        deck->setLocked(true);
+        QVERIFY(deck->isAsleep());
+        QCOMPARE(sleep.size(), 1);
+        QCOMPARE(device->brightness(), 0);
+        QVERIFY(device->keyImage(5).isNull());
+        device->release(4);
+        QCOMPARE(backend->log, QStringList{u"up 0"_s});
+        tap(5); // must do nothing on a locked computer
+        QVERIFY(deck->isAsleep());
+        QCOMPARE(backend->log.size(), 1);
+
+        // What happens meanwhile shows in the editor, but not on the deck.
+        const QString context = deck->instance(5)->context;
+        QSignalSpy updated(deck.get(), &DeckController::keyUpdated);
+        Q_EMIT backend->titleRequested(context, u"New"_s, -1);
+        Q_EMIT backend->imageRequested(context, u"icon:tabler-help"_s, -1);
+        QCOMPARE(updated.size(), 2);
+        deck->setBrightness(50);
+        deck->refresh(); // the computer slept as well
+        QVERIFY(device->keyImage(5).isNull());
+        QCOMPARE(device->brightness(), 0);
+
+        deck->setScreensaver({.minutes = 0, .whenLocked = true, .picture = path});
+        QCOMPARE(device->screenImage().size(), QSize(1024, 600));
+        QCOMPARE(device->screenImage().pixelColor(0, 0), QColor(Qt::red));
+        QCOMPARE(device->brightness(), 50);
+        deck->setLocked(false);
+        QVERIFY(!deck->isAsleep());
+        QVERIFY(device->screenImage().isNull());
+        QVERIFY(!device->keyImage(5).isNull());
+        QVERIFY(!device->keyImage(31).isNull());
+
+        // The first press only ends it.
+        backend->log.clear();
+        deck->previewScreensaver();
+        QVERIFY(deck->isAsleep());
+        tap(5);
+        QVERIFY(!deck->isAsleep());
+        QVERIFY(backend->log.isEmpty());
+        tap(5);
+        QCOMPARE(backend->log, (QStringList{u"down 0"_s, u"up 0"_s}));
+    }
+
+    void screensaverTiming()
+    {
+        const Screensaver off;
+        const Screensaver on{.minutes = 1, .whenLocked = false, .picture = {}};
+        deck->setIdleMinute(50ms);
+        const auto stays = [this](bool asleep) {
+            QTest::qWait(150);
+            return deck->isAsleep() == asleep;
+        };
+        deck->setAway(true);
+        QVERIFY(stays(false)); // it is off
+        deck->setScreensaver(on);
+        QTRY_VERIFY(deck->isAsleep());
+        tap(0);
+        QVERIFY(!deck->isAsleep());
+        QTRY_VERIFY(deck->isAsleep()); // still nobody at the computer
+        deck->setAway(false);
+        QVERIFY(!deck->isAsleep());
+        QVERIFY(stays(false));
+        tap(0);
+        QVERIFY(stays(false));
+        deck->setAway(true);
+        deck->setScreensaver(off);
+        QVERIFY(stays(false));
+    }
+
+    void remembersOptions()
+    {
+        QImage picture(64, 64, QImage::Format_RGB32);
+        picture.fill(Qt::blue);
+        const QString path = dir->filePath(u"exit.png"_s);
+        QVERIFY(picture.save(path));
+        QVERIFY(device->exitImage().isNull());
+        deck->setScreensaver({.minutes = 15, .whenLocked = true, .picture = path});
+        deck->setExitPicture(path);
+        QCOMPARE(device->exitImage().size(), QSize(1024, 600));
+        open();
+        QCOMPARE(deck->screensaver().minutes, 15);
+        QVERIFY(deck->screensaver().whenLocked);
+        QCOMPARE(deck->screensaver().picture, path);
+        QCOMPARE(device->exitImage().pixelColor(500, 300), QColor(Qt::blue));
+        QFile::remove(path); // the user may delete it
+        open();
+        QVERIFY(device->exitImage().isNull());
+        deck->previewScreensaver();
+        QVERIFY(device->screenImage().isNull());
+        QVERIFY(device->brightness() > 0);
     }
 };
 

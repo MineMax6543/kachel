@@ -5,55 +5,94 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kachel.ui
 
+/** The pages of the profile, or the way out of a folder. */
 RowLayout {
     id: root
 
-    spacing: Kirigami.Units.smallSpacing
+    spacing: Kirigami.Units.largeSpacing
 
-    Item {
-        Layout.fillWidth: true
+    function removePage(): void {
+        App.pageHasKeys() ? pagePrompt.open() : App.removePage();
     }
 
-    QQC2.Button {
-        visible: App.inFolder
-        text: i18nc("@action:button", "Leave Folder")
-        icon.name: "go-up"
-        onClicked: App.leaveFolder()
-    }
+    component Pill: Rectangle {
+        default property alias content: row.data
 
-    Repeater {
-        model: App.inFolder ? [] : App.pages
+        implicitWidth: row.implicitWidth
+        implicitHeight: row.implicitHeight
+        radius: height / 2
+        color: Qt.alpha(Kirigami.Theme.textColor, 0.08)
 
-        QQC2.ToolButton {
-            required property string modelData
-            required property int index
-
-            text: index + 1
-            checkable: true
-            autoExclusive: true
-            checked: modelData === App.pageId
-            Accessible.name: i18n("Page %1", index + 1)
-            onClicked: App.goToPage(modelData)
+        Row {
+            id: row
         }
     }
 
-    IconButton {
-        objectName: "addPage"
+    Pill {
+        visible: App.inFolder
+
+        PillButton {
+            text: i18nc("@action:button", "Leave Folder")
+            onClicked: App.leaveFolder()
+        }
+    }
+
+    Pill {
         visible: !App.inFolder
-        icon.name: "list-add"
-        text: i18nc("@action:button", "Add Page")
-        onClicked: App.addPage()
+
+        Repeater {
+            model: App.inFolder ? [] : App.pages
+
+            PillButton {
+                id: page
+
+                required property string modelData
+                required property int index
+
+                objectName: "page" + index
+                text: index + 1
+                active: modelData === App.pageId
+                tip: i18n("Page %1", index + 1)
+                onClicked: App.goToPage(modelData)
+
+                TapHandler {
+                    acceptedButtons: Qt.RightButton
+                    onTapped: {
+                        App.goToPage(page.modelData);
+                        pageMenu.popup();
+                    }
+                }
+            }
+        }
+
+        PillButton {
+            objectName: "addPage"
+            icon.name: "tabler-plus"
+            tip: i18nc("@action:button", "Add Page")
+            onClicked: App.addPage()
+        }
     }
 
-    IconButton {
+    Pill {
         visible: !App.inFolder && App.pages.length > 1
-        icon.name: "edit-delete"
-        text: i18nc("@action:button", "Delete Page")
-        onClicked: App.pageHasKeys() ? pagePrompt.open() : App.removePage()
+
+        PillButton {
+            objectName: "removePage"
+            icon.name: "tabler-trash"
+            tip: i18nc("@action:button", "Delete Page")
+            onClicked: root.removePage()
+        }
     }
 
-    Item {
-        Layout.fillWidth: true
+    QQC2.Menu {
+        id: pageMenu
+
+        QQC2.MenuItem {
+            text: i18nc("@action:inmenu", "Delete Page")
+            icon.name: "tabler-trash"
+            enabled: App.pages.length > 1
+            onTriggered: root.removePage()
+        }
     }
 
     Kirigami.PromptDialog {
@@ -64,7 +103,7 @@ RowLayout {
         standardButtons: Kirigami.Dialog.Cancel
         customFooterActions: Kirigami.Action {
             text: i18nc("@action:button", "Delete Page")
-            icon.name: "edit-delete"
+            icon.name: "tabler-trash"
             onTriggered: {
                 App.removePage();
                 pagePrompt.close();

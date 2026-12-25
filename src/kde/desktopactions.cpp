@@ -67,18 +67,23 @@ QString DesktopActions::category() const
     return i18nc("category of actions", "Desktop");
 }
 
+QString DesktopActions::categoryIcon() const
+{
+    return u"icon:tabler-device-desktop"_s;
+}
+
 QList<ActionDefinition> DesktopActions::actions() const
 {
     return {
-        define(LaunchApp, i18n("Start App"), u"applications-all"_s, i18n("Starts an app or a Steam game")),
-        define(OpenFile, i18n("Open File or Folder"), u"document-open"_s, i18n("Opens a file or folder with its usual app")),
-        define(OpenWebsite, i18n("Open Website"), u"internet-services"_s, i18n("Opens an address in the browser")),
-        define(RunCommand, i18n("Run Command"), u"utilities-terminal"_s, i18n("Runs a command line in the background")),
-        define(Hotkey, i18n("Hotkey"), u"input-keyboard"_s, i18n("Presses a key combination in the app in front, for as long as you hold the key")),
-        define(TypeText, i18n("Type Text"), u"edit-rename"_s, i18n("Types a text into the app in front")),
-        define(KdeShortcut, i18n("KDE Shortcut"), u"preferences-desktop-keyboard-shortcut"_s, i18n("Does what a global shortcut does, even if no key is assigned to it")),
-        define(VirtualDesktop, i18n("Virtual Desktop"), u"virtual-desktops"_s, i18n("Changes to another virtual desktop")),
-        define(Activity, i18n("Activity"), u"activities"_s, i18n("Changes to another activity")),
+        define(LaunchApp, i18n("Start App"), u"tabler-apps"_s, i18n("Starts an app or a Steam game")),
+        define(OpenFile, i18n("Open File or Folder"), u"tabler-file"_s, i18n("Opens a file or folder with its usual app")),
+        define(OpenWebsite, i18n("Open Website"), u"tabler-world"_s, i18n("Opens an address in the browser")),
+        define(RunCommand, i18n("Run Command"), u"tabler-terminal-2"_s, i18n("Runs a command line in the background")),
+        define(Hotkey, i18n("Hotkey"), u"tabler-keyboard"_s, i18n("Presses a key combination in the app in front, for as long as you hold the key")),
+        define(TypeText, i18n("Type Text"), u"tabler-cursor-text"_s, i18n("Types a text into the app in front")),
+        define(KdeShortcut, i18n("KDE Shortcut"), u"tabler-command"_s, i18n("Does what a global shortcut does, even if no key is assigned to it")),
+        define(VirtualDesktop, i18n("Virtual Desktop"), u"tabler-layout-dashboard"_s, i18n("Changes to another virtual desktop")),
+        define(Activity, i18n("Activity"), u"tabler-stack-2"_s, i18n("Changes to another activity")),
     };
 }
 
@@ -121,7 +126,8 @@ void DesktopActions::refresh(const ActionEvent &event)
     } else if (event.action == OpenFile) {
         if (const QString path = event.settings["path"_L1].toString(); !path.isEmpty()) {
             const QUrl url = fileUrl(path);
-            icon = QMimeDatabase().mimeTypeForUrl(url).iconName();
+            const QMimeType type = QMimeDatabase().mimeTypeForUrl(url);
+            icon = type.inherits(u"inode/directory"_s) ? u"tabler-folder"_s : type.iconName();
             title = url.fileName();
         }
     } else if (event.action == Hotkey) {
@@ -133,7 +139,7 @@ void DesktopActions::refresh(const ActionEvent &event)
         if (mode == "goto"_L1) {
             title = event.settings["name"_L1].toString();
         } else {
-            icon = mode == "previous"_L1 ? u"go-previous"_s : u"go-next"_s;
+            icon = mode == "previous"_L1 ? u"tabler-chevron-left"_s : u"tabler-chevron-right"_s;
         }
     } else {
         return;

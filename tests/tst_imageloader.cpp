@@ -4,6 +4,8 @@
 
 #include <QBuffer>
 #include <QTemporaryDir>
+#include <QImageWriter>
+#include <QPainter>
 #include <QTest>
 
 using namespace Qt::StringLiterals;
@@ -125,6 +127,34 @@ private Q_SLOTS:
         file.write("<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'><rect width='16' height='16' fill='#232629'/><rect x='4' y='4' width='3' height='3' fill='#fff'/></svg>");
         file.close();
         QCOMPARE(ImageLoader::load("icon:"_L1 + path, 96).pixelColor(60, 60), QColor(u"#232629"_s));
+    }
+
+    void photos()
+    {
+        QTemporaryDir dir;
+        QImage photo(400, 200, QImage::Format_RGB32);
+        photo.fill(Qt::red);
+        QPainter painter(&photo);
+        painter.fillRect(200, 0, 200, 200, Qt::blue);
+        painter.end();
+        const QString path = dir.filePath(u"photo.jpg"_s);
+        QVERIFY(photo.save(path));
+        const QImage filled = ImageLoader::loadPhoto(path, QSize(100, 100));
+        QCOMPARE(filled.size(), QSize(100, 100));
+        QVERIFY(filled.pixelColor(20, 50).red() > 200);
+        QVERIFY(filled.pixelColor(80, 50).blue() > 200);
+
+        // A phone held upright: the right side of the stored picture is the lower one.
+        QImageWriter writer(path);
+        writer.setTransformation(QImageIOHandler::TransformationRotate90);
+        QVERIFY(writer.write(photo));
+        const QImage turned = ImageLoader::loadPhoto(path, QSize(100, 60));
+        QCOMPARE(turned.size(), QSize(100, 60));
+        QVERIFY(turned.pixelColor(50, 5).red() > 200);
+        QVERIFY(turned.pixelColor(50, 55).blue() > 200);
+
+        QVERIFY(ImageLoader::loadPhoto(dir.filePath(u"missing.png"_s), QSize(9, 9)).isNull());
+        QVERIFY(ImageLoader::loadPhoto({}, QSize(9, 9)).isNull());
     }
 };
 

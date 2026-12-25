@@ -9,21 +9,24 @@ import org.kachel.ui
 Item {
     id: root
 
+    /** Whether this window is the one to ask in. */
+    property bool active: true
+
     readonly property var candidate: App.plugins.candidate
     readonly property var failure: App.plugins.failure
 
     function update(): void {
         // What the dialogs show is kept while they fade out.
-        if (candidate.name) {
+        if (active && candidate.name) {
             installPrompt.plugin = candidate;
             installPrompt.open();
-        } else {
+        } else if (installPrompt.visible) {
             installPrompt.close();
         }
-        if (failure.title) {
+        if (active && failure.title) {
             failurePrompt.details = failure;
             failurePrompt.open();
-        } else {
+        } else if (failurePrompt.visible) {
             failurePrompt.close();
         }
     }
@@ -44,7 +47,7 @@ Item {
         customFooterActions: Kirigami.Action {
             objectName: "installAction"
             text: installPrompt.plugin.update ? i18nc("@action:button", "Update") : i18nc("@action:button", "Install")
-            icon.name: "dialog-ok-apply"
+            icon.name: "tabler-check"
             onTriggered: App.plugins.installCandidate()
         }
 

@@ -110,12 +110,17 @@ QString SystemActions::category() const
     return i18nc("category of actions", "System");
 }
 
+QString SystemActions::categoryIcon() const
+{
+    return u"icon:tabler-gauge"_s;
+}
+
 QList<ActionDefinition> SystemActions::actions() const
 {
     ActionDefinition action;
     action.uuid = Monitor;
     action.name = i18n("System Monitor");
-    action.icon = u"icon:utilities-system-monitor"_s;
+    action.icon = u"icon:tabler-activity"_s;
     action.tooltip = i18n("Shows load, temperatures, network speed and more. Press to open the System Monitor app.");
     action.states = {StateDefinition{.image = action.icon}};
     return {action};

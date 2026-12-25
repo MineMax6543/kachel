@@ -11,6 +11,10 @@ class KeyImage : public QQuickPaintedItem
     Q_OBJECT
     QML_ELEMENT
     Q_PROPERTY(QImage image READ image WRITE setImage NOTIFY imageChanged)
+    /** Seen where the picture is transparent. */
+    Q_PROPERTY(QColor backdrop MEMBER m_backdrop NOTIFY lookChanged)
+    /** Of the corners, as a share of the width. */
+    Q_PROPERTY(double roundness MEMBER m_roundness NOTIFY lookChanged)
 public:
     explicit KeyImage(QQuickItem *parent = nullptr);
 
@@ -20,7 +24,10 @@ public:
 
 Q_SIGNALS:
     void imageChanged();
+    void lookChanged();
 
 private:
     QImage m_image;
+    QColor m_backdrop = Qt::black;
+    double m_roundness = 0.13;
 };

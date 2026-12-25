@@ -41,7 +41,7 @@ QStringList notes(const PluginPackage &package)
     }
     const QString wanted = package.manifest.nodeVersion.section(u'.', 0, 0);
     if (package.manifest.kind == PluginManifest::Kind::Node && !wanted.isEmpty()) {
-        const QString present = PluginProcess::nodeVersion().section(u'.', 0, 0);
+        const QString present = PluginInstaller::nodeVersion().section(u'.', 0, 0);
         if (present.isEmpty()) {
             notes << i18n("This plugin needs Node.js, which is not installed. Install the package “nodejs” first.");
         } else if (present != wanted) {

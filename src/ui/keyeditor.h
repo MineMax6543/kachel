@@ -3,6 +3,7 @@
 
 #include "core/profile.h"
 
+#include <QImage>
 #include <QPointer>
 #include <QUrl>
 #include <QVariantMap>
@@ -37,6 +38,8 @@ class KeyEditor : public QObject
     Q_PROPERTY(bool titleBold READ titleBold WRITE setTitleBold NOTIFY changed)
     Q_PROPERTY(bool titleItalic READ titleItalic WRITE setTitleItalic NOTIFY changed)
     Q_PROPERTY(bool titleUnderline READ titleUnderline WRITE setTitleUnderline NOTIFY changed)
+    /** The key as it looks on the deck. */
+    Q_PROPERTY(QImage image READ image NOTIFY changed)
     Q_PROPERTY(bool hasOwnImage READ hasOwnImage NOTIFY changed)
     Q_PROPERTY(QVariantMap settings READ settings WRITE setSettings NOTIFY changed)
     Q_PROPERTY(QUrl settingsComponent READ settingsComponent NOTIFY changed)
@@ -74,6 +77,7 @@ public:
     void setTitleItalic(bool italic);
     bool titleUnderline() const;
     void setTitleUnderline(bool underline);
+    QImage image() const;
     bool hasOwnImage() const;
     QVariantMap settings() const;
     void setSettings(const QVariantMap &settings);

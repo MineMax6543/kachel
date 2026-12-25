@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "bridge/bridge.h"
 #include "core/actiondefinition.h"
 
 #include <QByteArray>
@@ -44,6 +45,9 @@ struct PluginManifest {
     /** Replaces names and tooltips with those of a translation file, such as de.json. */
     void translate(const QByteArray &json);
     static Result parse(const QByteArray &json, const QString &fallbackUuid);
+
+    core::Manifest toCore() const;
+    static PluginManifest fromCore(const core::Manifest &manifest);
 };
 
 struct PluginManifest::Result {

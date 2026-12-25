@@ -15,6 +15,8 @@ You want a native Stream Deck app for CachyOS / KDE Plasma that runs existing St
 
 **Main limit:** Elgato encrypts many current Marketplace plugins. Those can't run here, and we won't bypass the encryption. The app will recognise them and say why they can't be installed.
 
+> **Changed since:** the core was later rewritten in Rust and lives in `rust/`; the C++ folders `device`, `core`, `import` and `pluginhost` only wrap it. Reading `.streamDeckProfile` files was added to v1. The README describes the code as it is now.
+
 ## Approach
 
 **Stack:** C++20, Qt 6, Kirigami, CMake. All needed libraries are installed; only the build package `extra-cmake-modules` is missing. Rust is not set up here and would add a binding layer for little gain.

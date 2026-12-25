@@ -59,12 +59,17 @@ QString MediaActions::category() const
     return i18nc("category of actions", "Media and Sound");
 }
 
+QString MediaActions::categoryIcon() const
+{
+    return u"icon:tabler-volume"_s;
+}
+
 QList<ActionDefinition> MediaActions::actions() const
 {
     return {
-        define(Media, i18n("Media Control"), u"media-playback-start"_s, i18n("Plays, pauses or skips what the current player plays")),
-        define(NowPlaying, i18n("Now Playing"), u"view-media-track"_s, i18n("Shows the cover and title of what is playing. Press to play or pause.")),
-        define(Volume, i18n("Volume"), u"audio-volume-high"_s, i18n("Changes or mutes the speakers, the microphone or a single app")),
+        define(Media, i18n("Media Control"), u"tabler-player-play"_s, i18n("Plays, pauses or skips what the current player plays")),
+        define(NowPlaying, i18n("Now Playing"), u"tabler-music"_s, i18n("Shows the cover and title of what is playing. Press to play or pause.")),
+        define(Volume, i18n("Volume"), u"tabler-volume"_s, i18n("Changes or mutes the speakers, the microphone or a single app")),
     };
 }
 
@@ -113,11 +118,11 @@ void MediaActions::refresh(const QString &context, Key &key)
         const bool muted = level && level->muted;
         title = !level ? u"–"_s : muted ? i18nc("volume is off", "Muted") : i18nc("percentage", "%1%", level->percent);
         if (target == AudioMixer::Input) {
-            image = muted ? u"icon:microphone-sensitivity-muted"_s : u"icon:microphone-sensitivity-high"_s;
+            image = muted ? u"icon:tabler-microphone-off"_s : u"icon:tabler-microphone"_s;
         } else if (target != AudioMixer::Output && level && !level->icon.isEmpty()) {
             image = "icon:"_L1 + level->icon;
         } else {
-            image = muted ? u"icon:audio-volume-muted"_s : command == "down"_L1 ? u"icon:audio-volume-low"_s : u"icon:audio-volume-high"_s;
+            image = muted ? u"icon:tabler-volume-off"_s : command == "down"_L1 ? u"icon:tabler-volume-2"_s : u"icon:tabler-volume"_s;
         }
     } else {
         const auto track = m_players.current();
@@ -128,13 +133,13 @@ void MediaActions::refresh(const QString &context, Key &key)
                 title = key.settings["showTitle"_L1].toBool(true) ? track->title : QString();
             }
         } else if (command == "next"_L1) {
-            image = u"icon:media-skip-forward"_s;
+            image = u"icon:tabler-player-skip-forward"_s;
         } else if (command == "previous"_L1) {
-            image = u"icon:media-skip-backward"_s;
+            image = u"icon:tabler-player-skip-back"_s;
         } else if (command == "stop"_L1) {
-            image = u"icon:media-playback-stop"_s;
+            image = u"icon:tabler-player-stop"_s;
         } else {
-            image = track && track->playing ? u"icon:media-playback-pause"_s : u"icon:media-playback-start"_s;
+            image = track && track->playing ? u"icon:tabler-player-pause"_s : u"icon:tabler-player-play"_s;
         }
     }
     if (image != key.image) {
