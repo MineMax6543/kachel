@@ -31,4 +31,5 @@ struct ActionDefinition {
     bool automaticStates = true;
     bool visible = true;
     bool inMultiActions = true; ///< can be a step of a multi-action
+    bool opensView = false; ///< shows more keys when it is pressed
 };

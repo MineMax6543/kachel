@@ -33,7 +33,7 @@ class App : public QObject
     Q_PROPERTY(QString problemTitle READ problemTitle NOTIFY problemChanged)
     Q_PROPERTY(QString problemText READ problemText NOTIFY problemChanged)
     /** In the order of the user: objects with id, name, pages (a number), carousel, resume,
-     *  pageKeys, brightness (see setProfileOptions), isDefault and apps, which have id, name and icon. */
+     *  pageKeys, lastPageKey, brightness (see setProfileOptions), isDefault and apps, which have id, name and icon. */
     Q_PROPERTY(QVariantList profiles READ profiles NOTIFY structureChanged)
     Q_PROPERTY(QString profileId READ profileId NOTIFY structureChanged)
     Q_PROPERTY(QString profileName READ profileName NOTIFY structureChanged)
@@ -48,6 +48,8 @@ class App : public QObject
     Q_PROPERTY(QStringList pages READ pages NOTIFY structureChanged)
     Q_PROPERTY(QString pageId READ pageId NOTIFY pageChanged)
     Q_PROPERTY(bool inFolder READ inFolder NOTIFY pageChanged)
+    /** Name of the action that has filled the deck with keys of its own, or empty. */
+    Q_PROPERTY(QString viewName READ viewName NOTIFY viewChanged)
     Q_PROPERTY(int brightness READ brightness WRITE setBrightness NOTIFY brightnessChanged)
     Q_PROPERTY(bool autostart READ autostart WRITE setAutostart NOTIFY autostartChanged)
     Q_PROPERTY(bool canPaste READ canPaste NOTIFY canPasteChanged)
@@ -78,6 +80,7 @@ public:
     QStringList pages() const;
     QString pageId() const;
     bool inFolder() const;
+    QString viewName() const;
     int brightness() const;
     void setBrightness(int percent);
     bool canPaste() const;
@@ -110,7 +113,7 @@ public:
     Q_INVOKABLE bool removeProfile(const QString &id);
     /** The page keys go round, it comes back with its last page, new pages get page keys, and its
      *  brightness in percent or -1. */
-    Q_INVOKABLE void setProfileOptions(const QString &id, bool carousel, bool resume, bool pageKeys, int brightness);
+    Q_INVOKABLE void setProfileOptions(const QString &id, bool carousel, bool resume, bool pageKeys, bool lastPageKey, int brightness);
     /** The deck starts with this profile. Empty for the one used last. */
     Q_INVOKABLE void setDefaultProfile(const QString &id);
     Q_INVOKABLE void undo();
@@ -137,7 +140,10 @@ public:
     /** Whether removing the current page would lose keys. */
     Q_INVOKABLE bool pageHasKeys() const;
     Q_INVOKABLE void leaveFolder();
-    /** Opens the folder or the steps on a key. */
+    Q_INVOKABLE void closeView();
+    /** Does what pressing the key on the deck does. */
+    Q_INVOKABLE void pressKey(int key);
+    /** Opens the folder, the view or the steps on a key. */
     Q_INVOKABLE void openKey(int key);
 
     Q_INVOKABLE void assign(int key, const QString &action);
@@ -154,6 +160,7 @@ Q_SIGNALS:
     void problemChanged();
     void structureChanged();
     void pageChanged();
+    void viewChanged();
     void brightnessChanged();
     void canPasteChanged();
     void otherAppsChanged();

@@ -1,0 +1,25 @@
+{
+    "UUID": "dev.kachel.hello",
+    "Name": "Hello Kachel",
+    "Version": "1.0.0.0",
+    "Author": "Kachel",
+    "Description": "Counts key presses. A starting point for plugins of your own.",
+    "Icon": "key",
+    "Category": "Hello Kachel",
+    "CategoryIcon": "key",
+    "SDKVersion": 2,
+    "Software": { "MinimumVersion": "6.5" },
+    "OS": [{ "Platform": "windows", "MinimumVersion": "10" }, { "Platform": "mac", "MinimumVersion": "12" }],
+    "Nodejs": { "Version": "24" },
+    "CodePath": "plugin.js",
+    "PropertyInspectorPath": "settings.html",
+    "Actions": [
+        {
+            "UUID": "dev.kachel.hello.counter",
+            "Name": "Counter",
+            "Tooltip": "Counts how often you press it",
+            "Icon": "key",
+            "States": [{ "Image": "key", "TitleAlignment": "middle" }]
+        }
+    ]
+}

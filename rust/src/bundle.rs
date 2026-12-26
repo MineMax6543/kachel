@@ -177,7 +177,7 @@ mod tests {
         one.pages[0].keys.insert(3, key(model::SWITCH_PROFILE, model::TARGET_PROFILE, &two.id));
         two.pages[0].keys.insert(4, key(model::SWITCH_PROFILE, model::TARGET_PROFILE, &one.id));
         one.apps = vec!["app".into()];
-        one.options = ProfileOptions { carousel: false, resume: true, page_keys: false, brightness: 30 };
+        one.options = ProfileOptions { carousel: false, resume: true, page_keys: false, last_page_key: true, brightness: 30 };
         vec![one, two]
     }
 

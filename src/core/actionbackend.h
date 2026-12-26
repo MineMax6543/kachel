@@ -38,6 +38,15 @@ struct ActionEvent {
     DeckNavigator *deck = nullptr; ///< valid only during the call
 };
 
+/** One key of a view, which an action fills by itself. Without an ID, it is empty. */
+struct ViewKey {
+    QString id;
+    QString image; ///< an ImageLoader reference
+    QString name; ///< for those who cannot see the picture
+
+    bool operator==(const ViewKey &) const = default;
+};
+
 /**
  * A source of actions: either built into the app or a plugin. Key events come in through the
  * virtual functions; everything an action wants to show or change goes out through signals.
@@ -100,8 +109,27 @@ public:
     {
         Q_UNUSED(event)
     }
+    /** The user pressed a key of the view that belongs to the key with this context. */
+    virtual void viewKeyDown(const QString &context, const QString &key)
+    {
+        Q_UNUSED(context)
+        Q_UNUSED(key)
+    }
+    /** The user wants to go back. Returns whether there is still something to show. */
+    virtual bool viewBack(const QString &context)
+    {
+        Q_UNUSED(context)
+        return false;
+    }
+    virtual void viewClosed(const QString &context)
+    {
+        Q_UNUSED(context)
+    }
 
 Q_SIGNALS:
+    /** Opens a view in place of the page, or changes what is on it. The key that leads back is
+     *  not among @p keys. If this is refused, viewClosed() follows. */
+    void viewRequested(const QString &context, const QList<ViewKey> &keys);
     // A state of -1 means every state. An empty title or image restores the default.
     void titleRequested(const QString &context, const QString &title, int state);
     void imageRequested(const QString &context, const QString &image, int state);

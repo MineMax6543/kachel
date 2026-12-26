@@ -288,7 +288,7 @@ impl Page {
 
 impl Default for ProfileOptions {
     fn default() -> Self {
-        Self { carousel: true, resume: false, page_keys: true, brightness: -1 }
+        Self { carousel: true, resume: false, page_keys: true, last_page_key: false, brightness: -1 }
     }
 }
 
@@ -300,13 +300,14 @@ impl ProfileOptions {
             carousel: json.flag("carousel").unwrap_or(default.carousel),
             resume: json.flag("resume").unwrap_or(default.resume),
             page_keys: json.flag("pageKeys").unwrap_or(default.page_keys),
+            last_page_key: json.flag("lastPageKey").unwrap_or(default.last_page_key),
             // Never dark, or the deck would look broken.
             brightness: json.int("brightness").filter(|percent| *percent >= 0).map_or(default.brightness, |percent| percent.clamp(5, 100)),
         }
     }
 
     fn to_json(self) -> Value {
-        let mut json = json!({"carousel": self.carousel, "resume": self.resume, "pageKeys": self.page_keys});
+        let mut json = json!({"carousel": self.carousel, "resume": self.resume, "pageKeys": self.page_keys, "lastPageKey": self.last_page_key});
         if let (Some(object), true) = (json.as_object_mut(), self.brightness >= 0) {
             object.insert("brightness".to_owned(), self.brightness.into());
         }

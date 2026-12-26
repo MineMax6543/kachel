@@ -124,6 +124,8 @@ pub mod ffi {
         resume: bool,
         /// New pages come with keys to turn the page.
         page_keys: bool,
+        /// The last page has a key for the next page, too, which leads to the first in a carousel.
+        last_page_key: bool,
         /// Percent, or below 0 for the brightness of the deck.
         brightness: i32,
     }
@@ -230,6 +232,12 @@ pub mod ffi {
         BrightnessChanged,
         /// There is something else to undo or redo.
         HistoryChanged,
+        /// Tell the action in `event`, which has a view, that key `value` of it was pressed.
+        ViewKeyDown,
+        /// Tell the action in `event` that its view is gone.
+        ViewClosed,
+        /// A view opened or closed.
+        ViewChanged,
     }
 
     #[derive(Debug, Default)]
@@ -480,6 +488,11 @@ pub mod ffi {
         fn find(self: &Controller, context: &str) -> Event;
         fn visible(self: &Controller) -> Vec<Event>;
         fn look(self: &Controller, key: i32) -> Look;
+        fn open_view(self: &mut Controller, context: &str, count: i32) -> bool;
+        fn close_view(self: &mut Controller);
+        fn view_owner(self: &Controller) -> String;
+        fn view_key(self: &Controller, key: i32) -> i32;
+        fn view_pressed(self: &Controller, key: i32) -> bool;
         fn is_shown(self: &Controller, context: &str) -> bool;
         fn folder_size(self: &Controller, key: i32) -> i32;
         fn create_profile(self: &mut Controller, name: &str) -> String;

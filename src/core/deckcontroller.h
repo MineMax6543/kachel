@@ -134,8 +134,20 @@ public:
     /** Describes the keys whose actions were told that they are visible. */
     QList<ActionEvent> visible();
 
+    /** Whether an action has replaced the page with keys of its own, which cannot be edited. */
+    bool hasView() const;
+    /** What is on a key of the view; empty if nothing is. */
+    QString viewKeyName(int key) const;
+    /** The action that the view belongs to. */
+    QString viewAction() const;
+    void closeView();
+    /** Does what pressing the key on the deck does. */
+    void tap(int key);
+
     /** The key as the deck shows it, with the present picture of an animation. */
     QImage render(int key, int pixels) const;
+    /** The key of the page, even if a view covers it. */
+    QImage renderPage(int key, int pixels) const;
 
     int brightness() const override;
     void setBrightness(int percent) override;
@@ -170,6 +182,7 @@ Q_SIGNALS:
     /** The screensaver or the exit picture was set up differently. */
     void optionsChanged();
     void sleepChanged();
+    void viewChanged();
     /** There is something else to undo or redo. */
     void historyChanged();
     /** An animated key shows its next picture. Only while someone watches. */
@@ -181,6 +194,7 @@ private:
     void run();
     void carryOut(const core::Effect &effect);
     void draw(int key);
+    void showView(ActionBackend *backend, const QString &context, const QList<ViewKey> &keys);
     /** Starts, goes on with, or ends the animation of a key, depending on what it shows. */
     void animate(int key);
     void showNextFrames();
@@ -197,6 +211,7 @@ private:
     const std::unique_ptr<DeckDevice> m_device;
     ActionRegistry *const m_registry;
     rust::Box<core::Controller> m_core;
+    QList<std::pair<ViewKey, QImage>> m_view; ///< what is on the view, without the way back
     QHash<QString, QHash<int, Animation>> m_images; ///< sent by actions; context, then state
 
     struct Playback {

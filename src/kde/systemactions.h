@@ -12,13 +12,15 @@ namespace KSysGuard
 {
 class Sensor;
 }
+class TaskManager;
 
-/** Shows values that Plasma measures, such as load and temperatures. */
+/** Shows values that Plasma measures, such as load and temperatures, and what runs. */
 class SystemActions : public ActionBackend
 {
     Q_OBJECT
 public:
     static constexpr QLatin1StringView Monitor{"kachel.sensor"};
+    static constexpr QLatin1StringView Tasks{"kachel.taskmanager"};
     static constexpr QLatin1StringView DefaultSensor{"cpu/all/usage"};
 
     explicit SystemActions(QObject *parent = nullptr);
@@ -33,6 +35,9 @@ public:
     void settingsEdited(const ActionEvent &event) override;
     void disappear(const ActionEvent &event) override;
     void keyDown(const ActionEvent &event) override;
+    void viewKeyDown(const QString &context, const QString &key) override;
+    bool viewBack(const QString &context) override;
+    void viewClosed(const QString &context) override;
 
     struct Graph {
         QString label;
@@ -60,6 +65,7 @@ private:
     void removeUnused();
 
     std::map<QString, Source> m_sources; ///< by sensor ID
+    QHash<QString, TaskManager *> m_views; ///< the open ones, by context
     QHash<QString, Key> m_keys; ///< the visible ones, by context
     QTimer m_clock;
     QTimer m_tidy;

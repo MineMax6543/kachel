@@ -118,6 +118,9 @@ void DeckController::attach(ActionBackend *backend)
         core::controller_resources_requested(*m_core, text(context), Bridge::json(resources));
         run();
     });
+    connect(backend, &ActionBackend::viewRequested, this, [this, backend](const QString &context, const QList<ViewKey> &keys) {
+        showView(backend, context, keys);
+    });
     connect(backend, &ActionBackend::feedbackRequested, this, [this](const QString &context, bool ok) {
         m_core->feedback_requested(text(context), ok);
         run();
@@ -192,6 +195,26 @@ void DeckController::carryOut(const core::Effect &effect)
             run();
         });
         break;
+    case core::EffectKind::ViewKeyDown:
+        if (const auto *entry = m_registry->find(text(effect.event.action))) {
+            const QString context = text(effect.event.context);
+            if (effect.value > 0) {
+                if (const QString id = m_view.value(effect.value - 1).first.id; !id.isEmpty()) {
+                    entry->backend->viewKeyDown(context, id);
+                }
+            } else if (!entry->backend->viewBack(context)) {
+                closeView();
+            }
+        }
+        break;
+    case core::EffectKind::ViewClosed:
+        if (const auto *entry = m_registry->find(text(effect.event.action))) {
+            entry->backend->viewClosed(text(effect.event.context));
+        }
+        break;
+    case core::EffectKind::ViewChanged:
+        Q_EMIT viewChanged();
+        break;
     case core::EffectKind::HistoryChanged:
         Q_EMIT historyChanged();
         break;
@@ -239,6 +262,64 @@ void DeckController::draw(int key)
     Q_EMIT keyUpdated(key);
 }
 
+void DeckController::showView(ActionBackend *backend, const QString &context, const QList<ViewKey> &keys)
+{
+    const bool isOpen = m_core->view_owner() == text(context);
+    if (!m_core->open_view(text(context), int(keys.size()))) {
+        if (find(context)) { // or it belongs to another deck
+            backend->viewClosed(context);
+        }
+        return;
+    }
+    if (!isOpen) {
+        m_view.clear();
+    }
+    QList<int> changed;
+    for (qsizetype i = 0; i < std::max(keys.size(), m_view.size()); ++i) {
+        if (const ViewKey key = keys.value(i); key != m_view.value(i).first) {
+            changed.append(int(i));
+        }
+    }
+    m_view.resize(keys.size());
+    for (const int i : std::as_const(changed)) {
+        if (i < keys.size()) {
+            m_view[i] = {keys.at(i), ImageLoader::load(backend->resolveImage(keys.at(i).image), m_device->keyPixels() * 2)};
+        }
+        if (isOpen && i + 1 < m_device->keyCount()) {
+            draw(i + 1);
+        }
+    }
+    run();
+}
+
+bool DeckController::hasView() const
+{
+    return !m_core->view_owner().empty();
+}
+
+QString DeckController::viewKeyName(int key) const
+{
+    const int number = m_core->view_key(key);
+    return number == 0 ? i18n("Back") : number > 0 ? m_view.value(number - 1).first.name : QString();
+}
+
+QString DeckController::viewAction() const
+{
+    return text(m_core->find(m_core->view_owner()).action);
+}
+
+void DeckController::closeView()
+{
+    m_core->close_view();
+    run();
+}
+
+void DeckController::tap(int key)
+{
+    handleKey(key, true);
+    handleKey(key, false);
+}
+
 const Animation *DeckController::chosenPicture(const QString &reference) const
 {
     if (reference.isEmpty() || reference.startsWith("icon:"_L1)) {
@@ -261,7 +342,7 @@ void DeckController::animate(int key)
 {
     const core::Look look = m_core->look(key);
     Animation animation;
-    if (look.occupied && !m_core->is_asleep()) {
+    if (look.occupied && !m_core->is_asleep() && !hasView()) {
         const Animation *chosen = chosenPicture(text(look.image));
         animation = chosen && !chosen->frames.isEmpty() ? *chosen : m_images.value(text(look.context)).value(look.state);
     }
@@ -310,6 +391,18 @@ void DeckController::setWatched(bool watched)
 }
 
 QImage DeckController::render(int key, int pixels) const
+{
+    if (hasView()) {
+        const int number = m_core->view_key(key);
+        KeyRenderer::Key drawn;
+        drawn.pressed = m_core->view_pressed(key);
+        drawn.image = number == 0 ? ImageLoader::load(u"icon:tabler-chevron-left"_s, pixels) : m_view.value(number - 1).second;
+        return KeyRenderer::render(drawn, pixels);
+    }
+    return renderPage(key, pixels);
+}
+
+QImage DeckController::renderPage(int key, int pixels) const
 {
     const core::Look look = m_core->look(key);
     if (!look.occupied) {

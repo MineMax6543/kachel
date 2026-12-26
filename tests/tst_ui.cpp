@@ -373,8 +373,11 @@ private Q_SLOTS:
         click(u"profileOptions"_s);
         QTest::qWait(400);
         shot(u"profile-options"_s);
+        click(u"lastPageKeySwitch"_s);
+        QTRY_VERIFY(options().lastPageKey);
         click(u"carouselSwitch"_s);
         QTRY_VERIFY(!options().carousel);
+        QTRY_VERIFY(!item(u"lastPageKeySwitch"_s)->isVisible());
         click(u"resumeSwitch"_s);
         QTRY_VERIFY(options().resume);
         click(u"pageKeysSwitch"_s);
@@ -685,6 +688,47 @@ private Q_SLOTS:
         QTRY_VERIFY(item(u"sensorSearch"_s)->hasActiveFocus());
         QTest::qWait(300);
         shot(u"sensor-picker"_s);
+    }
+
+    void taskManager()
+    {
+        Statistics statistics;
+        if (!statistics.start()) {
+            QSKIP("ksystemstats is not installed");
+        }
+        decks->addVirtualDeck();
+        drag(u"action:kachel.taskmanager"_s, u"key9"_s);
+        controller->assign(1, u"kachel.timer"_s);
+        const QImage page = deck()->render(1, 96);
+        auto *device = static_cast<FakeDevice *>(deck()->device());
+        device->press(9);
+        device->release(9);
+        QVERIFY(deck()->hasView());
+        QTest::qWait(3500);
+        shot(u"task-manager"_s);
+        QVERIFY(deck()->render(1, 96) != page);
+        // The window shows the same, where clicks press keys instead of changing them.
+        drag(u"action:kachel.sensor"_s, u"key12"_s);
+        QVERIFY(!deck()->instance(12));
+        const QImage before = controller->editor()->image();
+        click(u"key8"_s);
+        QTest::qWait(300);
+        QVERIFY(!deck()->viewKeyName(1).isEmpty() && deck()->viewKeyName(20).isEmpty());
+        QCOMPARE(controller->editor()->image(), before);
+        shot(u"task-manager-program"_s);
+        click(u"key0"_s);
+        QVERIFY(deck()->hasView() && !deck()->viewKeyName(20).isEmpty());
+        click(u"key0"_s);
+        QVERIFY(!deck()->hasView());
+        QCOMPARE(device->keyImage(1), deck()->render(1, device->keyPixels()));
+        QCOMPARE(deck()->render(1, 96), page);
+        controller->openKey(9);
+        QVERIFY(deck()->hasView());
+        click(u"closeView"_s);
+        QVERIFY(!deck()->hasView());
+        controller->openKey(9);
+        controller->clearKey(9);
+        QVERIFY(!deck()->hasView());
     }
 
     void autostart()

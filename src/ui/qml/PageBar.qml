@@ -29,7 +29,17 @@ RowLayout {
     }
 
     Pill {
-        visible: App.inFolder
+        visible: App.viewName.length > 0
+
+        PillButton {
+            objectName: "closeView"
+            text: i18nc("@action:button, name of an action", "Close %1", App.viewName)
+            onClicked: App.closeView()
+        }
+    }
+
+    Pill {
+        visible: App.inFolder && App.viewName.length === 0
 
         PillButton {
             text: i18nc("@action:button", "Leave Folder")
@@ -38,7 +48,7 @@ RowLayout {
     }
 
     Pill {
-        visible: !App.inFolder
+        visible: !App.inFolder && App.viewName.length === 0
 
         Repeater {
             model: App.inFolder ? [] : App.pages
@@ -74,7 +84,7 @@ RowLayout {
     }
 
     Pill {
-        visible: !App.inFolder && App.pages.length > 1
+        visible: !App.inFolder && App.pages.length > 1 && App.viewName.length === 0
 
         PillButton {
             objectName: "removePage"

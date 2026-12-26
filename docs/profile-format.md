@@ -74,7 +74,8 @@ Made by Kachel for one or more profiles, for example as a backup. `rust/src/bund
 | `carousel` | Turning pages goes on at the other end; `true` if missing |
 | `resume` | Comes back with the page that was shown last; `false` if missing |
 | `brightness` | Percent; the brightness of the deck if missing |
-| `pageKeys` | New pages get keys for the previous and next page; `true` if missing |
+| `pageKeys` | Adding a page adds keys for the previous and next page; `true` if missing |
+| `lastPageKey` | With `carousel` and `pageKeys`, the last page has a key for the next page, too; `false` if missing |
 
 An action made of others has `steps`, a list of actions. `lane` of a step says which list it belongs to, counted from 0: the two lists of a switch, or press, double press and hold. It is 0 if missing.
 

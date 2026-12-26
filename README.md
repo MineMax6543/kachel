@@ -49,6 +49,7 @@ Other distributions: [build it yourself](docs/reference.md#build-and-run).
 | 🖥️ **Desktop** | apps, files, websites, commands, hotkeys, text, KDE shortcuts, virtual desktops, activities |
 | 🎵 **Media and sound** | play, pause, skip, covers, volume and mute for each device and app |
 | 📈 **System** | load, temperatures, network speed and other sensors, with a graph |
+| 🗃️ **Task manager** | fills the deck with the load and the busiest programs, and quits apps |
 | ⏲️ **Timer** | counts down on the key and notifies you at the end |
 | 🎨 **Look** | own titles and pictures, animated ones too, a screensaver, a picture for when Kachel is not running |
 | ↩️ **Editor** | drag and drop, copy and paste, undo and redo |
@@ -89,8 +90,11 @@ personal data into their logs.
 
 ---
 
-Building, source code, tests, files and formats:
-**[docs/reference.md](docs/reference.md)**
+**[What makes Kachel special](docs/features.md)** ·
+**[Comparison with Elgato's app](docs/parity.md)** ·
+**[Roadmap](docs/roadmap.md)** ·
+**[Writing plugins](docs/plugins.md)** ·
+**[Building and reference](docs/reference.md)**
 
 <sub>Not affiliated with Elgato. Stream Deck is a trademark of Corsair Memory, Inc. Icons by
 [Tabler Icons](https://tabler.io/icons), MIT license.</sub>

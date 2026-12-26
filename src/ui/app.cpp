@@ -91,6 +91,7 @@ void App::select(DeckController *deck)
     if (deck) {
         connect(deck, &DeckController::structureChanged, this, &App::structureChanged);
         connect(deck, &DeckController::pageChanged, this, &App::pageChanged);
+        connect(deck, &DeckController::viewChanged, this, &App::viewChanged);
         connect(deck, &DeckController::brightnessChanged, this, &App::brightnessChanged);
         connect(deck, &DeckController::historyChanged, this, &App::historyChanged);
         deck->setWatched(m_watching);
@@ -101,6 +102,7 @@ void App::select(DeckController *deck)
     Q_EMIT deckChanged();
     Q_EMIT structureChanged();
     Q_EMIT pageChanged();
+    Q_EMIT viewChanged();
     Q_EMIT brightnessChanged();
     Q_EMIT historyChanged();
 }
@@ -219,6 +221,7 @@ QVariantList App::profiles() const
                                     {u"carousel"_s, profile.options.carousel},
                                     {u"resume"_s, profile.options.resume},
                                     {u"pageKeys"_s, profile.options.pageKeys},
+                                    {u"lastPageKey"_s, profile.options.lastPageKey},
                                     {u"isDefault"_s, profile.id == m_deck->defaultProfile()},
                                     {u"brightness"_s, profile.options.brightness}});
         }
@@ -338,10 +341,10 @@ QStringList App::otherApps() const
     return m_otherApps;
 }
 
-void App::setProfileOptions(const QString &id, bool carousel, bool resume, bool pageKeys, int brightness)
+void App::setProfileOptions(const QString &id, bool carousel, bool resume, bool pageKeys, bool lastPageKey, int brightness)
 {
     if (m_deck) {
-        m_deck->setProfileOptions(id, {.carousel = carousel, .resume = resume, .pageKeys = pageKeys, .brightness = brightness});
+        m_deck->setProfileOptions(id, {.carousel = carousel, .resume = resume, .pageKeys = pageKeys, .lastPageKey = lastPageKey, .brightness = brightness});
     }
 }
 
@@ -408,6 +411,26 @@ QString App::pageId() const
 bool App::inFolder() const
 {
     return m_deck && m_deck->page().isFolder();
+}
+
+QString App::viewName() const
+{
+    const auto *entry = m_deck && m_deck->hasView() ? m_registry->find(m_deck->viewAction()) : nullptr;
+    return entry ? entry->definition.name : QString();
+}
+
+void App::closeView()
+{
+    if (m_deck) {
+        m_deck->closeView();
+    }
+}
+
+void App::pressKey(int key)
+{
+    if (m_deck) {
+        m_deck->tap(key);
+    }
 }
 
 int App::brightness() const
@@ -594,6 +617,8 @@ void App::openKey(int key)
     const ActionInstance *instance = m_deck ? m_deck->instance(key) : nullptr;
     if (instance && instance->action == CoreActions::Folder) {
         m_deck->openFolder(instance->settings[CoreActions::FolderPage].toString());
+    } else if (const auto *entry = instance ? m_registry->find(instance->action) : nullptr; entry && entry->definition.opensView) {
+        m_deck->tap(key);
     } else if (instance) {
         m_editor.setKey(key);
         m_editor.setStepsOpen(true);

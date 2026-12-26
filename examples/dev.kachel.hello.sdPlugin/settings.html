@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <style>
+        body { margin: 0; color: #d8d8d8; background: #2d2d2d; font: 14px sans-serif; }
+        input { width: 5em; margin-left: 8px; }
+    </style>
+</head>
+<body>
+    <label>Count by <input id="step" type="number" min="1" value="1"></label>
+    <script>
+        // Kachel calls this once the page has loaded.
+        function connectElgatoStreamDeckSocket(port, uuid, registerEvent, info, actionInfo) {
+            let { settings } = JSON.parse(actionInfo).payload;
+            const step = document.getElementById("step");
+            step.value = settings.step ?? 1;
+
+            const socket = new WebSocket(`ws://127.0.0.1:${port}`);
+            const send = message => socket.send(JSON.stringify(message));
+            socket.onopen = () => send({ event: registerEvent, uuid });
+            socket.onmessage = ({ data }) => {
+                const message = JSON.parse(data);
+                if (message.event === "didReceiveSettings") {
+                    settings = message.payload.settings; // the plugin has counted on
+                }
+            };
+            step.onchange = () => {
+                settings = { ...settings, step: Math.max(1, step.valueAsNumber || 1) };
+                send({ event: "setSettings", context: uuid, payload: settings });
+            };
+        }
+    </script>
+</body>
+</html>

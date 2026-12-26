@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "kde/systemactions.h"
 
+#include "kde/taskmanager.h"
+
 #include <KIO/ApplicationLauncherJob>
 #include <KLocalizedString>
 #include <KService>
@@ -123,12 +125,22 @@ QList<ActionDefinition> SystemActions::actions() const
     action.icon = u"icon:tabler-activity"_s;
     action.tooltip = i18n("Shows load, temperatures, network speed and more. Press to open the System Monitor app.");
     action.states = {StateDefinition{.image = action.icon}};
-    return {action};
+
+    ActionDefinition tasks;
+    tasks.uuid = Tasks;
+    tasks.name = i18n("Task Manager");
+    tasks.icon = u"icon:tabler-device-desktop-analytics"_s;
+    tasks.tooltip = i18n("Fills the deck with the load of the computer and the busiest programs. Press a program to see more or to quit it.");
+    tasks.states = {StateDefinition{.image = tasks.icon}};
+    tasks.opensView = true;
+    return {action, tasks};
 }
 
 QUrl SystemActions::settingsComponent(const QString &action) const
 {
-    Q_UNUSED(action)
+    if (action == Tasks) {
+        return {};
+    }
     return QUrl(u"qrc:/qt/qml/org/kachel/ui/settings/SensorSettings.qml"_s);
 }
 
@@ -155,6 +167,9 @@ QString SystemActions::draw(const Graph &graph)
 
 void SystemActions::appear(const ActionEvent &event)
 {
+    if (event.action == Tasks) {
+        return;
+    }
     refresh(event.context, m_keys[event.context] = {event.settings, {}});
     if (!m_clock.isActive()) {
         m_clock.start();
@@ -176,8 +191,39 @@ void SystemActions::disappear(const ActionEvent &event)
     m_tidy.start();
 }
 
+void SystemActions::viewKeyDown(const QString &context, const QString &key)
+{
+    if (TaskManager *view = m_views.value(context)) {
+        view->press(key);
+    }
+}
+
+bool SystemActions::viewBack(const QString &context)
+{
+    TaskManager *view = m_views.value(context);
+    return view && view->back();
+}
+
+void SystemActions::viewClosed(const QString &context)
+{
+    if (TaskManager *view = m_views.take(context)) {
+        view->disconnect(this);
+        view->deleteLater(); // may be what led here
+    }
+}
+
 void SystemActions::keyDown(const ActionEvent &event)
 {
+    if (event.action == Tasks) {
+        viewClosed(event.context);
+        auto *view = new TaskManager(this);
+        m_views.insert(event.context, view);
+        connect(view, &TaskManager::changed, this, [this, context = event.context](const QList<ViewKey> &keys) {
+            Q_EMIT viewRequested(context, keys);
+        });
+        view->start();
+        return;
+    }
     const KService::Ptr service = KService::serviceByDesktopName(u"org.kde.plasma-systemmonitor"_s);
     if (!service) {
         Q_EMIT feedbackRequested(event.context, false);

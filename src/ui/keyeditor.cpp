@@ -425,7 +425,7 @@ void KeyEditor::setTitleUnderline(bool underline)
 QImage KeyEditor::image() const
 {
     const ActionInstance *current = instance();
-    return !current ? QImage() : m_step.isEmpty() ? m_deck->render(m_key, 192) : picture(*current, 192);
+    return !current ? QImage() : m_step.isEmpty() ? m_deck->renderPage(m_key, 192) : picture(*current, 192);
 }
 
 bool KeyEditor::hasOwnImage() const

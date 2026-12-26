@@ -12,6 +12,8 @@ Item {
 
     signal removeRequested(int key)
 
+    /** An action shows its own keys, which can be pressed but not changed. */
+    readonly property bool inView: App.viewName.length > 0
     readonly property bool dark: Kirigami.ColorUtils.brightnessForColor(Kirigami.Theme.backgroundColor) === Kirigami.ColorUtils.Dark
     readonly property int columns: Math.max(App.keys.columns, 1)
     readonly property int rows: Math.max(App.keys.rows, 1)
@@ -46,6 +48,13 @@ Item {
         }
 
         Keys.onPressed: event => {
+            if (root.inView) {
+                if (event.key === Qt.Key_Backspace || event.key === Qt.Key_Escape) {
+                    App.closeView();
+                    event.accepted = true;
+                }
+                return;
+            }
             const occupied = App.editor.occupied;
             if (event.key === Qt.Key_Delete && occupied) {
                 root.removeRequested(App.editor.key);
@@ -72,8 +81,9 @@ Item {
             required property string name
             required property bool isFolder
             required property bool hasSteps
+            required property bool opensView
 
-            readonly property bool selected: GridView.isCurrentItem
+            readonly property bool selected: GridView.isCurrentItem && !root.inView
 
             objectName: "key" + index
             width: grid.cellWidth
@@ -112,6 +122,12 @@ Item {
             TapHandler {
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 onTapped: (point, button) => {
+                    if (root.inView) {
+                        if (button === Qt.LeftButton) {
+                            App.pressKey(cell.index);
+                        }
+                        return;
+                    }
                     App.editor.key = cell.index;
                     grid.forceActiveFocus(Qt.MouseFocusReason);
                     if (button === Qt.RightButton) {
@@ -119,7 +135,7 @@ Item {
                     }
                 }
                 onDoubleTapped: (point, button) => {
-                    if (button === Qt.LeftButton) {
+                    if (button === Qt.LeftButton && !root.inView) {
                         App.openKey(cell.index);
                     }
                 }
@@ -129,7 +145,7 @@ Item {
                 id: dragHandler
 
                 target: null
-                enabled: cell.occupied
+                enabled: cell.occupied && !root.inView
                 onActiveChanged: active ? root.dragItem.begin(cell.image, "", cell.index) : root.dragItem.finish()
                 onCentroidChanged: {
                     if (active) {
@@ -142,6 +158,7 @@ Item {
                 id: dropArea
 
                 anchors.fill: parent
+                enabled: !root.inView
                 onEntered: drag => {
                     // Besides actions and keys, picture files can be dropped on keys in use.
                     drag.accepted = drag.keys.includes("kachel") || (drag.hasUrls && cell.occupied && !/\.streamDeckPlugin$/i.test(drag.urls[0]));
@@ -163,9 +180,9 @@ Item {
                 id: menu
 
                 QQC2.MenuItem {
-                    text: cell.isFolder ? i18nc("@action:inmenu", "Open Folder") : i18nc("@action:inmenu", "Edit Actions")
-                    icon.name: cell.isFolder ? "tabler-folder-open" : "tabler-list-check"
-                    visible: cell.isFolder || cell.hasSteps
+                    text: cell.isFolder ? i18nc("@action:inmenu", "Open Folder") : cell.opensView ? i18nc("@action:inmenu", "Show on Deck") : i18nc("@action:inmenu", "Edit Actions")
+                    icon.name: cell.isFolder ? "tabler-folder-open" : cell.opensView ? "tabler-device-desktop-analytics" : "tabler-list-check"
+                    visible: cell.isFolder || cell.hasSteps || cell.opensView
                     height: visible ? implicitHeight : 0
                     onTriggered: App.openKey(cell.index)
                 }

@@ -192,7 +192,7 @@ Page Convert::page(const core::PageData &page)
 
 core::ProfileOptions Convert::options(const ProfileOptions &options)
 {
-    return {.carousel = options.carousel, .resume = options.resume, .page_keys = options.pageKeys, .brightness = options.brightness};
+    return {.carousel = options.carousel, .resume = options.resume, .page_keys = options.pageKeys, .last_page_key = options.lastPageKey, .brightness = options.brightness};
 }
 
 core::ProfileData Convert::profile(const Profile &profile)
@@ -214,7 +214,7 @@ Profile Convert::profile(const core::ProfileData &profile)
     Profile converted{.id = text(profile.id),
                       .name = text(profile.name),
                       .apps = list(profile.apps),
-                      .options = {.carousel = options.carousel, .resume = options.resume, .pageKeys = options.page_keys, .brightness = options.brightness}};
+                      .options = {.carousel = options.carousel, .resume = options.resume, .pageKeys = options.page_keys, .lastPageKey = options.last_page_key, .brightness = options.brightness}};
     for (const core::PageData &each : profile.pages) {
         converted.pages.append(page(each));
     }

@@ -59,6 +59,7 @@ struct ProfileOptions {
     bool carousel = true; ///< turning pages goes on at the other end
     bool resume = false; ///< comes back with the page that was shown last instead of the first one
     bool pageKeys = true; ///< new pages come with keys to turn the page
+    bool lastPageKey = false; ///< the last page has a key for the next page, too, which leads to the first in a carousel
     int brightness = -1; ///< percent, or below 0 for the brightness of the deck
 
     bool operator==(const ProfileOptions &) const = default;

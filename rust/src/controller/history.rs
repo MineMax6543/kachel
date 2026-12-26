@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Undoing what the user did in the editor.
+//! Undoing what the user did to keys and pages. The name and the options of a profile are settings
+//! and stay as they are.
 //!
 //! Only what a change made different is kept, so undoing it leaves alone what actions have saved
 //! on other keys, and in other parts of the same key, since then.
@@ -9,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use super::Controller;
 use crate::ffi::EffectKind;
-use crate::model::{Instance, Page, Profile, ProfileOptions};
+use crate::model::{Instance, Page, Profile};
 
 const MAX_CHANGES: usize = 100;
 /// Changes of the same kind that follow this quickly count as one, such as typing a title.
@@ -27,8 +28,6 @@ struct Change {
     profile: String,
     /// The page that was shown.
     shown: Pair<String>,
-    name: Option<Pair<String>>,
-    options: Option<Pair<ProfileOptions>>,
     /// The order of the pages, if some came or went.
     order: Option<Pair<Vec<String>>>,
     pages: Vec<Pair<Option<Page>>>,
@@ -50,13 +49,7 @@ fn differing<T: PartialEq + Clone>(before: &T, after: &T) -> Option<Pair<T>> {
 impl Change {
     fn between(before: &Profile, after: &Profile) -> Self {
         let order = |profile: &Profile| profile.pages.iter().map(|page| page.id.clone()).collect::<Vec<_>>();
-        let mut change = Self {
-            profile: after.id.clone(),
-            name: differing(&before.name, &after.name),
-            options: differing(&before.options, &after.options),
-            order: differing(&order(before), &order(after)),
-            ..Self::default()
-        };
+        let mut change = Self { profile: after.id.clone(), order: differing(&order(before), &order(after)), ..Self::default() };
         change.pages.extend(before.pages.iter().filter(|page| after.page(&page.id).is_none()).map(|page| (Some(page.clone()), None)));
         for page in &after.pages {
             let Some(old) = before.page(&page.id) else {
@@ -74,19 +67,13 @@ impl Change {
         change
     }
 
-    fn changes_keys(&self) -> bool {
-        !self.keys.is_empty() || !self.pages.is_empty() || self.order.is_some()
-    }
-
     fn is_empty(&self) -> bool {
-        self.name.is_none() && self.options.is_none() && !self.changes_keys()
+        self.keys.is_empty() && self.pages.is_empty() && self.order.is_none()
     }
 
     /// Joins a later change of the same kind to this one.
     fn extend(&mut self, later: Self) {
         self.shown.1 = later.shown.1;
-        self.name = join(self.name.take(), later.name);
-        self.options = join(self.options.take(), later.options);
         for (place, pair) in later.keys {
             match self.keys.iter_mut().find(|(known, _)| *known == place) {
                 Some((_, known)) => known.1 = pair.1,
@@ -94,8 +81,6 @@ impl Change {
             }
         }
         self.keys.retain(|(_, pair)| pair.0 != pair.1);
-        self.name.take_if(|pair| pair.0 == pair.1);
-        self.options.take_if(|pair| pair.0 == pair.1);
     }
 
     /// What is about to vanish has to come back the way it is now.
@@ -119,18 +104,9 @@ impl Change {
             std::mem::swap(&mut pair.0, &mut pair.1);
         }
         swap(&mut self.shown);
-        self.name.iter_mut().for_each(swap);
-        self.options.iter_mut().for_each(swap);
         self.order.iter_mut().for_each(swap);
         self.pages.iter_mut().for_each(swap);
         self.keys.iter_mut().for_each(|(_, pair)| swap(pair));
-    }
-}
-
-fn join<T>(earlier: Option<Pair<T>>, later: Option<Pair<T>>) -> Option<Pair<T>> {
-    match (earlier, later) {
-        (Some(earlier), Some(later)) => Some((earlier.0, later.1)),
-        (earlier, later) => earlier.or(later),
     }
 }
 
@@ -243,15 +219,7 @@ impl Controller {
         if self.index(&change.profile).is_none() {
             return;
         }
-        if let Some((_, options)) = &change.options {
-            self.change_options(&change.profile, *options);
-        }
-        if let Some((_, name)) = &change.name {
-            self.change_name(&change.profile, name);
-        }
-        if !change.changes_keys() {
-            return;
-        }
+        self.close_view();
         self.stop_all();
         self.show_profile(&change.profile);
         // Everything that is on a page now, by context. Keys may have moved.

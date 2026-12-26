@@ -240,11 +240,10 @@ fn page_keys() {
         deck.current().pages[page].keys.iter().map(|(key, instance)| format!("{key}{}", &instance.action[11..])).collect::<Vec<_>>().join(" ")
     };
     deck.add_page();
-    assert_eq!((keys(&deck, 0), keys(&deck, 1)), ("31.next".into(), "24.previous 31.next".into()));
-    deck.clear(31);
+    assert_eq!((keys(&deck, 0), keys(&deck, 1)), ("31.next".into(), "24.previous".into()));
     deck.assign(31, "kachel.page.previous"); // in the way
     deck.add_page();
-    assert_eq!((keys(&deck, 1), keys(&deck, 2)), ("24.previous 31.previous".into(), "24.previous 31.next".into()));
+    assert_eq!((keys(&deck, 1), keys(&deck, 2)), ("24.previous 31.previous".into(), "24.previous".into()));
     let id = deck.profile_id();
     deck.set_profile_options(&id, ProfileOptions { carousel: false, ..ProfileOptions::default() });
     deck.add_page();
@@ -252,10 +251,46 @@ fn page_keys() {
     deck.set_profile_options(&id, ProfileOptions { page_keys: false, ..ProfileOptions::default() });
     deck.add_page();
     assert_eq!((keys(&deck, 3), keys(&deck, 4)), ("24.previous".into(), String::new()));
-    for _ in 0..4 {
+    for _ in 0..2 {
         deck.undo();
     }
     assert_eq!(deck.current().pages.len(), 3);
+}
+
+#[test]
+fn page_keys_at_the_ends() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut deck = controller(dir.path());
+    let id = deck.profile_id();
+    let keys = |deck: &Controller| {
+        let page = |page: &Page| page.keys.iter().map(|(key, instance)| format!("{key}{}", &instance.action[11..])).collect::<Vec<_>>().join(" ");
+        deck.current().pages.iter().map(page).collect::<Vec<_>>().join(" | ")
+    };
+    let around = ProfileOptions { last_page_key: true, ..ProfileOptions::default() };
+    deck.add_page();
+    deck.set_profile_options(&id, around);
+    assert_eq!(keys(&deck), "31.next | 24.previous 31.next");
+    log(&mut deck);
+    assert_eq!(deck.visible().len(), 2);
+    deck.set_profile_options(&id, ProfileOptions::default());
+    assert_eq!(keys(&deck), "31.next | 24.previous");
+    deck.set_profile_options(&id, around);
+    deck.add_page();
+    assert_eq!(keys(&deck), "31.next | 24.previous 31.next | 24.previous 31.next");
+    // Without a carousel, the last one would do nothing.
+    deck.set_profile_options(&id, ProfileOptions { carousel: false, ..around });
+    assert_eq!(keys(&deck), "31.next | 24.previous 31.next | 24.previous");
+    let order = deck.current().page_order();
+    deck.remove_page(&order[2]);
+    assert_eq!(keys(&deck), "31.next | 24.previous");
+    deck.undo();
+    deck.remove_page(&order[0]);
+    assert_eq!(keys(&deck), "31.next | 24.previous");
+    // Keys that the user changed stay.
+    deck.go_to_page(&order[1]);
+    deck.set_appearance(31, 0, Appearance { title: "On".into(), ..Appearance::default() });
+    deck.remove_page(&order[2]);
+    assert_eq!(keys(&deck), "31.next");
 }
 
 #[test]
@@ -338,14 +373,19 @@ fn undo() {
     deck.redo();
     assert_eq!(deck.profiles()[0], before[0]);
 
-    // Names and options
-    deck.rename_profile(&id, "New");
+    // Names and options are settings, which this leaves alone. What was undone can still be redone.
     deck.undo();
-    assert_eq!(deck.profiles()[1].name, "Other");
+    let options = ProfileOptions { carousel: false, last_page_key: true, ..ProfileOptions::default() };
+    deck.rename_profile(&id, "New");
+    deck.set_profile_options(&id, options);
+    deck.set_profile_options(&deck.profiles()[0].id.clone(), options);
     deck.redo();
+    deck.undo();
+    deck.redo();
+    assert_eq!((deck.profiles()[1].name.as_str(), deck.profiles()[1].options, deck.profiles()[0].options), ("New", options, options));
     assert!(deck.remove_profile(&id));
     deck.undo();
-    assert_eq!(deck.current().pages[1].keys.len(), 1);
+    assert_eq!((deck.current().pages[1].keys.len(), deck.current().options), (1, options));
     assert!(deck.can_undo() && deck.can_redo());
     while deck.can_undo() {
         deck.undo();
@@ -354,6 +394,8 @@ fn undo() {
     while deck.can_redo() {
         deck.redo();
     }
+    assert_eq!(deck.current().pages.len(), 1); // the last change was to clear the folder
+    deck.undo();
     assert_eq!(deck.current().pages, before[0].pages);
 }
 
@@ -382,4 +424,66 @@ fn upgrades_old_imports() {
     assert_eq!(key.steps[1].settings, json!({"duration": 1500}).as_object().unwrap().clone());
     deck.save();
     assert_eq!(controller(dir.path()).instance(4), Some(&key));
+}
+
+#[test]
+fn views() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut deck = controller(dir.path());
+    let kinds =
+        |deck: &mut Controller, wanted: EffectKind| deck.take_effects().into_iter().filter(|effect| effect.kind == wanted).map(|effect| effect.value).collect::<Vec<_>>();
+    deck.assign(3, "a");
+    deck.assign(4, "b");
+    let owner = deck.instance(3).unwrap().context.clone();
+    assert!(!deck.open_view("nobody", 5));
+    deck.press(3);
+    assert!(deck.open_view(&owner, 5));
+    assert_eq!((deck.view_key(0), deck.view_key(5), deck.view_key(6)), (0, 5, -1));
+    deck.release(3);
+    log(&mut deck);
+
+    // Presses go to the view, and what happens on the page is not drawn.
+    deck.press(4);
+    assert!(deck.view_pressed(4));
+    assert_eq!(kinds(&mut deck, EffectKind::ViewKeyDown), [4]);
+    deck.release(4);
+    assert!(!deck.view_pressed(4));
+    assert_eq!(told(&mut deck), "");
+    deck.press(20);
+    let below = deck.instance(4).unwrap().context.clone();
+    assert_eq!(deck.image_requested(&below, 0).key, -1);
+    deck.title_requested(&below, "x", 0);
+    assert_eq!(deck.take_effects().len(), 0);
+
+    // The app in front changes the profile below. The user leaves the view.
+    let first = deck.profile_id();
+    let game = deck.create_profile("Game");
+    assert_eq!(deck.view_owner(), "");
+    deck.add_app(&game, "game");
+    deck.switch_profile(&first);
+    assert!(deck.open_view(&owner, 1));
+    deck.follow_app(&["game".into()]);
+    assert_eq!((deck.profile_id(), deck.view_owner()), (game, owner.clone()));
+    assert!(deck.open_view(&owner, 2)); // still goes on
+    deck.take_effects();
+    let page = deck.page_id();
+    deck.go_to_page(&page);
+    assert_eq!(deck.view_owner(), "");
+    assert_eq!(kinds(&mut deck, EffectKind::Draw).len(), 32);
+
+    // It goes with its key and with its action.
+    deck.switch_profile(&first);
+    deck.open_view(&owner, 1);
+    deck.clear(3);
+    assert_eq!(kinds(&mut deck, EffectKind::ViewClosed).len(), 1);
+    deck.undo();
+    deck.open_view(&owner, 1);
+    deck.remove_backend("b");
+    assert_eq!(deck.view_owner(), "");
+
+    // A step can open one, too.
+    let steps = with_steps(&mut deck, 6, model::MULTI, &[(0, "a")]);
+    assert!(deck.open_view(&steps[0], 1));
+    deck.clear(6);
+    assert_eq!(kinds(&mut deck, EffectKind::ViewClosed).len(), 1);
 }

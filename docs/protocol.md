@@ -1,5 +1,7 @@
 # Protocol reference
 
+Working notes for the development of Kachel. If you write plugins, read [plugins.md](plugins.md) instead.
+
 Sources: `docs.elgato.com/streamdeck/hid/{general,stream-deck-xl}` and `docs.elgato.com/streamdeck/sdk/references/{manifest,websocket/plugin,websocket/ui,websocket/changelog}`. Check details there while implementing.
 
 ## Stream Deck XL over HID (integers little-endian)
@@ -76,4 +78,4 @@ Tested with Elgato's own sample plugins (`hello-world`, `cat-keys`, `product-vie
 - **File pickers:** settings pages expect the full, percent-encoded path of a chosen file in the input's `value` (`C:\fakepath\<path>`). A normal browser hides the folder, so `PluginPages.qml` adds it.
 - **`state`** is only part of the payload if the action has more than one state.
 - **Keys of others:** a plugin can only read and change keys that show one of its own actions. A settings page can only mean its own key, whatever it sends as `context`.
-- **Not supported yet:** `switchToProfile` only finds profiles the user created under the same name, because profiles that come with plugins cannot be imported.
+- **`switchToProfile`** first looks among the profiles in the manifest and adds the one it needs from the plugin, then among those of the user by name.

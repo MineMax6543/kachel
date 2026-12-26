@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core/imageloader.h"
+#include "kde/programs.h"
 #include "kde/systemactions.h"
 #include "statistics.h"
 #include "ui/sensormodel.h"
@@ -120,6 +121,71 @@ private Q_SLOTS:
         QCOMPARE(text(0, SensorModel::ItemIdRole), u"cpu/all/usage"_s);
         model.setFilterText(u"nothing like this"_s);
         QCOMPARE(model.rowCount(), 0);
+    }
+
+    void programs()
+    {
+        const QString app = u"/user.slice/user-1000.slice/user@1000.service/app.slice/"_s;
+        QCOMPARE(Programs::appOf(app + "app-zen@0860c80ff559.service"_L1), u"zen"_s);
+        QCOMPARE(Programs::appOf(app + "app-discord.slice/app-discord-6343.scope"_L1), u"discord"_s);
+        QCOMPARE(Programs::appOf(app + "app-flatpak-org.gimp.GIMP-1234.scope"_L1), u"org.gimp.GIMP"_s);
+        QCOMPARE(Programs::appOf(app + "app-arch\\x2dupdate\\x2dtray@autostart.service"_L1), u"arch-update-tray"_s);
+        QCOMPARE(Programs::appOf(app + "app-org.kde.konsole-99.scope/tab(100).scope"_L1), u"org.kde.konsole"_s);
+        QCOMPARE(Programs::appOf(app + "app-dbus\\x2d:1.2.slice/dbus-:1.2-org.kde.kwalletd6@0.service"_L1), QString());
+        QCOMPARE(Programs::appOf(u"/user.slice/user-1000.slice/user@1000.service/session.slice/plasma-kwin_wayland.service"_s), QString());
+
+        Programs programs;
+        programs.update();
+        const auto own = std::ranges::find_if(programs.all(), [](const Programs::Program &program) {
+            return program.processes.contains(QCoreApplication::applicationPid());
+        });
+        QVERIFY(own != programs.all().end());
+        QVERIFY(own->memory > 0 && own->memory < programs.totalMemory() && !own->roots.isEmpty());
+        // Never itself, or what is no app.
+        QVERIFY(!Programs::mayEnd(*own));
+        const QString id = own->id;
+        QVERIFY(!programs.end(id, true));
+        QVERIFY(!programs.end(u"process:systemd"_s, false));
+        QVERIFY(!programs.end(u"app:does.not.exist"_s, false));
+    }
+
+    void taskManager()
+    {
+        QList<ViewKey> keys;
+        connect(actions.get(), &ActionBackend::viewRequested, this, [&keys](const QString &, const QList<ViewKey> &shown) {
+            keys = shown;
+        });
+        const auto texts = [&keys, this](int index) {
+            images[u"view"_s] = keys.value(index).image;
+            return this->texts(u"view"_s);
+        };
+        ActionEvent press = event({}, u"tasks"_s);
+        press.action = SystemActions::Tasks;
+        actions->appear(press);
+        QVERIFY(images.isEmpty());
+        actions->keyDown(press);
+        QVERIFY(keys.size() > 10 && keys.size() <= 31);
+        QCOMPARE(texts(0).first(), u"CPU"_s);
+        QTRY_VERIFY(texts(0).last().endsWith(u'%'));
+        for (const ViewKey &key : std::as_const(keys)) {
+            QVERIFY(!key.name.isEmpty() && !ImageLoader::load(key.image, 96).isNull());
+        }
+        actions->viewKeyDown(u"tasks"_s, u"sort"_s);
+        QCOMPARE(texts(6).last(), u"Memory"_s);
+        QVERIFY2(texts(7).first().endsWith("iB"_L1), qPrintable(texts(7).first()));
+        const QString program = keys.at(7).name;
+        actions->viewKeyDown(u"tasks"_s, keys.at(7).id);
+        QCOMPARE(keys.first().name, program);
+        QVERIFY(keys.size() <= 7);
+        // Killing takes asking first.
+        QVERIFY(std::ranges::none_of(keys, [](const ViewKey &key) { return key.id == "kill"_L1; }));
+        QVERIFY(actions->viewBack(u"tasks"_s));
+        QCOMPARE(texts(0).first(), u"CPU"_s);
+        QVERIFY(!actions->viewBack(u"tasks"_s));
+        actions->viewClosed(u"tasks"_s);
+        keys.clear();
+        QTest::qWait(1200);
+        QVERIFY(keys.isEmpty());
     }
 
     void drawing()

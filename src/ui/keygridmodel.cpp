@@ -23,6 +23,9 @@ void KeyGridModel::setDeck(DeckController *deck)
         connect(deck, &DeckController::keyUpdated, this, [this](int key) {
             Q_EMIT dataChanged(index(key), index(key));
         });
+        connect(deck, &DeckController::viewChanged, this, [this] {
+            Q_EMIT dataChanged(index(0), index(rowCount() - 1));
+        });
         connect(deck, &DeckController::frameShown, this, [this](int key) {
             Q_EMIT dataChanged(index(key), index(key), {ImageRole});
         });
@@ -51,6 +54,10 @@ QVariant KeyGridModel::data(const QModelIndex &index, int role) const
     if (!m_deck || !checkIndex(index, CheckIndexOption::IndexIsValid)) {
         return {};
     }
+    if (m_deck->hasView() && role != ImageRole) {
+        const QString name = m_deck->viewKeyName(index.row());
+        return role == OccupiedRole ? QVariant(!name.isEmpty()) : role == NameRole ? QVariant(name.isEmpty() ? i18nc("@info a deck key without an action", "Empty key") : name) : QVariant(false);
+    }
     const ActionInstance *instance = m_deck->instance(index.row());
     switch (role) {
     case ImageRole:
@@ -68,6 +75,10 @@ QVariant KeyGridModel::data(const QModelIndex &index, int role) const
         return instance && instance->action == CoreActions::Folder;
     case StepsRole:
         return instance && CoreActions::lanes(instance->action) > 0;
+    case ViewRole: {
+        const auto *entry = instance ? m_registry->find(instance->action) : nullptr;
+        return entry && entry->definition.opensView;
+    }
     default:
         return {};
     }
@@ -75,5 +86,5 @@ QVariant KeyGridModel::data(const QModelIndex &index, int role) const
 
 QHash<int, QByteArray> KeyGridModel::roleNames() const
 {
-    return {{ImageRole, "image"}, {OccupiedRole, "occupied"}, {NameRole, "name"}, {FolderRole, "isFolder"}, {StepsRole, "hasSteps"}};
+    return {{ImageRole, "image"}, {OccupiedRole, "occupied"}, {NameRole, "name"}, {FolderRole, "isFolder"}, {StepsRole, "hasSteps"}, {ViewRole, "opensView"}};
 }

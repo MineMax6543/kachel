@@ -9,6 +9,7 @@ mod history;
 mod steps;
 #[cfg(test)]
 mod tests;
+mod view;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -44,6 +45,8 @@ pub struct Controller {
     /// Titles set by actions, by context and state. Has an empty one where there is only an image.
     titles: HashMap<String, BTreeMap<i32, String>>,
     overlays: HashMap<String, Overlay>,
+    /// Covers the page with keys that an action fills.
+    view: Option<view::View>,
     /// Nobody has used the deck or the computer for a while.
     idle: bool,
     /// The screen of the computer is locked.
@@ -104,6 +107,7 @@ impl Controller {
             pressed: HashMap::new(),
             titles: HashMap::new(),
             overlays: HashMap::new(),
+            view: None,
             idle: false,
             locked: false,
             asleep: false,
@@ -125,6 +129,9 @@ impl Controller {
     }
 
     pub fn take_effects(&mut self) -> Vec<Effect> {
+        if self.view.as_ref().is_some_and(|view| self.locate(&view.owner.context).is_none()) {
+            self.close_view(); // its key was deleted
+        }
         std::mem::take(&mut self.effects)
     }
 
@@ -169,8 +176,11 @@ impl Controller {
         self.effects.push(Effect { kind, event, ..Effect::default() });
     }
 
+    /// Something about the key on the page has changed.
     fn update(&mut self, key: i32) {
-        self.effect_value(EffectKind::Draw, key);
+        if self.view.is_none() {
+            self.effect_value(EffectKind::Draw, key);
+        }
     }
 
     /// The profile with this ID has to be saved.
@@ -198,7 +208,7 @@ impl Controller {
             name: String::new(),
             pages: Vec::new(),
             apps: Vec::new(),
-            options: ProfileOptions { carousel: true, resume: false, page_keys: true, brightness: -1 },
+            options: ProfileOptions { carousel: true, resume: false, page_keys: true, last_page_key: false, brightness: -1 },
         };
         self.profiles.iter().find(|profile| profile.id == self.settings.profile).unwrap_or(&NONE)
     }
@@ -433,10 +443,6 @@ impl Controller {
     }
 
     pub fn rename_profile(&mut self, id: &str, name: &str) {
-        self.edit(id, "", |controller| controller.change_name(id, name));
-    }
-
-    fn change_name(&mut self, id: &str, name: &str) {
         let name = name.trim();
         if let Some(profile) = self.profiles.iter_mut().find(|profile| profile.id == id && !name.is_empty()) {
             name.clone_into(&mut profile.name);
@@ -446,15 +452,16 @@ impl Controller {
     }
 
     pub fn set_profile_options(&mut self, id: &str, options: ProfileOptions) {
-        self.edit(id, &format!("options {id}"), |controller| controller.change_options(id, options));
-    }
-
-    fn change_options(&mut self, id: &str, options: ProfileOptions) {
         let before = self.brightness();
         let options = ProfileOptions { brightness: options.brightness.clamp(-1, 100), ..options };
         if let Some(profile) = self.profiles.iter_mut().find(|profile| profile.id == id && profile.options != options) {
+            let around = |options: ProfileOptions| options.carousel && options.last_page_key;
+            let changed = around(profile.options) != around(options);
             profile.options = options;
             self.mark(id);
+            if changed {
+                self.fit_page_keys_shown(id);
+            }
             self.effect(EffectKind::StructureChanged);
             self.brightness_was(before);
         }
@@ -573,13 +580,16 @@ impl Controller {
         let ids: Vec<String> = ids.iter().map(|id| id.to_lowercase()).collect();
         let linked = self.profiles.iter().find(|profile| profile.apps.iter().any(|app| ids.contains(&app.to_lowercase()))).map(|profile| profile.id.clone());
         if let Some(id) = linked.or_else(|| self.home_profile()) {
+            let view = self.view.take(); // stays, whatever is in front
             self.show_profile(&id);
+            self.view = view;
         }
     }
 
     // Pages
 
     pub fn go_to_page(&mut self, id: &str) {
+        self.close_view();
         if id != self.page && self.current().page(id).is_some() {
             self.hide_page();
             self.show_page(id.to_owned());
@@ -597,6 +607,42 @@ impl Controller {
         Some((column + (self.deck.rows - 1) * self.deck.columns, Instance::new(action, Some(definition))))
     }
 
+    /// Fits the page keys at both ends of the profile to its pages and options: keys that lead
+    /// nowhere go, unless the user changed their look, and the last page may need one.
+    fn fit_page_keys(&mut self, id: &str) {
+        let keys = (self.page_key(model::NEXT_PAGE), self.page_key(model::PREVIOUS_PAGE));
+        let Some(profile) = self.profiles.iter_mut().find(|profile| profile.id == id && profile.options.page_keys) else {
+            return;
+        };
+        let (options, order) = (profile.options, profile.page_order());
+        let around = options.carousel && order.len() > 1;
+        let ends = [(order.last(), keys.0, around && options.last_page_key), (order.first(), keys.1, around)];
+        for (page, key, useful) in ends {
+            let (Some(page), Some((key, fresh))) = (page.and_then(|page| profile.page_mut(page)), key) else {
+                continue;
+            };
+            if !useful {
+                if page.keys.get(&key).is_some_and(|old| old.action == fresh.action && old.appearance == fresh.appearance) {
+                    page.keys.remove(&key);
+                }
+            } else if fresh.action == model::NEXT_PAGE && !page.keys.values().any(|old| old.action == fresh.action) {
+                page.keys.entry(key).or_insert(fresh);
+            }
+        }
+    }
+
+    /// The same for a profile that the deck may be showing.
+    fn fit_page_keys_shown(&mut self, id: &str) {
+        let shown = id == self.settings.profile;
+        if shown {
+            self.hide_page();
+        }
+        self.fit_page_keys(id);
+        if shown {
+            self.show_page(self.page.clone());
+        }
+    }
+
     fn append_page(&mut self) {
         let options = self.current().options;
         let mut page = Page::new("");
@@ -604,7 +650,7 @@ impl Controller {
         let next = self.page_key(model::NEXT_PAGE).filter(|_| options.page_keys);
         let previous = self.page_key(model::PREVIOUS_PAGE).filter(|_| options.page_keys);
         page.keys.extend(previous);
-        page.keys.extend(next.clone().filter(|_| options.carousel).map(|(key, mut instance)| {
+        page.keys.extend(next.clone().filter(|_| options.carousel && options.last_page_key).map(|(key, mut instance)| {
             instance.renew();
             (key, instance)
         }));
@@ -635,6 +681,9 @@ impl Controller {
         self.hide_page();
         if let Some(profile) = self.current_mut() {
             profile.remove_page(id);
+        }
+        if parent.is_empty() {
+            self.fit_page_keys(&self.profile_id());
         }
         self.mark_current();
         // The shown page may have been the removed one or a folder below it.
@@ -681,6 +730,7 @@ impl Controller {
     }
 
     fn show_page(&mut self, id: String) {
+        self.close_view();
         self.page = id;
         self.revision += 1;
         for key in self.shown_keys() {
@@ -929,6 +979,10 @@ impl Controller {
             self.set_idle(false);
             return;
         }
+        if self.view.is_some() {
+            self.press_view(key);
+            return;
+        }
         let Some(context) = self.instance(key).map(|instance| instance.context.clone()) else {
             return;
         };
@@ -940,6 +994,7 @@ impl Controller {
 
     /// The release belongs to the action that got the press, even if the page changed since.
     pub fn release(&mut self, key: i32) {
+        self.release_view(key);
         let Some(context) = self.pressed.remove(&key) else {
             return;
         };
@@ -973,7 +1028,7 @@ impl Controller {
         let options = self.current().options;
         if options.brightness >= 0 {
             let id = self.profile_id();
-            self.change_options(&id, ProfileOptions { brightness: value, ..options });
+            self.set_profile_options(&id, ProfileOptions { brightness: value, ..options });
         } else {
             self.settings.brightness = value;
             self.settings_dirty = true;
@@ -998,8 +1053,12 @@ impl Controller {
             self.effect_context(EffectKind::ShowScreensaver, &picture, 0);
             return;
         }
+        self.draw_all();
+    }
+
+    fn draw_all(&mut self) {
         for key in 0..self.key_count() {
-            self.update(key);
+            self.effect_value(EffectKind::Draw, key);
         }
     }
 
@@ -1106,6 +1165,9 @@ impl Controller {
     /// The actions of @p backend are about to be removed.
     pub fn remove_backend(&mut self, backend: &str) {
         let belongs = |controller: &Self, action: &str| controller.definition(action).is_some_and(|action| action.backend == backend);
+        if self.view.as_ref().is_some_and(|view| belongs(self, &view.owner.action)) {
+            self.close_view();
+        }
         for key in self.shown_keys() {
             let members: Vec<_> = self.instance(key).into_iter().flat_map(Instance::family).map(|member| (member.context.clone(), member.action.clone())).collect();
             for (context, action) in members {
@@ -1169,7 +1231,7 @@ impl Controller {
         for state in &states {
             titles.entry(*state).or_default();
         }
-        ImageTarget { states, key: self.shown_key(context).unwrap_or(-1) }
+        ImageTarget { states, key: self.shown_key(context).filter(|_| self.view.is_none()).unwrap_or(-1) }
     }
 
     /// Changes the key with this context, if there is one.

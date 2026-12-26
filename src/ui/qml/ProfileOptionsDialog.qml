@@ -18,6 +18,7 @@ Kirigami.Dialog {
         carousel.checked = profile.carousel;
         resume.checked = profile.resume;
         pageKeys.checked = profile.pageKeys;
+        lastPageKey.checked = profile.lastPageKey;
         isDefault.checked = profile.isDefault;
         ownBrightness.checked = profile.brightness >= 0;
         brightness.value = ownBrightness.checked ? profile.brightness : App.brightness;
@@ -25,7 +26,7 @@ Kirigami.Dialog {
     }
 
     function apply(): void {
-        App.setProfileOptions(profileId, carousel.checked, resume.checked, pageKeys.checked, ownBrightness.checked ? Math.round(brightness.value) : -1);
+        App.setProfileOptions(profileId, carousel.checked, resume.checked, pageKeys.checked, lastPageKey.checked, ownBrightness.checked ? Math.round(brightness.value) : -1);
     }
 
     title: i18nc("@title:window", "Options for “%1”", profile?.name ?? "")
@@ -71,7 +72,20 @@ Kirigami.Dialog {
 
             objectName: "pageKeysSwitch"
             text: i18nc("@option:check", "Page keys on new pages")
-            description: i18n("A new page comes with keys for the previous and the next page in its lower corners.")
+            description: i18n("Adding a page also adds keys to turn the page, in the lower corners.")
+            onToggled: root.apply()
+        }
+        FormCard.FormDelegateSeparator {
+            visible: lastPageKey.visible
+        }
+        FormCard.FormSwitchDelegate {
+            id: lastPageKey
+
+            objectName: "lastPageKeySwitch"
+            visible: carousel.checked && pageKeys.checked
+            text: i18nc("@option:check", "“Next Page” key on the last page")
+            description: checked ? i18n("It leads back to the first page.")
+                                 : i18n("The last page only gets a key for the previous page.")
             onToggled: root.apply()
         }
         FormCard.FormDelegateSeparator {}

@@ -66,11 +66,13 @@ add_library(kachelkde STATIC
     kde/mediaactions.cpp kde/mediaactions.h
     kde/mediaplayers.cpp kde/mediaplayers.h
     kde/plasma.cpp kde/plasma.h
+    kde/programs.cpp kde/programs.h
     kde/pulsemixer.cpp kde/pulsemixer.h
     kde/systemactions.cpp kde/systemactions.h
+    kde/taskmanager.cpp kde/taskmanager.h
     kde/timeractions.cpp kde/timeractions.h
 )
-target_link_libraries(kachelkde PUBLIC kachelcore Qt6::DBus PRIVATE KF6::ConfigCore KF6::CoreAddons KF6::I18n KF6::KIOGui KF6::PulseAudioQt KF6::Service KSysGuard::Formatter KSysGuard::Sensors PkgConfig::Xkbcommon Qt6::Network Qt6::WaylandClient)
+target_link_libraries(kachelkde PUBLIC kachelcore Qt6::DBus PRIVATE KF6::ConfigCore KF6::CoreAddons KF6::I18n KF6::KIOGui KF6::PulseAudioQt KF6::Service KSysGuard::Formatter KSysGuard::ProcessCore KSysGuard::Sensors PkgConfig::Xkbcommon Qt6::Network Qt6::WaylandClient)
 # Written in C and not by us
 qt_generate_wayland_protocol_client_sources(kachelkde PRIVATE_CODE FILES ${WaylandProtocols_DATADIR}/staging/ext-idle-notify/ext-idle-notify-v1.xml)
 

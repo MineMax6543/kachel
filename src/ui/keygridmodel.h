@@ -17,7 +17,7 @@ class KeyGridModel : public QAbstractListModel
     Q_PROPERTY(int columns READ columns NOTIFY layoutSizeChanged)
     Q_PROPERTY(int rows READ rows NOTIFY layoutSizeChanged)
 public:
-    enum Role { ImageRole = Qt::UserRole, OccupiedRole, NameRole, FolderRole, StepsRole };
+    enum Role { ImageRole = Qt::UserRole, OccupiedRole, NameRole, FolderRole, StepsRole, ViewRole };
 
     explicit KeyGridModel(ActionRegistry *registry, QObject *parent = nullptr);
 

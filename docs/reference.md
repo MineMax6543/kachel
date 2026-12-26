@@ -13,9 +13,25 @@ Everything the [README](../README.md) leaves out.
 
 Folders and other multi-actions cannot be steps.
 
+## Task Manager
+
+| Press | What happens |
+|---|---|
+| **Task Manager** | Opens the view. The load is updated every second, the programs every two seconds. |
+| **Sort by** | Changes between processor and memory |
+| A program | Shows its processor load, memory and number of processes |
+| **Quit app** | Tells the app to end. **Force to quit** then appears in case it does not react. |
+| The key at the top left | Leads back |
+
+- Only apps can be quit, including helpers that start with Plasma. Parts of the system and Kachel itself are shown without that key.
+- All processes of an app end together. For a terminal, that includes what runs inside it.
+- Save your work first. Many apps end without asking about unsaved changes, and a forced app never asks.
+- The view shows as many programs as fit on the deck, 24 on a Stream Deck XL.
+- To open it without the deck, right-click the key in the window and choose **Show on Deck**.
+
 ## Undo
 
-`Ctrl+Z` takes back up to 100 changes to keys, pages and profile options since the start of Kachel. It leaves out what plugins save themselves, including changes made in their settings pages.
+`Ctrl+Z` takes back up to 100 changes to keys and pages since the start of Kachel. Settings, such as the name and options of a profile, stay as they are. It also leaves out what plugins save themselves, including changes made in their settings pages.
 
 ## Plugins
 
@@ -26,7 +42,7 @@ Plugins written for Node.js, as HTML pages or as Linux programs work. Plugins th
 - **Multi-actions:** actions of plugins work as steps unless the plugin rules it out.
 - **Apps:** plugins that ask for it are told when an app starts or quits. The name has to be the one of the Linux program; an `.exe` at the end is ignored.
 
-[protocol.md](protocol.md) describes how the app and plugins talk to each other.
+[plugins.md](plugins.md) explains how to write one.
 
 ## Files
 
