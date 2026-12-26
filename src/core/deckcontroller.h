@@ -6,6 +6,7 @@
 #include "core/profilestore.h"
 #include "device/deckdevice.h"
 
+#include <QDateTime>
 #include <QHash>
 #include <QTimer>
 
@@ -21,6 +22,13 @@ struct Screensaver {
     bool whenLocked = false;
     /** File with a picture. The deck goes dark without one. */
     QString picture;
+};
+
+/** A profile that can be brought back. */
+struct DeletedProfile {
+    QString id;
+    QString name;
+    QDateTime time;
 };
 
 /**
@@ -46,13 +54,30 @@ public:
     QString createProfile(const QString &name);
     /** Adds a finished profile without showing it. Does nothing if there is one with its ID. */
     bool addProfile(const Profile &profile);
+    /**
+     * Adds finished profiles without showing them. Those that are here already come in as copies.
+     * Returns the IDs that they have now.
+     */
+    QStringList importProfiles(const QList<Profile> &profiles);
+    /** Writes profiles and their pictures to a file. Returns a technical message if that fails. */
+    QString exportProfiles(const QStringList &ids, const QString &file) const;
+    /** Returns the ID of the copy. */
+    QString duplicateProfile(const QString &id, const QString &name);
+    void moveProfile(const QString &id, int position);
     void renameProfile(const QString &id, const QString &name);
-    /** The last profile cannot be removed. */
+    void setProfileOptions(const QString &id, const ProfileOptions &options);
+    /** The profile can be restored. The last one cannot be removed. */
     bool removeProfile(const QString &id);
     bool switchProfile(const QString &id) override;
-    /** Links an app to the active profile. An app belongs to one profile at most. */
-    void addApp(const QString &app);
-    void removeApp(const QString &app);
+    /** The latest first. */
+    QList<DeletedProfile> deletedProfiles() const;
+    /** Returns the ID of the profile, or nothing if it is gone. */
+    QString restoreProfile(const QString &id);
+    /** Removes all deleted profiles for good. */
+    void forgetDeletedProfiles();
+    /** Links an app to a profile. An app belongs to one profile at most. */
+    void addApp(const QString &profile, const QString &app);
+    void removeApp(const QString &profile, const QString &app);
     /**
      * Shows the profile linked to the app in front, known under any of @p ids. For other apps, a
      * linked profile gives way to the last one that is not linked to any app.

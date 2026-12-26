@@ -56,6 +56,11 @@ Rectangle {
                     required property string tooltip
                     required property var image
 
+                    /** It was dragged, and the pointer or the focus did not come back since. Whatever
+                        the release after a drag leaves behind must not light it up. */
+                    property bool dragged: false
+                    readonly property bool lit: hovered && !dragged
+
                     function use(): void {
                         if (isCategory) {
                             App.actions.toggle(group);
@@ -78,6 +83,16 @@ Rectangle {
                     text: name
                     Accessible.name: name
                     Accessible.role: isCategory ? Accessible.Button : Accessible.ListItem
+                    onHoveredChanged: {
+                        if (hovered) {
+                            dragged = false;
+                        }
+                    }
+                    onActiveFocusChanged: {
+                        if (activeFocus) {
+                            dragged = false;
+                        }
+                    }
                     Keys.onReturnPressed: use()
                     Keys.onSpacePressed: use()
                     onClicked: {
@@ -93,7 +108,7 @@ Rectangle {
                     }
 
                     QQC2.ToolTip.text: tooltip
-                    QQC2.ToolTip.visible: hovered && tooltip.length > 0 && !drag.active
+                    QQC2.ToolTip.visible: lit && tooltip.length > 0
                     QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
 
                     background: Rectangle {
@@ -101,7 +116,7 @@ Rectangle {
 
                         Rectangle {
                             anchors.fill: parent
-                            color: Qt.alpha(Kirigami.Theme.textColor, item.pressed && !drag.active ? 0.1 : item.hovered || (item.ListView.isCurrentItem && item.activeFocus) ? 0.06 : 0)
+                            color: Qt.alpha(Kirigami.Theme.textColor, item.dragged ? 0 : item.pressed ? 0.1 : item.hovered || (item.ListView.isCurrentItem && item.activeFocus) ? 0.06 : 0)
                         }
                         Kirigami.Separator {
                             anchors {
@@ -135,7 +150,7 @@ Rectangle {
                             Layout.fillWidth: true
                             text: item.name
                             font.bold: item.isCategory
-                            opacity: item.isCategory || item.hovered ? 1 : 0.8
+                            opacity: item.isCategory || item.lit ? 1 : 0.8
                             elide: Text.ElideRight
                         }
                     }
@@ -145,7 +160,14 @@ Rectangle {
 
                         enabled: !item.isCategory
                         target: null
-                        onActiveChanged: active ? root.dragItem.begin(item.image, item.uuid, -1) : root.dragItem.finish()
+                        onActiveChanged: {
+                            if (active) {
+                                item.dragged = true;
+                                root.dragItem.begin(item.image, item.uuid, -1);
+                            } else {
+                                root.dragItem.finish();
+                            }
+                        }
                         onCentroidChanged: {
                             if (active) {
                                 root.dragItem.moveTo(centroid.scenePosition);

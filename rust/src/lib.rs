@@ -8,6 +8,7 @@
 
 mod archive;
 mod bridge;
+mod bundle;
 mod color;
 mod controller;
 mod deck;

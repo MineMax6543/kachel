@@ -7,10 +7,11 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use crate::bundle;
 use crate::ffi::{Effect, EffectKind, ImageTarget, Look, Overlay};
 use crate::json::{self, Lenient, Object};
-use crate::model::{self, Action, Appearance, Event, Instance, Page, Profile, Style, find_action};
-use crate::store::{DeckSettings, Screensaver, Store};
+use crate::model::{self, Action, Appearance, Event, Instance, Page, Profile, ProfileOptions, Style, find_action};
+use crate::store::{DeckSettings, DeletedProfile, Screensaver, Store};
 
 /// The size of a deck and the name it saves its profiles under.
 pub struct Deck {
@@ -29,6 +30,8 @@ pub struct Controller {
     home: String,
     /// The shown page.
     page: String,
+    /// The page that was shown last, by profile.
+    last_pages: HashMap<String, String>,
     /// Contexts whose action was told that they are visible.
     appeared: HashSet<String>,
     /// Key to context, as of the moment it went down.
@@ -62,6 +65,8 @@ impl Controller {
             dirty.insert(first.id.clone());
             profiles.push(first);
         }
+        let place = |profile: &Profile| settings.order.iter().position(|id| *id == profile.id).unwrap_or(usize::MAX);
+        profiles.sort_by_key(place); // keeps the others as they are
         let mut settings_dirty = false;
         if !profiles.iter().any(|profile| profile.id == settings.profile) {
             settings.profile = profiles.first().map(|profile| profile.id.clone()).unwrap_or_default();
@@ -75,6 +80,7 @@ impl Controller {
             profiles,
             home: String::new(),
             page: String::new(),
+            last_pages: HashMap::new(),
             appeared: HashSet::new(),
             pressed: HashMap::new(),
             titles: HashMap::new(),
@@ -88,7 +94,7 @@ impl Controller {
             effects: Vec::new(),
         };
         controller.add_missing_states();
-        controller.effect_value(EffectKind::DeckBrightness, controller.settings.brightness);
+        controller.effect_value(EffectKind::DeckBrightness, controller.brightness());
         controller.leave_exit_picture();
         controller.show_page(controller.current().first_page());
         if controller.settings_dirty || !controller.dirty.is_empty() {
@@ -118,8 +124,10 @@ impl Controller {
         self.page.clone()
     }
 
+    /// That of the shown profile if it has its own.
     pub fn brightness(&self) -> i32 {
-        self.settings.brightness
+        let own = self.current().options.brightness;
+        if own >= 0 { own } else { self.settings.brightness }
     }
 
     // Effects
@@ -164,7 +172,13 @@ impl Controller {
 
     /// The active profile. There is always one.
     fn current(&self) -> &Profile {
-        static NONE: Profile = Profile { id: String::new(), name: String::new(), pages: Vec::new(), apps: Vec::new() };
+        static NONE: Profile = Profile {
+            id: String::new(),
+            name: String::new(),
+            pages: Vec::new(),
+            apps: Vec::new(),
+            options: ProfileOptions { carousel: true, resume: false, brightness: -1 },
+        };
         self.profiles.iter().find(|profile| profile.id == self.settings.profile).unwrap_or(&NONE)
     }
 
@@ -265,8 +279,7 @@ impl Controller {
     pub fn create_profile(&mut self, name: &str) -> String {
         let profile = Profile::new(name);
         let id = profile.id.clone();
-        self.profiles.push(profile);
-        self.mark(&id);
+        self.insert_profile(usize::MAX, profile);
         self.show_profile(&id);
         id
     }
@@ -276,12 +289,102 @@ impl Controller {
         if self.index(&profile.id).is_some() {
             return false;
         }
+        self.insert_profile(usize::MAX, profile);
+        true
+    }
+
+    fn insert_profile(&mut self, position: usize, profile: Profile) {
         let id = profile.id.clone();
-        self.profiles.push(profile);
+        self.profiles.insert(position.min(self.profiles.len()), profile);
         self.add_missing_states();
+        self.settings_dirty = true; // has the order
         self.mark(&id);
         self.effect(EffectKind::StructureChanged);
-        true
+    }
+
+    /// Adds finished profiles without showing them, and never touches the present ones. Those that
+    /// are here already come in as copies. Returns the IDs that they have now.
+    pub fn import_profiles(&mut self, profiles: Vec<Profile>) -> Vec<String> {
+        self.insert_all(usize::MAX, profiles)
+    }
+
+    fn insert_all(&mut self, position: usize, mut profiles: Vec<Profile>) -> Vec<String> {
+        let mut ids: HashSet<String> = self.profiles.iter().map(|profile| profile.id.clone()).collect();
+        let mut contexts: HashSet<String> = self.profiles.iter().flat_map(Profile::contexts).cloned().collect();
+        let mut apps: HashSet<String> = self.profiles.iter().flat_map(|profile| &profile.apps).cloned().collect();
+        let mut renamed = HashMap::new();
+        for profile in &mut profiles {
+            if ids.contains(&profile.id) || profile.contexts().any(|context| contexts.contains(context)) {
+                let old = profile.id.clone();
+                profile.renew();
+                renamed.insert(old, profile.id.clone());
+            }
+            ids.insert(profile.id.clone());
+            contexts.extend(profile.contexts().cloned());
+            profile.apps.retain(|app| apps.insert(app.clone())); // an app belongs to one profile
+        }
+        // Keys that switch to another profile of the same file mean its copy.
+        for instance in profiles.iter_mut().flat_map(Profile::instances_mut).filter(|instance| instance.action == model::SWITCH_PROFILE) {
+            instance.replace_id(model::TARGET_PROFILE, &renamed);
+        }
+        let added = profiles.iter().map(|profile| profile.id.clone()).collect();
+        for (offset, profile) in profiles.into_iter().enumerate() {
+            self.insert_profile(position.saturating_add(offset), profile);
+        }
+        added
+    }
+
+    /// Puts a copy below the original. Returns its ID, or nothing if there is no such profile.
+    pub fn duplicate_profile(&mut self, id: &str, name: &str) -> String {
+        let Some(index) = self.index(id) else {
+            return String::new();
+        };
+        let copy = self.profiles.get(index).map(|profile| Profile { name: name.to_owned(), apps: Vec::new(), ..profile.clone() });
+        self.insert_all(index + 1, copy.into_iter().collect()).pop().unwrap_or_default()
+    }
+
+    pub fn move_profile(&mut self, id: &str, position: i32) {
+        let Some(index) = self.index(id) else {
+            return;
+        };
+        let target = usize::try_from(position).unwrap_or(0).min(self.profiles.len() - 1);
+        if target != index {
+            let profile = self.profiles.remove(index);
+            self.profiles.insert(target, profile);
+            self.revision += 1;
+            self.settings_dirty = true;
+            self.effect(EffectKind::Save);
+            self.effect(EffectKind::StructureChanged);
+        }
+    }
+
+    pub fn deleted_profiles(&self) -> Vec<DeletedProfile> {
+        self.store.deleted(&self.deck.id)
+    }
+
+    /// Brings a deleted profile back to its place. Returns its ID, or nothing if it is gone.
+    pub fn restore_profile(&mut self, id: &str) -> String {
+        let Some((profile, position)) = self.store.load_deleted(&self.deck.id, id) else {
+            return String::new();
+        };
+        let restored = self.insert_all(position, vec![profile]).pop().unwrap_or_default();
+        self.save();
+        if !self.dirty.contains(&restored) {
+            self.store.forget(&self.deck.id, id);
+        }
+        restored
+    }
+
+    /// Removes a deleted profile for good, or all of them if @p id is empty.
+    pub fn forget_deleted(&mut self, id: &str) {
+        self.store.forget(&self.deck.id, id);
+        self.effect(EffectKind::StructureChanged);
+    }
+
+    /// Writes the profiles with these IDs and their pictures to a file.
+    pub fn export_profiles(&self, ids: &[String], file: &str) -> std::io::Result<()> {
+        let profiles: Vec<&Profile> = self.profiles.iter().filter(|profile| ids.contains(&profile.id)).collect();
+        bundle::write(file, &profiles, self.deck.columns, self.deck.rows, &self.actions, &self.store)
     }
 
     pub fn rename_profile(&mut self, id: &str, name: &str) {
@@ -293,19 +396,34 @@ impl Controller {
         }
     }
 
-    /// The last profile cannot be removed.
+    pub fn set_profile_options(&mut self, id: &str, options: ProfileOptions) {
+        let before = self.brightness();
+        let options = ProfileOptions { brightness: options.brightness.clamp(-1, 100), ..options };
+        if let Some(profile) = self.profiles.iter_mut().find(|profile| profile.id == id && profile.options != options) {
+            profile.options = options;
+            self.mark(id);
+            self.effect(EffectKind::StructureChanged);
+            self.brightness_was(before);
+        }
+    }
+
+    /// The profile can be restored. The last one cannot be removed.
     pub fn remove_profile(&mut self, id: &str) -> bool {
         let other = self.profiles.iter().find(|profile| profile.id != id).map(|profile| profile.id.clone());
-        let (Some(_), Some(other)) = (self.index(id), other) else {
+        let (Some(index), Some(other)) = (self.index(id), other) else {
             return false;
         };
+        if !self.profiles.get(index).is_some_and(|profile| self.store.trash(&self.deck.id, profile, index)) {
+            return false;
+        }
         if id == self.settings.profile {
             self.show_profile(&other);
         }
         self.profiles.retain(|profile| profile.id != id);
         self.dirty.remove(id);
-        self.store.remove(&self.deck.id, id);
         self.revision += 1;
+        self.settings_dirty = true;
+        self.effect(EffectKind::Save);
         self.effect(EffectKind::StructureChanged);
         true
     }
@@ -326,10 +444,15 @@ impl Controller {
         if self.current().apps.is_empty() {
             self.home = self.profile_id();
         }
+        let before = self.brightness();
+        self.last_pages.insert(self.profile_id(), self.page.clone());
         id.clone_into(&mut self.settings.profile);
         self.settings_dirty = true;
         self.effect(EffectKind::Save);
-        self.show_page(self.current().first_page());
+        self.brightness_was(before);
+        let profile = self.current();
+        let last = self.last_pages.get(id).filter(|page| profile.options.resume && profile.page(page).is_some());
+        self.show_page(last.cloned().unwrap_or_else(|| profile.first_page()));
         self.effect(EffectKind::StructureChanged);
     }
 
@@ -340,8 +463,11 @@ impl Controller {
         Some(self.current()).filter(unlinked).or(home.filter(unlinked)).or_else(|| self.profiles.iter().find(unlinked)).map(|profile| profile.id.clone())
     }
 
-    /// Links an app to the active profile. An app belongs to one profile at most.
-    pub fn add_app(&mut self, app: &str) {
+    /// Links an app to a profile. An app belongs to one profile at most.
+    pub fn add_app(&mut self, id: &str, app: &str) {
+        if self.index(id).is_none() {
+            return;
+        }
         for profile in &mut self.profiles {
             let before = profile.apps.len();
             profile.apps.retain(|linked| linked != app);
@@ -349,19 +475,19 @@ impl Controller {
                 self.dirty.insert(profile.id.clone());
             }
         }
-        if let Some(profile) = self.current_mut() {
+        if let Some(profile) = self.profiles.iter_mut().find(|profile| profile.id == id) {
             profile.apps.push(app.to_owned());
         }
-        self.mark_current();
+        self.mark(id);
         self.effect(EffectKind::StructureChanged);
     }
 
-    pub fn remove_app(&mut self, app: &str) {
-        let Some(profile) = self.current_mut().filter(|profile| profile.apps.iter().any(|linked| linked == app)) else {
+    pub fn remove_app(&mut self, id: &str, app: &str) {
+        let Some(profile) = self.profiles.iter_mut().find(|profile| profile.id == id && profile.apps.iter().any(|linked| linked == app)) else {
             return;
         };
         profile.apps.retain(|linked| linked != app);
-        self.mark_current();
+        self.mark(id);
         self.effect(EffectKind::StructureChanged);
     }
 
@@ -435,12 +561,15 @@ impl Controller {
         }
     }
 
-    /// Moves by @p offset normal pages and wraps around.
+    /// Moves by @p offset normal pages. At the ends, a carousel goes round and others stay.
     pub fn turn_page(&mut self, offset: i32) {
         let order = self.current().page_order();
         if let Some(index) = order.iter().position(|page| *page == self.page) {
-            let target = (index as i64 + i64::from(offset)).rem_euclid(order.len() as i64);
-            if let Some(page) = order.get(target as usize) {
+            let mut target = index as i64 + i64::from(offset);
+            if self.current().options.carousel {
+                target = target.rem_euclid(order.len() as i64);
+            }
+            if let Some(page) = usize::try_from(target).ok().and_then(|target| order.get(target)) {
                 self.go_to_page(page);
             }
         }
@@ -676,11 +805,25 @@ impl Controller {
     }
 
     pub fn set_brightness(&mut self, percent: i32) {
-        let value = percent.clamp(0, 100);
-        if value != self.settings.brightness {
+        let (value, before) = (percent.clamp(0, 100), self.brightness());
+        if value == before {
+            return;
+        }
+        let options = self.current().options;
+        if options.brightness >= 0 {
+            let id = self.profile_id();
+            self.set_profile_options(&id, ProfileOptions { brightness: value, ..options });
+        } else {
             self.settings.brightness = value;
             self.settings_dirty = true;
             self.effect(EffectKind::Save);
+            self.brightness_was(before);
+        }
+    }
+
+    /// Applies the brightness if it is not what it was.
+    fn brightness_was(&mut self, before: i32) {
+        if self.brightness() != before {
             self.effect_value(EffectKind::DeckBrightness, self.shown_brightness());
             self.effect(EffectKind::BrightnessChanged);
         }
@@ -703,7 +846,7 @@ impl Controller {
 
     /// Without a picture, the screensaver switches the light off.
     fn shown_brightness(&self) -> i32 {
-        if self.asleep && self.settings.screensaver.picture.is_empty() { 0 } else { self.settings.brightness }
+        if self.asleep && self.settings.screensaver.picture.is_empty() { 0 } else { self.brightness() }
     }
 
     pub fn screensaver(&self) -> Screensaver {
@@ -781,7 +924,8 @@ impl Controller {
         }
         if self.settings_dirty {
             // The next start begins without an app in front.
-            let settings = DeckSettings { profile: self.home_profile().unwrap_or_else(|| self.profile_id()), ..self.settings.clone() };
+            let order = self.profiles.iter().map(|profile| profile.id.clone()).collect();
+            let settings = DeckSettings { profile: self.home_profile().unwrap_or_else(|| self.profile_id()), order, ..self.settings.clone() };
             self.settings_dirty = !self.store.save_settings(&self.deck.id, &settings);
         }
     }

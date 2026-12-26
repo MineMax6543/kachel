@@ -52,12 +52,22 @@ struct Page {
     }
 };
 
+/** How a profile behaves while the deck shows it. */
+struct ProfileOptions {
+    bool carousel = true; ///< turning pages goes on at the other end
+    bool resume = false; ///< comes back with the page that was shown last instead of the first one
+    int brightness = -1; ///< percent, or below 0 for the brightness of the deck
+
+    bool operator==(const ProfileOptions &) const = default;
+};
+
 /** A named set of pages and folders. Always has at least one normal page. */
 struct Profile {
     QString id;
     QString name;
     QList<Page> pages;
     QStringList apps; ///< IDs of the apps that bring this profile up
+    ProfileOptions options;
 
     const Page *page(const QString &id) const;
     /** The normal pages in display order. */

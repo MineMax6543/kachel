@@ -18,7 +18,7 @@ use crate::messages::{self, Desktop};
 use crate::model::{Instance, Page, Profile};
 use crate::server::{Happening, Inbox, Server};
 use crate::store::Store;
-use crate::{controller, deck, elgato, hidraw, installer, process, server};
+use crate::{bundle, controller, deck, elgato, files, hidraw, installer, process, server};
 
 #[cxx::bridge(namespace = "core")]
 pub mod ffi {
@@ -100,12 +100,24 @@ pub mod ffi {
         keys: Vec<KeyData>,
     }
 
+    /// How a profile behaves while the deck shows it.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    struct ProfileOptions {
+        /// Turning pages goes on at the other end.
+        carousel: bool,
+        /// Comes back with the page that was shown last instead of the first one.
+        resume: bool,
+        /// Percent, or below 0 for the brightness of the deck.
+        brightness: i32,
+    }
+
     #[derive(Clone, Debug, Default)]
     struct ProfileData {
         id: String,
         name: String,
         pages: Vec<PageData>,
         apps: Vec<String>,
+        options: ProfileOptions,
     }
 
     /// A key as its action gets to see it. Not valid if there is no such key.
@@ -393,6 +405,8 @@ pub mod ffi {
         ok: bool,
         /// If not ok: whether the file is unsafe and not just damaged.
         is_unsafe: bool,
+        /// If not ok: whether it was made by a newer version of this app.
+        is_newer: bool,
         profiles: Vec<ProfileData>,
         keys: i32,
         outside: i32,
@@ -400,6 +414,13 @@ pub mod ffi {
         unsupported: Vec<Count>,
         plugins: Vec<Count>,
         detail: String,
+    }
+
+    struct DeletedProfile {
+        id: String,
+        name: String,
+        /// Seconds since 1970
+        time: i64,
     }
 
     struct Translation {
@@ -439,10 +460,18 @@ pub mod ffi {
         fn create_profile(self: &mut Controller, name: &str) -> String;
         fn controller_add_profile(controller: &mut Controller, profile: &ProfileData) -> bool;
         fn rename_profile(self: &mut Controller, id: &str, name: &str);
+        fn set_profile_options(self: &mut Controller, id: &str, options: ProfileOptions);
         fn remove_profile(self: &mut Controller, id: &str) -> bool;
         fn switch_profile(self: &mut Controller, id: &str) -> bool;
-        fn add_app(self: &mut Controller, app: &str);
-        fn remove_app(self: &mut Controller, app: &str);
+        fn controller_import(controller: &mut Controller, profiles: &Vec<ProfileData>) -> Vec<String>;
+        fn duplicate_profile(self: &mut Controller, id: &str, name: &str) -> String;
+        fn move_profile(self: &mut Controller, id: &str, position: i32);
+        fn deleted_profiles(self: &Controller) -> Vec<DeletedProfile>;
+        fn restore_profile(self: &mut Controller, id: &str) -> String;
+        fn forget_deleted(self: &mut Controller, id: &str);
+        fn controller_export(controller: &Controller, ids: &Vec<String>, file: &str) -> Result<()>;
+        fn add_app(self: &mut Controller, id: &str, app: &str);
+        fn remove_app(self: &mut Controller, id: &str, app: &str);
         fn follow_app(self: &mut Controller, ids: &Vec<String>);
         fn go_to_page(self: &mut Controller, id: &str);
         fn add_page(self: &mut Controller);
@@ -604,13 +633,19 @@ fn page_data(page: &Page) -> ffi::PageData {
 }
 
 fn profile_data(profile: &Profile) -> ffi::ProfileData {
-    ffi::ProfileData { id: profile.id.clone(), name: profile.name.clone(), pages: profile.pages.iter().map(page_data).collect(), apps: profile.apps.clone() }
+    ffi::ProfileData {
+        id: profile.id.clone(),
+        name: profile.name.clone(),
+        pages: profile.pages.iter().map(page_data).collect(),
+        apps: profile.apps.clone(),
+        options: profile.options,
+    }
 }
 
 fn profile(data: &ffi::ProfileData) -> Profile {
     let pages =
         data.pages.iter().map(|page| Page { id: page.id.clone(), parent: page.parent.clone(), keys: page.keys.iter().map(|key| (key.key, instance(key))).collect() });
-    Profile { id: data.id.clone(), name: data.name.clone(), pages: pages.collect(), apps: data.apps.clone() }
+    Profile { id: data.id.clone(), name: data.name.clone(), pages: pages.collect(), apps: data.apps.clone(), options: data.options }
 }
 
 // Profiles
@@ -629,10 +664,12 @@ fn store_load_all(store: &Store, device: &str) -> Vec<ffi::ProfileData> {
 
 fn import_profiles(file: &str, columns: i32, rows: i32, actions: &Vec<ffi::Action>, store_root: &str) -> ffi::ImportData {
     let counts = |list: std::collections::BTreeMap<String, i32>| list.into_iter().map(|(name, keys)| ffi::Count { name, keys }).collect();
-    match elgato::read(file, columns, rows, actions, &Store::new(store_root)) {
+    let read = if files::has_suffix(file, &[bundle::SUFFIX]) { bundle::read } else { elgato::read };
+    match read(file, columns, rows, actions, &Store::new(store_root)) {
         Ok(import) => ffi::ImportData {
             ok: true,
             is_unsafe: false,
+            is_newer: false,
             profiles: import.profiles.iter().map(profile_data).collect(),
             keys: import.keys,
             outside: import.outside,
@@ -641,7 +678,12 @@ fn import_profiles(file: &str, columns: i32, rows: i32, actions: &Vec<ffi::Actio
             plugins: counts(import.plugins),
             detail: import.detail,
         },
-        Err(problem) => ffi::ImportData { is_unsafe: matches!(problem, Problem::Unsafe(_)), detail: problem.detail(), ..ffi::ImportData::default() },
+        Err(problem) => ffi::ImportData {
+            is_unsafe: matches!(problem, Problem::Unsafe(_)),
+            is_newer: matches!(problem, Problem::Stopped(_)),
+            detail: problem.detail(),
+            ..ffi::ImportData::default()
+        },
     }
 }
 
@@ -667,6 +709,14 @@ fn controller_profiles(controller: &Controller) -> Vec<ffi::ProfileData> {
 
 fn controller_add_profile(controller: &mut Controller, data: &ffi::ProfileData) -> bool {
     controller.add_profile(profile(data))
+}
+
+fn controller_import(controller: &mut Controller, profiles: &Vec<ffi::ProfileData>) -> Vec<String> {
+    controller.import_profiles(profiles.iter().map(profile).collect())
+}
+
+fn controller_export(controller: &Controller, ids: &Vec<String>, file: &str) -> io::Result<()> {
+    controller.export_profiles(ids, file)
 }
 
 fn controller_paste(controller: &mut Controller, key: i32, source: &ffi::KeyData) -> bool {

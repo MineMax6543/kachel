@@ -9,11 +9,11 @@
 class ActionRegistry;
 class ProfileStore;
 
-/** The profiles in a *.streamDeckProfile file, translated to our own actions. */
+/** The profiles in a *.streamDeckProfile file, translated to our own actions, or in a *.kachelProfile file. */
 class ElgatoProfile
 {
 public:
-    enum class Error { None, Unreadable, Unsafe };
+    enum class Error { None, Unreadable, Unsafe, Newer };
 
     QList<Profile> profiles;
     int keys = 0; ///< number of keys taken over

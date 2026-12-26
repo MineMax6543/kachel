@@ -52,3 +52,25 @@ A state has `Image` (a path relative to the page folder), `Title`, `TitleAlignme
 ## Not imported
 
 Multi-actions, dials and other actions without a counterpart keep their look and settings, but do nothing. The import names them. Backups of all profiles (`.streamDeckProfilesBackup`) are read the same way; this is untested, because no sample was available.
+
+# The `.kachelProfile` format
+
+Made by Kachel for one or more profiles, for example as a backup. `rust/src/bundle.rs` reads and writes it. A zip file with:
+
+| File | Content |
+|---|---|
+| `kachel.json` | `format` (1), `columns` and `rows` of the deck, `actions`: names of the used actions by UUID |
+| `profiles/0.json`, `1.json`, … | The profiles in order, as in `~/.config/kachel/decks/` |
+| `images/` | Their pictures. A profile refers to them as `images/<name>`. |
+
+`options` of a profile, all optional:
+
+| Field | Meaning |
+|---|---|
+| `carousel` | Turning pages goes on at the other end; `true` if missing |
+| `resume` | Comes back with the page that was shown last; `false` if missing |
+| `brightness` | Percent; the brightness of the deck if missing |
+
+When reading, other paths to pictures are dropped, and IDs that are no UUIDs are replaced, because the ID of a profile becomes a file name. Profiles that are on the deck already come in as copies with new IDs. A higher `format` is refused.
+
+The settings of keys are included and may contain passwords. Settings of the plugins themselves are not.

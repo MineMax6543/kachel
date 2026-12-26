@@ -157,9 +157,14 @@ Page Convert::page(const core::PageData &page)
     return converted;
 }
 
+core::ProfileOptions Convert::options(const ProfileOptions &options)
+{
+    return {.carousel = options.carousel, .resume = options.resume, .brightness = options.brightness};
+}
+
 core::ProfileData Convert::profile(const Profile &profile)
 {
-    core::ProfileData converted{.id = text(profile.id), .name = text(profile.name), .pages = {}, .apps = list(profile.apps)};
+    core::ProfileData converted{.id = text(profile.id), .name = text(profile.name), .pages = {}, .apps = list(profile.apps), .options = options(profile.options)};
     for (const Page &page : profile.pages) {
         core::PageData data{.id = text(page.id), .parent = text(page.parent), .keys = {}};
         for (auto it = page.keys.begin(); it != page.keys.end(); ++it) {
@@ -172,7 +177,11 @@ core::ProfileData Convert::profile(const Profile &profile)
 
 Profile Convert::profile(const core::ProfileData &profile)
 {
-    Profile converted{.id = text(profile.id), .name = text(profile.name), .apps = list(profile.apps)};
+    const core::ProfileOptions &options = profile.options;
+    Profile converted{.id = text(profile.id),
+                      .name = text(profile.name),
+                      .apps = list(profile.apps),
+                      .options = {.carousel = options.carousel, .resume = options.resume, .brightness = options.brightness}};
     for (const core::PageData &each : profile.pages) {
         converted.pages.append(page(each));
     }

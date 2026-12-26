@@ -9,12 +9,15 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
-pub use crate::ffi::Screensaver;
+pub use crate::ffi::{DeletedProfile, Screensaver};
 use crate::files;
 use crate::json::{self, Lenient, Object};
 use crate::model::Profile;
 
 const PROFILE_SUFFIX: &str = ".profile.json";
+/// Where a deleted profile was in the list. Only in the files of deleted ones.
+const POSITION: &str = "position";
+const MAX_DELETED: usize = 20;
 
 /// Settings of one physical deck.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -22,6 +25,8 @@ pub struct DeckSettings {
     pub brightness: i32,
     /// ID of the active profile.
     pub profile: String,
+    /// IDs of the profiles as the user arranged them. Others come after these.
+    pub order: Vec<String>,
     pub screensaver: Screensaver,
     /// Left on the deck while the app is not running. The deck shows its logo without one.
     pub exit_picture: String,
@@ -84,8 +89,66 @@ impl Store {
         write(&self.profile_file(device, &profile.id), &profile.to_json())
     }
 
-    pub fn remove(&self, device: &str, profile: &str) {
-        let _ = fs::remove_file(self.profile_file(device, profile)); // may never have been saved
+    /// Moves a profile to the deleted ones, of which only the latest are kept. Returns false and
+    /// changes nothing if that fails.
+    pub fn trash(&self, device: &str, profile: &Profile, position: usize) -> bool {
+        let folder = self.deleted_folder(device);
+        let mut json = profile.to_json();
+        json.insert(POSITION.to_owned(), position.into());
+        if let Err(error) = fs::create_dir_all(&folder) {
+            crate::warn(&format!("Cannot create {}: {error}", folder.display()));
+        }
+        if !write(&folder.join(format!("{}{PROFILE_SUFFIX}", profile.id)), &json) {
+            return false;
+        }
+        let _ = fs::remove_file(self.profile_file(device, &profile.id)); // may never have been saved
+        for old in self.deleted(device).iter().skip(MAX_DELETED) {
+            self.forget(device, &old.id);
+        }
+        true
+    }
+
+    fn deleted_folder(&self, device: &str) -> PathBuf {
+        self.device_folder(device).join("deleted")
+    }
+
+    /// Path and time of every deleted profile, latest first.
+    fn deleted_files(&self, device: &str) -> Vec<(PathBuf, SystemTime)> {
+        let mut files: Vec<_> = fs::read_dir(self.deleted_folder(device))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().ends_with(PROFILE_SUFFIX))
+            .map(|entry| (entry.path(), entry.metadata().and_then(|data| data.modified()).unwrap_or(UNIX_EPOCH)))
+            .collect();
+        files.sort_by_key(|(_, time)| std::cmp::Reverse(*time));
+        files
+    }
+
+    pub fn deleted(&self, device: &str) -> Vec<DeletedProfile> {
+        let describe = |(path, time): (PathBuf, SystemTime)| {
+            let profile = Profile::from_json(&json::parse_object(&fs::read(path).ok()?))?;
+            Some(DeletedProfile { id: profile.id, name: profile.name, time: time.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64 })
+        };
+        self.deleted_files(device).into_iter().filter_map(describe).collect()
+    }
+
+    /// A deleted profile and where it was in the list.
+    pub fn load_deleted(&self, device: &str, id: &str) -> Option<(Profile, usize)> {
+        self.deleted_files(device).iter().find_map(|(path, _)| {
+            let json = json::parse_object(&fs::read(path).ok()?);
+            let profile = Profile::from_json(&json).filter(|profile| profile.id == id)?;
+            Some((profile, json.int(POSITION).and_then(|position| usize::try_from(position).ok()).unwrap_or(usize::MAX)))
+        })
+    }
+
+    /// Removes a deleted profile for good, or all of them if @p id is empty.
+    pub fn forget(&self, device: &str, id: &str) {
+        for (path, _) in self.deleted_files(device) {
+            if id.is_empty() || path.file_name().is_some_and(|name| name.to_string_lossy() == format!("{id}{PROFILE_SUFFIX}")) {
+                let _ = fs::remove_file(path);
+            }
+        }
     }
 
     fn profile_file(&self, device: &str, id: &str) -> PathBuf {
@@ -98,6 +161,7 @@ impl Store {
         DeckSettings {
             brightness: json.int("brightness").unwrap_or(70).clamp(0, 100),
             profile: json.string("profile"),
+            order: json.list("order").iter().filter_map(|id| id.as_str().map(str::to_owned)).collect(),
             screensaver: Screensaver {
                 minutes: screensaver.int("minutes").unwrap_or(0).clamp(0, 24 * 60),
                 when_locked: screensaver.flag("whenLocked").unwrap_or(false),
@@ -112,10 +176,17 @@ impl Store {
         let json = json!({
             "brightness": settings.brightness,
             "profile": settings.profile,
+            "order": settings.order,
             "screensaver": {"minutes": screensaver.minutes, "whenLocked": screensaver.when_locked, "picture": screensaver.picture},
             "exitPicture": settings.exit_picture,
         });
         json.as_object().is_some_and(|json| write(&self.device_folder(device).join("deck.json"), json))
+    }
+
+    /// The name of a picture that was copied here, or nothing for any other file.
+    pub fn image_name<'a>(&self, path: &'a str) -> Option<&'a str> {
+        Path::new(path).parent().filter(|folder| *folder == self.root.join("images"))?;
+        path.rsplit('/').next().filter(|name| !name.is_empty() && *name != "..")
     }
 
     /// Copies a picture, so the key survives if the original is moved. @p suffix is the usual end
@@ -143,6 +214,7 @@ mod tests {
         assert_eq!(settings, DeckSettings { brightness: 40, profile: "p".into(), ..DeckSettings::default() });
         settings.screensaver = Screensaver { minutes: 5, when_locked: true, picture: "/a.png".into() };
         settings.exit_picture = "/b.png".into();
+        settings.order = vec!["b".into(), "a".into()];
         assert!(store.save_settings("A", &settings));
         assert_eq!(store.load_settings("A"), settings);
     }

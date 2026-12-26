@@ -201,6 +201,100 @@ private Q_SLOTS:
         QVERIFY(deck->page().keys.isEmpty());
     }
 
+    void carousel()
+    {
+        const QString id = deck->profile().id;
+        const QString first = deck->page().id;
+        QVERIFY(deck->profile().options.carousel); // also for profiles from before there was a choice
+        deck->assign(0, DeckActions::PreviousPage);
+        for (int i = 0; i < 9; ++i) {
+            deck->addPage();
+        }
+        const QString last = deck->page().id;
+        QCOMPARE(deck->profile().pageOrder().size(), 10);
+        deck->assign(0, DeckActions::NextPage);
+        tap(0);
+        QCOMPARE(deck->page().id, first);
+        tap(0);
+        QCOMPARE(deck->page().id, last);
+
+        deck->setProfileOptions(id, {.carousel = false});
+        tap(0);
+        QCOMPARE(deck->page().id, last);
+        deck->turnPage(-1);
+        QVERIFY(deck->page().id != last);
+        deck->goToPage(first);
+        tap(0);
+        QCOMPARE(deck->page().id, first);
+        deck->turnPage(1);
+        QVERIFY(deck->page().id != first);
+
+        open();
+        QVERIFY(!deck->profile().options.carousel);
+    }
+
+    void returnsToLastPage()
+    {
+        const QString id = deck->profile().id;
+        const QString first = deck->page().id;
+        deck->addPage();
+        const QString second = deck->page().id;
+        const QString other = deck->createProfile(u"Other"_s);
+        deck->switchProfile(id);
+        QCOMPARE(deck->page().id, first);
+
+        deck->setProfileOptions(id, {.resume = true});
+        deck->goToPage(second);
+        deck->switchProfile(other);
+        deck->switchProfile(id);
+        QCOMPARE(deck->page().id, second);
+        // The remembered page may be gone.
+        deck->goToPage(first);
+        deck->switchProfile(other);
+        const QString copy = deck->duplicateProfile(id, u"Copy"_s);
+        deck->switchProfile(copy);
+        QVERIFY(deck->profile().options.resume);
+        QCOMPARE(deck->page().id, deck->profile().pageOrder().first());
+        deck->switchProfile(id);
+        deck->removePage(first);
+        QCOMPARE(deck->page().id, second);
+        open();
+        QVERIFY(deck->profile().options.resume);
+        QCOMPARE(deck->page().id, second);
+    }
+
+    void ownBrightness()
+    {
+        const QString id = deck->profile().id;
+        deck->setBrightness(60);
+        const QString dim = deck->createProfile(u"Dim"_s);
+        QSignalSpy changed(deck.get(), &DeckController::brightnessChanged);
+        deck->setProfileOptions(dim, {.brightness = 20});
+        QCOMPARE(device->brightness(), 20);
+        QCOMPARE(changed.size(), 1);
+        deck->switchProfile(id);
+        QCOMPARE(device->brightness(), 60);
+        deck->switchProfile(dim);
+        QCOMPARE(device->brightness(), 20);
+        QCOMPARE(changed.size(), 3);
+        deck->setBrightness(30); // changes what can be seen
+        QCOMPARE(device->brightness(), 30);
+
+        open();
+        QCOMPARE(device->brightness(), 30);
+        QCOMPARE(deck->profile().options.brightness, 30);
+        deck->switchProfile(id);
+        QCOMPARE(device->brightness(), 60);
+        deck->setProfileOptions(dim, {.brightness = 10}); // not the one on the deck
+        QCOMPARE(device->brightness(), 60);
+        deck->switchProfile(dim);
+        deck->setProfileOptions(dim, {});
+        QCOMPARE(device->brightness(), 60);
+        deck->setBrightness(50);
+        deck->switchProfile(id);
+        QCOMPARE(device->brightness(), 50);
+    }
+
     void actionsChangeTheirKey()
     {
         deck->assign(0, u"t.plain"_s);
@@ -349,8 +443,8 @@ private Q_SLOTS:
         const QString first = deck->profile().id;
         const QString second = deck->createProfile(u"Second"_s);
         const QString game = deck->createProfile(u"Game"_s);
-        deck->addApp(u"org.example.game"_s);
-        deck->addApp(u"other.game"_s);
+        deck->addApp(game, u"org.example.game"_s);
+        deck->addApp(game, u"other.game"_s);
         QVERIFY(deck->switchProfile(second));
 
         deck->followApp({u"org.example.GAME"_s, u"x"_s});
@@ -377,11 +471,11 @@ private Q_SLOTS:
 
         // An app that moves to another profile leaves the old one.
         deck->switchProfile(second);
-        deck->addApp(u"other.game"_s);
+        deck->addApp(second, u"other.game"_s);
         deck->switchProfile(first);
         deck->followApp({u"other.game"_s});
         QCOMPARE(deck->profile().id, second);
-        deck->removeApp(u"other.game"_s);
+        deck->removeApp(second, u"other.game"_s);
         deck->switchProfile(first);
         deck->followApp({u"other.game"_s});
         QCOMPARE(deck->profile().id, first);

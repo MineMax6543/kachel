@@ -39,6 +39,11 @@ PreferencePage {
         }
     }
 
+    FormCard.FormSectionText {
+        visible: (App.profiles.find(profile => profile.id === App.profileId)?.brightness ?? -1) >= 0
+        text: i18n("“%1” has its own brightness. This slider changes it while the deck shows that profile.", App.profileName)
+    }
+
     FormCard.FormHeader {
         title: i18nc("@title:group", "Picture While Kachel Is Not Running")
     }

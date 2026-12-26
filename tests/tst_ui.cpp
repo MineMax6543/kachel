@@ -316,6 +316,69 @@ private Q_SLOTS:
         QVERIFY(!deck()->instance(4));
     }
 
+    void dragLeavesNoHighlight()
+    {
+        decks->addVirtualDeck();
+        const QString name = u"action:kachel.website"_s;
+        const QPoint start = center(name);
+        QTest::mouseMove(window, start);
+        const QQuickItem *row = item(name);
+        QTRY_VERIFY(row->property("lit").toBool());
+        // Lets go above the row itself, so that the pointer never leaves it.
+        QTest::mousePress(window, Qt::LeftButton, {}, start);
+        for (int i = 1; i <= 40; ++i) {
+            QTest::mouseMove(window, start - QPoint(i, 0), 2);
+        }
+        QVERIFY(row->property("dragged").toBool());
+        QTest::mouseRelease(window, Qt::LeftButton, {}, start - QPoint(40, 0), 5);
+        QTest::qWait(50);
+        QVERIFY(row->property("hovered").toBool());
+        QVERIFY(!row->property("lit").toBool());
+        // A new visit lights it up as usual.
+        QTest::mouseMove(window, center(u"key10"_s));
+        QTRY_VERIFY(!row->property("hovered").toBool());
+        QTest::mouseMove(window, start);
+        QTRY_VERIFY(row->property("lit").toBool());
+        drag(name, u"key10"_s);
+        QVERIFY(deck()->instance(10));
+        QVERIFY(!row->property("lit").toBool());
+    }
+
+    void profileOptions()
+    {
+        decks->addVirtualDeck();
+        const QString id = controller->profileId();
+        const auto options = [&] {
+            return deck()->profile().options;
+        };
+        click(u"profileBox"_s);
+        QTest::qWait(300);
+        click(u"profileOptions"_s);
+        QTest::qWait(400);
+        shot(u"profile-options"_s);
+        click(u"carouselSwitch"_s);
+        QTRY_VERIFY(!options().carousel);
+        click(u"resumeSwitch"_s);
+        QTRY_VERIFY(options().resume);
+        click(u"ownBrightnessSwitch"_s);
+        QTRY_COMPARE(options().brightness, controller->brightness());
+        QTest::qWait(300);
+        shot(u"profile-options-changed"_s);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTest::qWait(300);
+
+        // Opens with what is set, also for another profile.
+        controller->createProfile(u"Other"_s);
+        click(u"profileBox"_s);
+        QTest::qWait(300);
+        click(u"profileOptions"_s);
+        QTest::qWait(300);
+        QVERIFY(item(u"carouselSwitch"_s)->property("checked").toBool());
+        QVERIFY(!item(u"ownBrightnessSwitch"_s)->property("checked").toBool());
+        QCOMPARE(options(), ProfileOptions());
+        QVERIFY(controller->profileId() != id);
+    }
+
     void folders()
     {
         decks->addVirtualDeck();
@@ -376,10 +439,10 @@ private Q_SLOTS:
         QVERIFY(home != browser);
         auto *dialog = engine->rootObjects().first()->findChild<QObject *>(u"profileAppsDialog"_s);
         QVERIFY(dialog);
-        QMetaObject::invokeMethod(dialog, "open");
+        QMetaObject::invokeMethod(dialog, "openFor", Q_ARG(QString, browser));
         QVERIFY(item(u"profileApps"_s));
-        controller->addProfileApp(u"org.example.browser"_s);
-        QCOMPARE(controller->profileApps().size(), 1);
+        controller->addProfileApp(browser, u"org.example.browser"_s);
+        QCOMPARE(item(u"profileApps"_s)->property("count").toInt(), 1);
         QTest::qWait(300);
         shot(u"profile-apps"_s);
 
@@ -759,7 +822,7 @@ private Q_SLOTS:
             if (controller->editor()->settingsPage().isEmpty()) {
                 continue;
             }
-            QTest::qWait(1500);
+            QTest::qWait(100);
             shot(u"real-page-%1"_s.arg(i));
         }
         for (const PluginBackend *plugin : plugins->plugins()) {
@@ -803,6 +866,89 @@ private Q_SLOTS:
         shot(u"profile-menu"_s);
         click(u"profile:Default"_s);
         QTRY_COMPARE(controller->profileName(), u"Default"_s);
+    }
+
+    void manageProfiles()
+    {
+        decks->addVirtualDeck();
+        const auto names = [this] {
+            QStringList names;
+            for (const Profile &profile : deck()->profiles()) {
+                names.append(profile.name);
+            }
+            return names;
+        };
+        const QString first = controller->profileId();
+        deck()->assign(3, u"kachel.website"_s);
+        controller->createProfile(u"Video"_s);
+        const QString video = controller->profileId();
+        controller->addProfileApp(video, u"org.example.video"_s);
+        controller->duplicateProfile(video);
+        QCOMPARE(names(), (QStringList{u"Default"_s, u"Video"_s, u"Video (2)"_s}));
+        QCOMPARE(controller->profileId(), video);
+
+        controller->showSettings(u"profiles"_s);
+        QVERIFY(item(u"profileRow:Video"_s));
+        QTest::qWait(200);
+        shot(u"settings-profiles"_s, settingsWindow());
+        click(u"moveDown:Default"_s);
+        QCOMPARE(names(), (QStringList{u"Video"_s, u"Default"_s, u"Video (2)"_s}));
+        QVERIFY(!item(u"moveUp:Video"_s)->isEnabled());
+        QVERIFY(!item(u"moveDown:Video (2)"_s)->isEnabled());
+        click(u"more:Default"_s); // not the one on the deck
+        QTest::qWait(300);
+        shot(u"settings-profile-menu"_s, settingsWindow());
+        click(u"deleteProfile"_s);
+        QTRY_COMPARE(names(), (QStringList{u"Video"_s, u"Video (2)"_s}));
+        QCOMPARE(controller->deletedProfiles().size(), 1);
+        QTest::qWait(400);
+        shot(u"settings-profiles-deleted"_s, settingsWindow());
+        click(u"restore:Default"_s);
+        QTRY_COMPARE(names(), (QStringList{u"Video"_s, u"Default"_s, u"Video (2)"_s}));
+        QCOMPARE(deck()->profiles().at(1).id, first);
+        QCOMPARE(deck()->profiles().at(1).pages.first().keys.size(), 1);
+        QVERIFY(controller->deletedProfiles().isEmpty());
+
+        // Deleting the one on the deck, and thinking better of it
+        QCOMPARE(controller->profileId(), video);
+        click(u"more:Video"_s);
+        QTest::qWait(300);
+        click(u"deleteProfile"_s);
+        QTRY_COMPARE(names().size(), 2);
+        QVERIFY(controller->profileId() != video);
+        QTest::qWait(500);
+        QQuickItem *undo = nullptr;
+        const auto search = [&undo](auto &&self, QQuickItem *parent) -> void {
+            if (parent->isVisible() && parent->property("text").toString() == u"Undo"_s && parent->inherits("QQuickAbstractButton")) {
+                undo = parent;
+            }
+            const auto children = parent->childItems();
+            for (QQuickItem *child : children) {
+                self(self, child);
+            }
+        };
+        search(search, settingsWindow()->contentItem());
+        QVERIFY(undo);
+        QMetaObject::invokeMethod(undo, "clicked");
+        QTRY_COMPARE(controller->profileId(), video);
+        QCOMPARE(names(), (QStringList{u"Video"_s, u"Default"_s, u"Video (2)"_s}));
+
+        // A backup and back again
+        const QUrl backup = QUrl::fromLocalFile(dir->filePath(u"all"_s));
+        QVERIFY(controller->exportProfiles({}, backup));
+        QVERIFY(!controller->exportProfiles({}, backup)); // would silently replace another file than the chosen one
+        controller->dismissImportReport();
+        const QUrl written = QUrl::fromLocalFile(dir->filePath(u"all.kachelProfile"_s));
+        QVERIFY(App::isProfileFile(written));
+        controller->importProfiles(written);
+        QCOMPARE(names().mid(3), (QStringList{u"Video (3)"_s, u"Default (2)"_s, u"Video (2) (2)"_s}));
+        QCOMPARE(controller->profileName(), u"Video (3)"_s);
+        QVERIFY(controller->importReport()[u"notes"_s].toStringList().isEmpty());
+        controller->dismissImportReport();
+        QVERIFY(!controller->exportProfiles(first, QUrl(u"file:///proc/nowhere/a.kachelProfile"_s)));
+        QVERIFY(!controller->importReport().isEmpty());
+        controller->renameProfile(first, u"a/b"_s);
+        QCOMPARE(controller->exportName(first), u"a-b.kachelProfile"_s);
     }
 
     void pagesAndSearch()

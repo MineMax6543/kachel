@@ -9,6 +9,7 @@
 
 #include <KLocalizedString>
 
+#include <QFileInfo>
 #include <QJSEngine>
 #include <QLoggingCategory>
 
@@ -162,8 +163,29 @@ QVariantList App::profiles() const
     QVariantList list;
     if (m_deck) {
         for (const Profile &profile : m_deck->profiles()) {
-            list.append(QVariantMap{{u"id"_s, profile.id}, {u"name"_s, profile.name}});
+            QVariantList apps;
+            for (const QString &id : profile.apps) {
+                const InstalledApps::Info app = InstalledApps::find(id);
+                apps.append(QVariantMap{{u"id"_s, id}, {u"name"_s, app.name}, {u"icon"_s, app.icon}});
+            }
+            list.append(QVariantMap{{u"id"_s, profile.id},
+                                    {u"name"_s, profile.name},
+                                    {u"pages"_s, profile.pageOrder().size()},
+                                    {u"apps"_s, apps},
+                                    {u"carousel"_s, profile.options.carousel},
+                                    {u"resume"_s, profile.options.resume},
+                                    {u"brightness"_s, profile.options.brightness}});
         }
+    }
+    return list;
+}
+
+QVariantList App::deletedProfiles() const
+{
+    QVariantList list;
+    const auto deleted = m_deck ? m_deck->deletedProfiles() : QList<DeletedProfile>();
+    for (const DeletedProfile &profile : deleted) {
+        list.append(QVariantMap{{u"id"_s, profile.id}, {u"name"_s, profile.name}, {u"time"_s, QLocale().toString(profile.time, QLocale::ShortFormat)}});
     }
     return list;
 }
@@ -181,7 +203,7 @@ QString App::profileName() const
 bool App::isProfileFile(const QUrl &file)
 {
     return file.isLocalFile()
-        && (file.path().endsWith(".streamDeckProfile"_L1, Qt::CaseInsensitive) || file.path().endsWith(".streamDeckProfilesBackup"_L1, Qt::CaseInsensitive));
+        && (file.path().endsWith(".kachelProfile"_L1, Qt::CaseInsensitive) || file.path().endsWith(".streamDeckProfile"_L1, Qt::CaseInsensitive) || file.path().endsWith(".streamDeckProfilesBackup"_L1, Qt::CaseInsensitive));
 }
 
 QVariantMap App::importReport() const
@@ -212,28 +234,20 @@ void App::importProfiles(const QUrl &file)
     ElgatoProfile import = ElgatoProfile::read(file.toLocalFile(), QSize(device->columns(), device->rows()), *m_registry, *m_store);
     if (import.error != ElgatoProfile::Error::None) {
         qCWarning(lcImport).noquote() << "Cannot import" << file.toLocalFile() << "-" << import.detail;
-        report(failed, i18n("This file is not a Stream Deck profile, or it is damaged."));
+        report(failed,
+               import.error == ElgatoProfile::Error::Newer ? i18n("This file was made by a newer version of Kachel.")
+                                                           : i18n("This file does not contain profiles, or it is damaged."));
         return;
     }
 
     QStringList names;
+    QStringList quoted;
     for (Profile &profile : import.profiles) {
-        const auto taken = [this](const QString &name) {
-            const auto &profiles = m_deck->profiles();
-            return std::ranges::find(profiles, name, &Profile::name) != profiles.end();
-        };
-        const QString name = profile.name.isEmpty() ? i18nc("name of an imported profile without one", "Imported") : profile.name;
-        profile.name = name;
-        for (int number = 2; taken(profile.name); ++number) {
-            profile.name = i18nc("name of a profile and a number to tell it from others", "%1 (%2)", name, number);
-        }
-        if (!m_deck->addProfile(profile)) {
-            profile.id = createId(); // imported before; the user gets a second copy
-            m_deck->addProfile(profile);
-        }
-        names.append(i18nc("name in quotes", "“%1”", profile.name));
+        profile.name = freeName(profile.name.isEmpty() ? i18nc("name of an imported profile without one", "Imported") : profile.name, names);
+        names.append(profile.name);
+        quoted.append(i18nc("name in quotes", "“%1”", profile.name));
     }
-    m_deck->switchProfile(import.profiles.first().id);
+    m_deck->switchProfile(m_deck->importProfiles(import.profiles).first());
 
     QStringList notes;
     if (import.outside > 0) {
@@ -251,7 +265,7 @@ void App::importProfiles(const QUrl &file)
                        import.foreignPaths);
     }
     report(i18np("Profile Imported", "%1 Profiles Imported", int(import.profiles.size())),
-           i18np("%2 is ready, with one key.", "%2 is ready, with %1 keys.", import.keys, QLocale().createSeparatedList(names)),
+           i18np("%2 is ready, with one key.", "%2 is ready, with %1 keys.", import.keys, QLocale().createSeparatedList(quoted)),
            notes);
 }
 
@@ -260,15 +274,17 @@ void App::showSettings(const QString &page)
     Q_EMIT settingsRequested(page);
 }
 
-QVariantList App::profileApps() const
+QString App::freeName(const QString &name, const QStringList &taken) const
 {
-    QVariantList list;
-    const QStringList apps = m_deck ? m_deck->profile().apps : QStringList();
-    for (const QString &id : apps) {
-        const InstalledApps::Info app = InstalledApps::find(id);
-        list.append(QVariantMap{{u"id"_s, id}, {u"name"_s, app.name}, {u"icon"_s, app.icon}});
+    QStringList names = taken;
+    for (const Profile &profile : m_deck->profiles()) {
+        names.append(profile.name);
     }
-    return list;
+    QString free = name;
+    for (int number = 2; names.contains(free); ++number) {
+        free = i18nc("name of a profile and a number to tell it from others", "%1 (%2)", name, number);
+    }
+    return free;
 }
 
 QStringList App::otherApps() const
@@ -276,17 +292,24 @@ QStringList App::otherApps() const
     return m_otherApps;
 }
 
-void App::addProfileApp(const QString &app)
+void App::setProfileOptions(const QString &id, bool carousel, bool resume, int brightness)
 {
     if (m_deck) {
-        m_deck->addApp(app);
+        m_deck->setProfileOptions(id, {.carousel = carousel, .resume = resume, .brightness = brightness});
     }
 }
 
-void App::removeProfileApp(const QString &app)
+void App::addProfileApp(const QString &id, const QString &app)
 {
     if (m_deck) {
-        m_deck->removeApp(app);
+        m_deck->addApp(id, app);
+    }
+}
+
+void App::removeProfileApp(const QString &id, const QString &app)
+{
+    if (m_deck) {
+        m_deck->removeApp(id, app);
     }
 }
 
@@ -390,18 +413,91 @@ void App::createProfile(const QString &name)
     }
 }
 
-void App::renameProfile(const QString &name)
+void App::renameProfile(const QString &id, const QString &name)
 {
     if (m_deck) {
-        m_deck->renameProfile(m_deck->profile().id, name);
+        m_deck->renameProfile(id, name);
     }
 }
 
-void App::removeProfile()
+QString App::duplicateProfile(const QString &id)
 {
     if (m_deck) {
-        m_deck->removeProfile(m_deck->profile().id);
+        const auto &profiles = m_deck->profiles();
+        if (const auto original = std::ranges::find(profiles, id, &Profile::id); original != profiles.end()) {
+            return m_deck->duplicateProfile(id, freeName(original->name));
+        }
     }
+    return {};
+}
+
+void App::moveProfile(const QString &id, int offset)
+{
+    if (m_deck) {
+        const auto &profiles = m_deck->profiles();
+        const auto position = std::ranges::find(profiles, id, &Profile::id) - profiles.begin();
+        m_deck->moveProfile(id, int(position) + offset);
+    }
+}
+
+bool App::removeProfile(const QString &id)
+{
+    return m_deck && m_deck->removeProfile(id);
+}
+
+QString App::restoreProfile(const QString &id)
+{
+    return m_deck ? m_deck->restoreProfile(id) : QString();
+}
+
+void App::forgetDeletedProfiles()
+{
+    if (m_deck) {
+        m_deck->forgetDeletedProfiles();
+    }
+}
+
+QString App::exportName(const QString &id) const
+{
+    QString name = i18nc("name of a file with all profiles, with a date", "Profiles %1", QDate::currentDate().toString(Qt::ISODate));
+    if (m_deck && !id.isEmpty()) {
+        const auto &profiles = m_deck->profiles();
+        const auto profile = std::ranges::find(profiles, id, &Profile::id);
+        name = profile == profiles.end() ? QString() : profile->name.trimmed();
+        name.replace(u'/', u'-');
+        if (name.isEmpty() || name.startsWith(u'.')) {
+            name.prepend(i18nc("start of a file name", "Profile"));
+        }
+    }
+    return name + ".kachelProfile"_L1;
+}
+
+bool App::exportProfiles(const QString &id, const QUrl &file)
+{
+    if (!m_deck || !file.isLocalFile()) {
+        return false;
+    }
+    QStringList ids{id};
+    if (id.isEmpty()) {
+        ids.clear();
+        for (const Profile &profile : m_deck->profiles()) {
+            ids.append(profile.id);
+        }
+    }
+    QString path = file.toLocalFile();
+    if (!path.endsWith(".kachelProfile"_L1, Qt::CaseInsensitive)) {
+        path += ".kachelProfile"_L1; // or it could not be opened again
+        if (QFileInfo::exists(path)) { // the file dialog asked about another name
+            report(i18nc("@title:window", "Profiles Not Exported"), i18n("There is already a file named “%1”.", QFileInfo(path).fileName()));
+            return false;
+        }
+    }
+    const QString problem = m_deck->exportProfiles(ids, path);
+    if (!problem.isEmpty()) {
+        qCWarning(lcImport).noquote() << "Cannot write" << path << "-" << problem;
+        report(i18nc("@title:window", "Profiles Not Exported"), i18n("The file could not be written. Check that there is enough space and that you may write to this folder."));
+    }
+    return problem.isEmpty();
 }
 
 void App::goToPage(const QString &id)

@@ -20,6 +20,7 @@ core::Appearance appearance(const KeyAppearance &appearance);
 core::KeyData key(int key, const ActionInstance &instance);
 ActionInstance key(const core::KeyData &key);
 Page page(const core::PageData &page);
+core::ProfileOptions options(const ProfileOptions &options);
 core::ProfileData profile(const Profile &profile);
 Profile profile(const core::ProfileData &profile);
 QList<Profile> profiles(const rust::Vec<core::ProfileData> &profiles);

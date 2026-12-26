@@ -2,12 +2,12 @@
 //! Profiles, their pages, and the actions on the keys. The file format is described in
 //! docs/profile-format.md.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde_json::{Value, json};
 
 use crate::color;
-pub use crate::ffi::{Action, Alignment, Appearance, Device, Event, State, Style};
+pub use crate::ffi::{Action, Alignment, Appearance, Device, Event, ProfileOptions, State, Style};
 use crate::json::{Lenient, Object};
 
 /// Actions that the controller itself needs to know about.
@@ -15,6 +15,9 @@ pub const FOLDER: &str = "kachel.folder";
 pub const BACK: &str = "kachel.folder.back";
 /// Setting of a folder key: the ID of the page it opens.
 pub const FOLDER_PAGE: &str = "page";
+/// Shows the profile whose ID is in the setting below.
+pub const SWITCH_PROFILE: &str = "kachel.profile.switch";
+pub const TARGET_PROFILE: &str = "profile";
 
 const FORMAT_VERSION: i32 = 1;
 
@@ -185,6 +188,15 @@ impl Instance {
         self.action == FOLDER
     }
 
+    /// Replaces the ID in a setting if it is among the old ones in @p ids.
+    pub fn replace_id(&mut self, setting: &str, ids: &HashMap<String, String>) {
+        if let Some(Value::String(id)) = self.settings.get_mut(setting)
+            && let Some(new) = ids.get(id)
+        {
+            new.clone_into(id);
+        }
+    }
+
     /// The look for the state it is in.
     pub fn current(&self) -> Appearance {
         let index = (self.state.max(0) as usize).min(self.appearance.len().saturating_sub(1));
@@ -210,6 +222,33 @@ impl Page {
     }
 }
 
+impl Default for ProfileOptions {
+    fn default() -> Self {
+        Self { carousel: true, resume: false, brightness: -1 }
+    }
+}
+
+impl ProfileOptions {
+    /// What is missing keeps its default: older files have none of these.
+    fn from_json(json: &Object) -> Self {
+        let default = Self::default();
+        Self {
+            carousel: json.flag("carousel").unwrap_or(default.carousel),
+            resume: json.flag("resume").unwrap_or(default.resume),
+            // Never dark, or the deck would look broken.
+            brightness: json.int("brightness").filter(|percent| *percent >= 0).map_or(default.brightness, |percent| percent.clamp(5, 100)),
+        }
+    }
+
+    fn to_json(self) -> Value {
+        let mut json = json!({"carousel": self.carousel, "resume": self.resume});
+        if let (Some(object), true) = (json.as_object_mut(), self.brightness >= 0) {
+            object.insert("brightness".to_owned(), self.brightness.into());
+        }
+        json
+    }
+}
+
 /// A named set of pages and folders. Always has at least one normal page.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Profile {
@@ -218,11 +257,12 @@ pub struct Profile {
     pub pages: Vec<Page>,
     /// IDs of the apps that bring this profile up.
     pub apps: Vec<String>,
+    pub options: ProfileOptions,
 }
 
 impl Profile {
     pub fn new(name: &str) -> Self {
-        Self { id: create_id(), name: name.to_owned(), pages: vec![Page::new("")], apps: Vec::new() }
+        Self { id: create_id(), name: name.to_owned(), pages: vec![Page::new("")], apps: Vec::new(), options: ProfileOptions::default() }
     }
 
     pub fn from_json(json: &Object) -> Option<Self> {
@@ -241,6 +281,7 @@ impl Profile {
                 Some(Value::String(app)) => vec![app.clone()],
                 _ => Vec::new(),
             },
+            options: json.object("options").map(ProfileOptions::from_json).unwrap_or_default(),
         };
         if profile.id.is_empty() || json.int("version") != Some(FORMAT_VERSION) {
             return None;
@@ -270,7 +311,7 @@ impl Profile {
                 json!({"id": page.id, "parent": page.parent, "keys": keys})
             })
             .collect();
-        match json!({"version": FORMAT_VERSION, "id": self.id, "name": self.name, "pages": pages, "apps": self.apps}) {
+        match json!({"version": FORMAT_VERSION, "id": self.id, "name": self.name, "pages": pages, "apps": self.apps, "options": self.options.to_json()}) {
             Value::Object(object) => object,
             _ => Object::new(),
         }
@@ -291,6 +332,33 @@ impl Profile {
 
     pub fn first_page(&self) -> String {
         self.pages.iter().find(|page| !page.is_folder()).map(|page| page.id.clone()).unwrap_or_default()
+    }
+
+    /// Turns this into a copy that shares no ID with the original. What it is about stays the same.
+    pub fn renew(&mut self) {
+        self.id = create_id();
+        let pages: HashMap<String, String> = self.pages.iter().map(|page| (page.id.clone(), create_id())).collect();
+        for page in &mut self.pages {
+            for id in [&mut page.id, &mut page.parent] {
+                if let Some(new) = pages.get(id) {
+                    new.clone_into(id);
+                }
+            }
+            for instance in page.keys.values_mut() {
+                instance.context = create_id();
+                if instance.is_folder() {
+                    instance.replace_id(FOLDER_PAGE, &pages);
+                }
+            }
+        }
+    }
+
+    pub fn instances_mut(&mut self) -> impl Iterator<Item = &mut Instance> {
+        self.pages.iter_mut().flat_map(|page| page.keys.values_mut())
+    }
+
+    pub fn contexts(&self) -> impl Iterator<Item = &String> {
+        self.pages.iter().flat_map(|page| page.keys.values()).map(|instance| &instance.context)
     }
 
     /// Removes a page and every folder below it.

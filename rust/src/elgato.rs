@@ -46,7 +46,7 @@ fn parse(data: Option<&Vec<u8>>) -> Object {
     json::parse_object(data.strip_prefix(b"\xef\xbb\xbf").unwrap_or(data))
 }
 
-fn normal_id(id: &str) -> String {
+pub fn normal_id(id: &str) -> String {
     let inner = id.strip_prefix('{').and_then(|id| id.strip_suffix('}')).unwrap_or(id);
     match uuid::Uuid::try_parse(inner) {
         Ok(uuid) if inner.len() == 36 && !uuid.is_nil() => uuid.to_string(),

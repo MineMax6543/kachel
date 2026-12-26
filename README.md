@@ -9,6 +9,8 @@ A native KDE Plasma app for the Elgato Stream Deck XL that runs existing Stream 
 - Profiles that change with the active app
 - Screensaver with an own picture, after some time or while the screen is locked
 - Own picture on the deck while Kachel is not running
+- Options for each profile: page carousel, return to the last used page, own brightness
+- Duplicates, reorders, exports and backs up profiles, and restores deleted ones
 - Imports `.streamDeckProfile` files, see [docs/profile-format.md](docs/profile-format.md)
 - Actions for apps, files, websites, commands, hotkeys, text, KDE shortcuts, virtual desktops and activities
 - Media control, covers, and volume per device and app
@@ -66,6 +68,7 @@ CTest runs the tests of the core, too. The tests use a simulated deck, their own
 | Folder | Content |
 |---|---|
 | `~/.config/kachel/decks/` | Profiles, and in `deck.json` the brightness, screensaver and exit picture of a deck |
+| `~/.config/kachel/decks/*/deleted/` | The last 20 deleted profiles |
 | `~/.config/kachel/images/` | Copies of the pictures you chose |
 | `~/.config/kachel/plugins/` | Settings of plugins, which may include passwords |
 | `~/.local/share/kachel/plugins/` | Installed plugins |

@@ -90,94 +90,56 @@ RowLayout {
         QQC2.MenuItem {
             text: i18nc("@action:inmenu", "New Profile…")
             icon.name: "tabler-plus"
-            onTriggered: nameDialog.ask(false)
+            onTriggered: dialogs.create()
         }
         QQC2.MenuItem {
-            text: i18nc("@action:inmenu", "Import Profile…")
+            text: i18nc("@action:inmenu", "Import Profiles…")
             icon.name: "tabler-file-import"
-            onTriggered: importDialog.open()
+            onTriggered: dialogs.importFile()
+        }
+        QQC2.MenuSeparator {}
+        QQC2.MenuItem {
+            text: i18nc("@action:inmenu", "Rename…")
+            icon.name: "tabler-pencil"
+            onTriggered: dialogs.rename(App.profileId, App.profileName)
         }
         QQC2.MenuItem {
-            text: i18nc("@action:inmenu", "Rename Profile…")
-            icon.name: "tabler-pencil"
-            onTriggered: nameDialog.ask(true)
+            text: i18nc("@action:inmenu", "Duplicate")
+            icon.name: "tabler-copy"
+            onTriggered: App.switchProfile(App.duplicateProfile(App.profileId))
+        }
+        QQC2.MenuItem {
+            objectName: "profileOptions"
+            text: i18nc("@action:inmenu", "Options…")
+            icon.name: "tabler-adjustments"
+            onTriggered: dialogs.showOptions(App.profileId)
         }
         QQC2.MenuItem {
             text: i18nc("@action:inmenu", "Link to Apps…")
             icon.name: "tabler-app-window"
-            onTriggered: appsDialog.open()
+            onTriggered: dialogs.linkApps(App.profileId)
         }
         QQC2.MenuItem {
-            text: i18nc("@action:inmenu", "Delete Profile…")
+            text: i18nc("@action:inmenu", "Export…")
+            icon.name: "tabler-file-export"
+            onTriggered: dialogs.exportFile(App.profileId)
+        }
+        QQC2.MenuItem {
+            text: i18nc("@action:inmenu", "Delete")
             icon.name: "tabler-trash"
             enabled: App.profiles.length > 1
-            onTriggered: deletePrompt.open()
+            onTriggered: dialogs.remove(App.profileId, App.profileName)
+        }
+        QQC2.MenuSeparator {}
+        QQC2.MenuItem {
+            objectName: "manageProfiles"
+            text: i18nc("@action:inmenu", "Manage Profiles…")
+            icon.name: "tabler-list-details"
+            onTriggered: App.showSettings("profiles")
         }
     }
 
-    Dialogs.FileDialog {
-        id: importDialog
-
-        title: i18nc("@title:window", "Import Profile")
-        nameFilters: [i18n("Stream Deck profiles (%1)", "*.streamDeckProfile *.streamDeckProfilesBackup")]
-        onAccepted: App.importProfiles(selectedFile)
-    }
-
-    ProfileAppsDialog {
-        id: appsDialog
-
-        objectName: "profileAppsDialog"
-    }
-
-    Kirigami.PromptDialog {
-        id: nameDialog
-
-        property bool rename: false
-
-        function ask(rename: bool): void {
-            nameDialog.rename = rename;
-            nameField.text = rename ? App.profileName : "";
-            open();
-            nameField.forceActiveFocus();
-            nameField.selectAll();
-        }
-
-        title: rename ? i18nc("@title:window", "Rename Profile") : i18nc("@title:window", "New Profile")
-        standardButtons: Kirigami.Dialog.Ok | Kirigami.Dialog.Cancel
-        onAccepted: {
-            if (rename) {
-                App.renameProfile(nameField.text);
-            } else {
-                App.createProfile(nameField.text);
-            }
-        }
-
-        QQC2.TextField {
-            id: nameField
-
-            placeholderText: i18nc("@info:placeholder", "Name")
-            onTextChanged: nameDialog.standardButton(Kirigami.Dialog.Ok).enabled = text.trim().length > 0
-            onAccepted: {
-                if (text.trim().length > 0) {
-                    nameDialog.accept();
-                }
-            }
-        }
-    }
-
-    Kirigami.PromptDialog {
-        id: deletePrompt
-
-        title: i18nc("@title:window", "Delete Profile")
-        subtitle: i18n("“%1” and all its keys will be deleted. This cannot be undone.", App.profileName)
-        standardButtons: Kirigami.Dialog.Cancel
-        customFooterActions: Kirigami.Action {
-            text: i18nc("@action:button", "Delete Profile")
-            icon.name: "tabler-trash"
-            onTriggered: {
-                App.removeProfile();
-                deletePrompt.close();
-            }
-        }
+    ProfileDialogs {
+        id: dialogs
     }
 }

@@ -91,6 +91,8 @@ set(qml_files
     ui/qml/PillButton.qml
     ui/qml/PluginPages.qml
     ui/qml/ProfileAppsDialog.qml
+    ui/qml/ProfileDialogs.qml
+    ui/qml/ProfileOptionsDialog.qml
     ui/qml/SettingsWindow.qml
     ui/qml/TitleStylePopup.qml
     ui/qml/preferences/AboutPage.qml
@@ -99,6 +101,7 @@ set(qml_files
     ui/qml/preferences/PictureCard.qml
     ui/qml/preferences/PluginsPage.qml
     ui/qml/preferences/PreferencePage.qml
+    ui/qml/preferences/ProfilesPage.qml
     ui/qml/preferences/ScreensaverPage.qml
     ui/qml/settings/ActivitySettings.qml
     ui/qml/settings/BrightnessSettings.qml

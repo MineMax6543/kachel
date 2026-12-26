@@ -315,9 +315,72 @@ bool DeckController::addProfile(const Profile &profile)
     return added;
 }
 
+QStringList DeckController::importProfiles(const QList<Profile> &profiles)
+{
+    rust::Vec<core::ProfileData> list;
+    for (const Profile &profile : profiles) {
+        list.push_back(Convert::profile(profile));
+    }
+    const QStringList ids = Bridge::list(core::controller_import(*m_core, list));
+    run();
+    return ids;
+}
+
+QString DeckController::exportProfiles(const QStringList &ids, const QString &file) const
+{
+    try {
+        core::controller_export(*m_core, Bridge::list(ids), text(file));
+        return {};
+    } catch (const rust::Error &problem) {
+        return QString::fromUtf8(problem.what());
+    }
+}
+
+QString DeckController::duplicateProfile(const QString &id, const QString &name)
+{
+    const QString copy = text(m_core->duplicate_profile(text(id), text(name)));
+    run();
+    return copy;
+}
+
+void DeckController::moveProfile(const QString &id, int position)
+{
+    m_core->move_profile(text(id), position);
+    run();
+}
+
+QList<DeletedProfile> DeckController::deletedProfiles() const
+{
+    QList<DeletedProfile> profiles;
+    const auto deleted = m_core->deleted_profiles();
+    for (const core::DeletedProfile &profile : deleted) {
+        profiles.append({text(profile.id), text(profile.name), QDateTime::fromSecsSinceEpoch(profile.time)});
+    }
+    return profiles;
+}
+
+QString DeckController::restoreProfile(const QString &id)
+{
+    const QString restored = text(m_core->restore_profile(text(id)));
+    run();
+    return restored;
+}
+
+void DeckController::forgetDeletedProfiles()
+{
+    m_core->forget_deleted({});
+    run();
+}
+
 void DeckController::renameProfile(const QString &id, const QString &name)
 {
     m_core->rename_profile(text(id), text(name));
+    run();
+}
+
+void DeckController::setProfileOptions(const QString &id, const ProfileOptions &options)
+{
+    m_core->set_profile_options(text(id), Convert::options(options));
     run();
 }
 
@@ -335,15 +398,15 @@ bool DeckController::switchProfile(const QString &id)
     return known;
 }
 
-void DeckController::addApp(const QString &app)
+void DeckController::addApp(const QString &profile, const QString &app)
 {
-    m_core->add_app(text(app));
+    m_core->add_app(text(profile), text(app));
     run();
 }
 
-void DeckController::removeApp(const QString &app)
+void DeckController::removeApp(const QString &profile, const QString &app)
 {
-    m_core->remove_app(text(app));
+    m_core->remove_app(text(profile), text(app));
     run();
 }
 

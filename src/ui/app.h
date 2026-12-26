@@ -32,12 +32,13 @@ class App : public QObject
     Q_PROPERTY(int deckIndex READ deckIndex WRITE setDeckIndex NOTIFY deckChanged)
     Q_PROPERTY(QString problemTitle READ problemTitle NOTIFY problemChanged)
     Q_PROPERTY(QString problemText READ problemText NOTIFY problemChanged)
-    /** Objects with id and name. */
+    /** In the order of the user: objects with id, name, pages (a number), carousel, resume,
+     *  brightness (see setProfileOptions) and apps, which have id, name and icon. */
     Q_PROPERTY(QVariantList profiles READ profiles NOTIFY structureChanged)
     Q_PROPERTY(QString profileId READ profileId NOTIFY structureChanged)
     Q_PROPERTY(QString profileName READ profileName NOTIFY structureChanged)
-    /** Apps linked to the current profile: objects with id, name and icon. */
-    Q_PROPERTY(QVariantList profileApps READ profileApps NOTIFY structureChanged)
+    /** Those that can be brought back, the latest first: objects with id, name and time. */
+    Q_PROPERTY(QVariantList deletedProfiles READ deletedProfiles NOTIFY structureChanged)
     /** Apps seen in front that are not in the start menu. */
     Q_PROPERTY(QStringList otherApps READ otherApps NOTIFY otherAppsChanged)
     Q_PROPERTY(QStringList pages READ pages NOTIFY structureChanged)
@@ -68,7 +69,7 @@ public:
     QVariantList profiles() const;
     QString profileId() const;
     QString profileName() const;
-    QVariantList profileApps() const;
+    QVariantList deletedProfiles() const;
     QStringList otherApps() const;
     QStringList pages() const;
     QString pageId() const;
@@ -92,16 +93,30 @@ public:
     Q_INVOKABLE void showSettings(const QString &page = {});
     Q_INVOKABLE void switchProfile(const QString &id);
     Q_INVOKABLE void createProfile(const QString &name);
-    Q_INVOKABLE void renameProfile(const QString &name);
-    Q_INVOKABLE void removeProfile();
-    /** Adds the profiles in a file made by Elgato's app and shows the first one. */
+    Q_INVOKABLE void renameProfile(const QString &id, const QString &name);
+    /** Puts a copy below the original. Returns its ID. */
+    Q_INVOKABLE QString duplicateProfile(const QString &id);
+    /** Moves a profile up or down in the list. */
+    Q_INVOKABLE void moveProfile(const QString &id, int offset);
+    /** Deletes a profile so that it can be restored. */
+    Q_INVOKABLE bool removeProfile(const QString &id);
+    /** The page keys go round, it comes back with its last page, and its brightness in percent or -1. */
+    Q_INVOKABLE void setProfileOptions(const QString &id, bool carousel, bool resume, int brightness);
+    /** Returns the ID that the profile has now. */
+    Q_INVOKABLE QString restoreProfile(const QString &id);
+    Q_INVOKABLE void forgetDeletedProfiles();
+    /** Writes one profile to a file, or all of them for an empty ID. Reports problems. */
+    Q_INVOKABLE bool exportProfiles(const QString &id, const QUrl &file);
+    /** A name for that file, without its folder. */
+    Q_INVOKABLE QString exportName(const QString &id) const;
+    /** Adds the profiles in a file and shows the first one. */
     Q_INVOKABLE void importProfiles(const QUrl &file);
     /** Whether the app starts at login. */
     static bool autostart();
     void setAutostart(bool enabled);
     Q_INVOKABLE void dismissImportReport();
-    Q_INVOKABLE void addProfileApp(const QString &app);
-    Q_INVOKABLE void removeProfileApp(const QString &app);
+    Q_INVOKABLE void addProfileApp(const QString &id, const QString &app);
+    Q_INVOKABLE void removeProfileApp(const QString &id, const QString &app);
 
     Q_INVOKABLE void goToPage(const QString &id);
     Q_INVOKABLE void addPage();
@@ -133,6 +148,8 @@ Q_SIGNALS:
 
 private:
     void select(DeckController *deck);
+    /** The name itself, or with a number if there is such a profile already. */
+    QString freeName(const QString &name, const QStringList &taken = {}) const;
 
     static App *s_instance;
     void report(const QString &title, const QString &text, const QStringList &notes = {});

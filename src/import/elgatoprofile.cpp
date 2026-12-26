@@ -24,7 +24,7 @@ ElgatoProfile ElgatoProfile::read(const QString &file, QSize size, const ActionR
     import.foreignPaths = data.foreign_paths;
     import.unsupported = counts(data.unsupported);
     import.plugins = counts(data.plugins);
-    import.error = data.ok ? Error::None : data.is_unsafe ? Error::Unsafe : Error::Unreadable;
+    import.error = data.ok ? Error::None : data.is_unsafe ? Error::Unsafe : data.is_newer ? Error::Newer : Error::Unreadable;
     import.detail = text(data.detail);
     return import;
 }

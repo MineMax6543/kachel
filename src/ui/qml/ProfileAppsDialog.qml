@@ -5,11 +5,19 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kachel.ui
 
-/** The apps that bring up the current profile. */
+/** The apps that bring up a profile. */
 Kirigami.Dialog {
     id: root
 
-    title: i18nc("@title:window", "Apps for “%1”", App.profileName)
+    property string profileId
+    readonly property var profile: App.profiles.find(profile => profile.id === profileId) ?? null
+
+    function openFor(id: string): void {
+        profileId = id;
+        open();
+    }
+
+    title: i18nc("@title:window", "Apps for “%1”", profile?.name ?? "")
     preferredWidth: Kirigami.Units.gridUnit * 24
     preferredHeight: Kirigami.Units.gridUnit * 18
     standardButtons: Kirigami.Dialog.NoButton
@@ -24,7 +32,7 @@ Kirigami.Dialog {
 
         objectName: "profileApps"
         clip: true
-        model: App.profileApps
+        model: root.profile?.apps ?? []
 
         header: list.count > 0 ? hint : null
 
@@ -65,7 +73,7 @@ Kirigami.Dialog {
                 IconButton {
                     icon.name: "tabler-x"
                     text: i18nc("@action:button remove an app from a list", "Remove from List")
-                    onClicked: App.removeProfileApp(item.modelData.id)
+                    onClicked: App.removeProfileApp(root.profileId, item.modelData.id)
                 }
             }
         }
@@ -83,6 +91,6 @@ Kirigami.Dialog {
     AppPicker {
         id: picker
 
-        onPicked: appId => App.addProfileApp(appId)
+        onPicked: appId => App.addProfileApp(root.profileId, appId)
     }
 }

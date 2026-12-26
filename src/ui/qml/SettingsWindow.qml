@@ -23,6 +23,12 @@ Kirigami.ApplicationWindow {
             file: "preferences/DeckPage.qml"
         },
         {
+            name: "profiles",
+            title: i18nc("@title settings page", "Profiles"),
+            icon: "tabler-stack-2",
+            file: "preferences/ProfilesPage.qml"
+        },
+        {
             name: "screensaver",
             title: i18nc("@title settings page", "Screensaver"),
             icon: "tabler-moon",
