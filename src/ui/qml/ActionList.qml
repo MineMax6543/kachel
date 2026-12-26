@@ -11,6 +11,9 @@ Rectangle {
 
     required property DragItem dragItem
 
+    /** An action was double-clicked while the steps of a key are open. */
+    signal stepRequested(string action)
+
     readonly property bool dark: Kirigami.ColorUtils.brightnessForColor(Kirigami.Theme.backgroundColor) === Kirigami.ColorUtils.Dark
 
     color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, "black", dark ? 0.15 : 0.03)
@@ -64,6 +67,8 @@ Rectangle {
                     function use(): void {
                         if (isCategory) {
                             App.actions.toggle(group);
+                        } else if (App.editor.stepsOpen) {
+                            root.stepRequested(uuid);
                         } else if (App.editor.key >= 0 && !App.editor.occupied) {
                             App.assign(App.editor.key, uuid);
                         }

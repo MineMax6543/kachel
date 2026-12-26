@@ -39,12 +39,20 @@ class KeyEditor : public QObject
     Q_PROPERTY(bool titleItalic READ titleItalic WRITE setTitleItalic NOTIFY changed)
     Q_PROPERTY(bool titleUnderline READ titleUnderline WRITE setTitleUnderline NOTIFY changed)
     /** The key as it looks on the deck. */
-    Q_PROPERTY(QImage image READ image NOTIFY changed)
+    Q_PROPERTY(QImage image READ image NOTIFY imageChanged)
     Q_PROPERTY(bool hasOwnImage READ hasOwnImage NOTIFY changed)
     Q_PROPERTY(QVariantMap settings READ settings WRITE setSettings NOTIFY changed)
     Q_PROPERTY(QUrl settingsComponent READ settingsComponent NOTIFY changed)
     /** The context of the key if its settings are edited on a web page, otherwise empty. */
     Q_PROPERTY(QString settingsPage READ settingsPage NOTIFY settingsPageChanged)
+    /** Whether the key is made of other actions. */
+    Q_PROPERTY(bool hasSteps READ hasSteps NOTIFY changed)
+    /** Whether these are shown instead of the deck. */
+    Q_PROPERTY(bool stepsOpen READ stepsOpen WRITE setStepsOpen NOTIFY stepsOpenChanged)
+    /** The context of the selected step, or empty for the key itself. The rest is about that then. */
+    Q_PROPERTY(QString step READ step WRITE setStep NOTIFY changed)
+    /** The lists of steps: objects with name, hint and steps, which have context, name, image and missing. */
+    Q_PROPERTY(QVariantList lanes READ lanes NOTIFY lanesChanged)
 public:
     KeyEditor(ActionRegistry *registry, ProfileStore *store, QObject *parent = nullptr);
 
@@ -83,19 +91,41 @@ public:
     void setSettings(const QVariantMap &settings);
     QUrl settingsComponent() const;
     QString settingsPage() const;
+    bool hasSteps() const;
+    bool stepsOpen() const;
+    void setStepsOpen(bool open);
+    QString step() const;
+    void setStep(const QString &context);
+    QVariantList lanes() const;
 
     /** Uses a picture file on the key. Returns false if it is not a readable picture. */
     Q_INVOKABLE bool setImageFile(const QUrl &file);
     Q_INVOKABLE void setImageIcon(const QString &name);
     Q_INVOKABLE void resetImage();
 
+    /** Adds an action to a list, at @p position or at the end, and selects it. */
+    Q_INVOKABLE bool addStep(int lane, const QString &action, int position = -1);
+    Q_INVOKABLE void moveStep(const QString &context, int lane, int position);
+    Q_INVOKABLE void removeStep(const QString &context);
+
 Q_SIGNALS:
     void keyChanged();
     void changed();
     void settingsPageChanged();
+    void imageChanged();
+    void stepsOpenChanged();
+    void lanesChanged();
 
 private:
+    /** The key, or its selected step. */
     const ActionInstance *instance() const;
+    const ActionInstance *keyInstance() const;
+    /** What an action looks like by default. */
+    QImage picture(const ActionInstance &instance, int pixels) const;
+    QVariantList readLanes() const;
+    void closeSteps();
+    /** Follows changes of the key by others. */
+    void check();
     KeyAppearance appearance() const;
     void modify(const std::function<void(KeyAppearance &)> &change);
 
@@ -105,4 +135,7 @@ private:
     int m_key = -1;
     int m_state = 0;
     QString m_settingsPage;
+    bool m_stepsOpen = false;
+    QString m_step;
+    QVariantList m_lanes;
 };

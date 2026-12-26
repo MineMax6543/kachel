@@ -118,6 +118,11 @@ std::optional<ActionEvent> DeckManager::find(const QString &context) const
     return std::nullopt;
 }
 
+bool DeckManager::isDeleted(const QString &context, const QString &device) const
+{
+    return deck(device) && !find(context);
+}
+
 DeckController *DeckManager::deck(const QString &id) const
 {
     const auto it = std::ranges::find_if(m_decks, [&id](const Deck &deck) {

@@ -1,84 +1,96 @@
-# Kachel
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+    <img alt="Kachel" src="docs/images/logo.svg" width="360">
+  </picture>
+</p>
 
-A native KDE Plasma app for the Elgato Stream Deck XL that runs existing Stream Deck plugins. "Kachel" is a working name.
+<p align="center">
+  Use your Stream Deck XL on KDE Plasma, with the plugins you know.<br>
+  <img alt="KDE Plasma 6" src="https://img.shields.io/badge/KDE_Plasma-6-3daee9">
+  <a href="LICENSE"><img alt="License: GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-f67400"></a>
+</p>
 
-## Features
+---
 
-- Editor with profiles, pages, folders, drag and drop, own titles and pictures
-- Stream Deck plugins written for Node.js, as HTML pages or as Linux programs
-- Profiles that change with the active app
-- Screensaver with an own picture, after some time or while the screen is locked
-- Own picture on the deck while Kachel is not running
-- Options for each profile: page carousel, return to the last used page, own brightness
-- Duplicates, reorders, exports and backs up profiles, and restores deleted ones
-- Imports `.streamDeckProfile` files, see [docs/profile-format.md](docs/profile-format.md)
-- Actions for apps, files, websites, commands, hotkeys, text, KDE shortcuts, virtual desktops and activities
-- Media control, covers, and volume per device and app
-- System values such as load, temperatures and network speed, with a graph
+![How Kachel works](docs/images/overview.svg)
 
-Not supported yet: plugins for Windows through Wine, multi-actions, dials, and other Stream Deck models. See [docs/plan.md](docs/plan.md).
+- **Native:** a real KDE app that follows your colors and knows your apps, windows, shortcuts,
+  media players and sound devices.
+- **Runs Stream Deck plugins:** those written for Node.js, as HTML pages or as Linux programs.
+- **Familiar:** drag actions onto keys, and bring your `.streamDeckProfile` files with you.
 
 ## Install
 
 On Arch Linux and CachyOS:
 
-```sh
-cd packaging
-makepkg -si
-```
+1. Get the source: `git clone https://github.com/MineMax6543/kachel.git`
+2. Build and install it: `cd kachel/packaging && makepkg -si`
+3. Start **Kachel** from the application menu.
 
-This also gives you access to the deck, opens plugin and profile files with Kachel, and handles `streamdeck://` addresses. "Start at login" is in the settings, behind the gear at the top of the window.
+Other distributions: [build it yourself](docs/reference.md#build-and-run).
 
-## Build and run
+## Connect
 
-Needs Rust, Qt 6, KDE Frameworks 6, CMake, Ninja and the packages listed in [packaging/PKGBUILD](packaging/PKGBUILD).
-
-```sh
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
-cmake --build build
-./build/src/kachel
-```
-
-Only one program can use the deck at a time, so quit OpenDeck first. Without a deck, `--virtual-deck` shows a simulated one. `--background` starts in the system tray only.
-
-## Source code
-
-| Folder | Content |
+| | |
 |---|---|
-| `rust/` | The core in Rust: talks to the deck, keeps profiles, runs plugins and their WebSocket server, reads plugin packages and Elgato profiles |
-| `src/bridge/` | Connects the core to the C++ code. [rust/src/bridge.rs](rust/src/bridge.rs) lists everything the two exchange |
-| `src/device/`, `src/core/`, `src/import/`, `src/pluginhost/` | Thin C++ classes around the core, and the drawing of keys |
-| `src/kde/`, `src/actions/` | The built-in actions, which use Plasma's own C++ libraries |
-| `src/ui/`, `src/app/` | The window, made with Qt Quick and Kirigami |
+| **The deck** | Plug it in; it appears by itself. Quit other Stream Deck apps such as OpenDeck first, because only one can use the deck at a time. |
+| **Plugins** | Drop a `.streamDeckPlugin` file onto the window, or use **Settings → Plugins → Install from File…** |
+| **Your old profiles** | **Settings → Profiles → Import Profiles or Backup…** Kachel tells you what it could not take over. |
+| **Every day** | Turn on **Settings → General → Start at login**. Kachel then waits in the system tray. |
 
-C++ calls the core, never the other way round. The core answers with a list of things to do, such as drawing a key.
+## What you get
 
-`tools/tabler-icons.py` updates the icons in `data/icons/`.
-
-## Test
-
-```sh
-ctest --test-dir build -j12 --output-on-failure
-```
-
-CTest runs the tests of the core, too. The tests use a simulated deck, their own settings folder, their own D-Bus and a sound server without sound cards, so they do not touch the running desktop. `KACHEL_SHOTS=<folder>` saves pictures of the window.
-
-## Files
-
-| Folder | Content |
+| | |
 |---|---|
-| `~/.config/kachel/decks/` | Profiles, and in `deck.json` the brightness, screensaver and exit picture of a deck |
-| `~/.config/kachel/decks/*/deleted/` | The last 20 deleted profiles |
-| `~/.config/kachel/images/` | Copies of the pictures you chose |
-| `~/.config/kachel/plugins/` | Settings of plugins, which may include passwords |
-| `~/.local/share/kachel/plugins/` | Installed plugins |
-| `~/.local/state/kachel/logs/` | One log per plugin |
-| `~/.local/state/kachel/keyboard-permission` | Remembers that Kachel may press keys |
+| 🗂️ **Profiles** | pages, folders, switching with the active app, a default profile, export, backup, restoring deleted ones |
+| ⛓️ **Multi-actions** | several steps with one key, switching between two sets, a random one, delays |
+| 👆 **Key logic** | different actions for press, double press and hold |
+| 🖥️ **Desktop** | apps, files, websites, commands, hotkeys, text, KDE shortcuts, virtual desktops, activities |
+| 🎵 **Media and sound** | play, pause, skip, covers, volume and mute for each device and app |
+| 📈 **System** | load, temperatures, network speed and other sensors, with a graph |
+| ⏲️ **Timer** | counts down on the key and notifies you at the end |
+| 🎨 **Look** | own titles and pictures, animated ones too, a screensaver, a picture for when Kachel is not running |
+| ↩️ **Editor** | drag and drop, copy and paste, undo and redo |
 
-`QT_LOGGING_RULES='kachel.*.debug=true'` shows key presses and more in the terminal.
+Made for the Stream Deck XL. Other models, dials, encrypted plugins and plugins that are only
+made for Windows or macOS do not work.
 
-## Plugins
+## Examples
 
-Plugins written for Node.js, as HTML pages or as Linux programs work. Plugins that Elgato encrypted and plugins that only contain a Windows or macOS program cannot be installed.
+**Start work with one key:** drag **Multi-Action** onto a key and give it these steps.
 
-Licence: GPL-3.0-or-later. The icons are from [Tabler Icons](https://tabler.io/icons) and have the MIT licence.
+1. **Virtual Desktop:** your work desktop
+2. **Start App:** your mail program
+3. **Add Delay:** 1000 ms
+4. **Open Website:** your calendar
+
+**One key for your music:** drag **Key Logic** onto a key.
+
+| Press | Double Press | Hold |
+|---|---|---|
+| **Media Control:** play or pause | **Media Control:** next track | **Volume:** mute or unmute |
+
+## Staying connected
+
+![Staying connected](docs/images/staying-connected.svg)
+
+Kachel also redraws all keys after your computer wakes up. A plugin that keeps crashing stays off
+until you press **Restart Plugin** in **Settings → Plugins**.
+
+## Something wrong?
+
+**The deck does not show up:** unplug it and plug it in again, so that the access rule from the
+installation takes effect.
+
+**A plugin does not work:** open **Settings → Plugins → Show Log** and add what it says to an
+[issue](https://github.com/MineMax6543/kachel/issues). Look through it first: plugins may write
+personal data into their logs.
+
+---
+
+Building, source code, tests, files and formats:
+**[docs/reference.md](docs/reference.md)**
+
+<sub>Not affiliated with Elgato. Stream Deck is a trademark of Corsair Memory, Inc. Icons by
+[Tabler Icons](https://tabler.io/icons), MIT license.</sub>

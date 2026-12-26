@@ -2,7 +2,26 @@
 #pragma once
 
 #include <QImage>
+#include <QList>
 #include <QString>
+
+/** Pictures that follow each other, over and over. */
+struct Animation {
+    struct Frame {
+        QImage image;
+        int duration = 0; ///< in milliseconds
+    };
+    QList<Frame> frames; ///< empty if there is no picture
+
+    bool isAnimated() const
+    {
+        return frames.size() > 1;
+    }
+    QImage image(qsizetype frame = 0) const
+    {
+        return frames.value(frame).image;
+    }
+};
 
 /**
  * Turns the many ways of naming a picture into pixels. Understands
@@ -16,6 +35,8 @@ namespace ImageLoader
 {
 /** Returns a square image of @p pixels, or a null image. */
 QImage load(const QString &reference, int pixels);
+/** All pictures of an animated GIF or WebP, or the only one of anything else. */
+Animation loadAnimation(const QString &reference, int pixels);
 /** The picture in a file, turned the right way up and cut to fill @p size. Null if it is no picture. */
 QImage loadPhoto(const QString &path, const QSize &size);
 /** The file that a reference without extension means, or an empty string. */

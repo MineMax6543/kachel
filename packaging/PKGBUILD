@@ -2,7 +2,7 @@
 # Builds the package from the files around it: run "makepkg -si" in this folder.
 pkgname=kachel
 pkgver=0.1.0
-pkgrel=5
+pkgrel=6
 pkgdesc="Native KDE Plasma app for the Stream Deck XL that runs Stream Deck plugins"
 arch=(x86_64 aarch64)
 license=(GPL-3.0-or-later)
@@ -16,6 +16,7 @@ makedepends=(cargo cmake extra-cmake-modules libarchive ninja qt6-websockets way
 checkdepends=(breeze breeze-icons dbus nodejs)
 optdepends=(
     'nodejs: plugins written for Node.js'
+    'qt6-imageformats: WebP pictures'
     'plasma-systemmonitor: opens when a System Monitor key is pressed'
 )
 install=kachel.install

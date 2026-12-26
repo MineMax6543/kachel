@@ -79,6 +79,10 @@ pub fn device_did_connect(device: &Device) -> Value {
     json!({"event": "deviceDidConnect", "device": device.id, "deviceInfo": device_info(device)})
 }
 
+pub fn application(launched: bool, name: &str) -> Value {
+    json!({"event": if launched { "applicationDidLaunch" } else { "applicationDidTerminate" }, "payload": {"application": name}})
+}
+
 pub fn device_did_disconnect(id: &str) -> Value {
     json!({"event": "deviceDidDisconnect", "device": id})
 }
@@ -101,8 +105,7 @@ fn key_payload(event: &Event, multi_state: bool) -> Object {
     let object = |text: &str| crate::json::parse_object(text.as_bytes());
     let payload = json!({
         "controller": "Keypad",
-        "coordinates": {"column": event.column, "row": event.row},
-        "isInMultiAction": false,
+        "isInMultiAction": event.in_multi,
         "resources": object(&event.resources),
         "settings": object(&event.settings),
     });
@@ -110,6 +113,9 @@ fn key_payload(event: &Event, multi_state: bool) -> Object {
         Value::Object(payload) => payload,
         _ => Object::new(),
     };
+    if !event.in_multi {
+        payload.insert("coordinates".to_owned(), json!({"column": event.column, "row": event.row}));
+    }
     if multi_state {
         payload.insert("state".to_owned(), json!(event.state));
     }
@@ -119,7 +125,11 @@ fn key_payload(event: &Event, multi_state: bool) -> Object {
 /// An event about a key. @p multi_state: whether the action has more than one state. A request
 /// of the plugin gets its @p id back.
 pub fn key_event(name: &str, event: &Event, multi_state: bool, id: &str) -> Value {
-    let mut message = forward(name, event, Some(&Value::Object(key_payload(event, multi_state))));
+    let mut payload = key_payload(event, multi_state);
+    if event.in_multi && matches!(name, "keyDown" | "keyUp") {
+        payload.insert("userDesiredState".to_owned(), json!(event.state));
+    }
+    let mut message = forward(name, event, Some(&Value::Object(payload)));
     with_id(&mut message, id);
     message
 }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "actions/deckactions.h"
+#include "actions/multiactions.h"
 #include "app/mainwindow.h"
 #include "core/deckmanager.h"
 #include "kde/activewindow.h"
@@ -8,6 +9,7 @@
 #include "kde/mediaactions.h"
 #include "kde/pulsemixer.h"
 #include "kde/systemactions.h"
+#include "kde/timeractions.h"
 #include "pluginhost/pluginhost.h"
 #include "ui/app.h"
 #include "ui/desktop.h"
@@ -22,6 +24,9 @@
 #include <KStatusNotifierItem>
 
 #include <QApplication>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCall>
 #include <QCommandLineParser>
 #include <QMenu>
 #include <QFileInfo>
@@ -51,6 +56,14 @@ PluginHost::Paths pluginPaths()
         .webHost = QStandardPaths::findExecutable(u"kachel-webplugin"_s, {QCoreApplication::applicationDirPath(), QStringLiteral(KACHEL_LIBEXEC_DIR)}),
     };
 }
+}
+
+static void notify(const QString &title, const QString &text)
+{
+    QDBusMessage message = QDBusMessage::createMethodCall(u"org.freedesktop.Notifications"_s, u"/org/freedesktop/Notifications"_s, u"org.freedesktop.Notifications"_s, u"Notify"_s);
+    const QVariantMap hints{{u"desktop-entry"_s, u"org.kachel.kachel"_s}, {u"sound-name"_s, u"alarm-clock-elapsed"_s}};
+    message << i18nc("@title", "Kachel") << 0U << u"kachel"_s << title << text.toHtmlEscaped() << QStringList() << hints << -1;
+    QDBusConnection::sessionBus().asyncCall(message);
 }
 
 int main(int argc, char **argv)
@@ -90,10 +103,14 @@ int main(int argc, char **argv)
     PulseMixer mixer;
     Desktop::setMixer(&mixer);
     ActionRegistry registry;
+    auto timers = std::make_unique<TimerActions>();
+    TimerActions *const timer = timers.get();
     registry.add(std::make_unique<DeckActions>());
+    registry.add(std::make_unique<MultiActions>());
     registry.add(std::make_unique<DesktopActions>(QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + "/kachel/keyboard-permission"_L1));
     registry.add(std::make_unique<MediaActions>(&mixer));
     registry.add(std::make_unique<SystemActions>());
+    registry.add(std::move(timers));
     ProfileStore store(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + u"/kachel"_s);
     // Outlives the decks, so that plugins hear about their keys going away. The actions of
     // plugins must be known before a deck shows its first page.
@@ -101,6 +118,11 @@ int main(int argc, char **argv)
     plugins.load();
     DeckManager decks(&store, &registry);
     plugins.setDecks(&decks);
+    QObject::connect(timer, &TimerActions::finished, &decks, [&decks](const QString &context, const QString &name, const QString &device) {
+        if (!decks.isDeleted(context, device)) {
+            notify(i18nc("@title of a notification", "Time Is Up"), name.trimmed().isEmpty() ? i18n("A timer on your deck has ended.") : name.simplified());
+        }
+    });
     if (parser.isSet(virtualDeck)) {
         decks.addVirtualDeck();
     } else {

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Runs real plugin programs from tests/plugins against a simulated deck.
+#include "actions/multiactions.h"
 #include "core/actionregistry.h"
+#include "core/coreactions.h"
 #include "core/deckmanager.h"
 #include "device/fakedevice.h"
 #include "pluginhost/pluginhost.h"
@@ -8,6 +10,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSignalSpy>
+#include <QProcess>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
@@ -163,6 +166,52 @@ private Q_SLOTS:
         QCOMPARE(plugin()->status(), PluginBackend::Status::Running);
         QFile log(plugin()->log().path());
         QVERIFY(log.open(QIODevice::ReadOnly) && log.readAll().contains("scripted plugin says hello"));
+    }
+
+    void insideMultiAction()
+    {
+        setUp();
+        registry->add(std::make_unique<MultiActions>());
+        decks->addVirtualDeck();
+        QVERIFY(deck()->assign(0, CoreActions::Multi));
+        const QString step = deck()->addStep(deck()->instance(0)->context, 0, Two);
+        deck()->setStepState(step, 1);
+        host->start();
+        QTRY_VERIFY(events().contains(u"willAppear"_s));
+        QCOMPARE(last(u"willAppear"_s)["context"_L1], step);
+        tap(0);
+        QTRY_VERIFY(events().contains(u"keyUp"_s));
+        for (const QString &name : {u"willAppear"_s, u"keyDown"_s, u"keyUp"_s}) {
+            const QJsonObject payload = last(name)["payload"_L1].toObject();
+            QCOMPARE(payload["isInMultiAction"_L1].toBool(), true);
+            QCOMPARE(payload["state"_L1].toInt(), 1);
+            QVERIFY(!payload.contains("coordinates"_L1));
+            QCOMPARE(payload["userDesiredState"_L1].toInt(-1), name == "willAppear"_L1 ? -1 : 1);
+        }
+        QTest::qWait(50);
+        QCOMPARE(deck()->instance(0)->steps[0].state, 1);
+    }
+
+    void appsStartAndQuit()
+    {
+        setUp();
+        const QString program = dir->filePath(u"kachel-test-app"_s);
+        QVERIFY(QFile::copy(QStandardPaths::findExecutable(u"sleep"_s), program));
+        host->start();
+        QTRY_COMPARE(plugin()->status(), PluginBackend::Status::Running);
+        QTest::qWait(100);
+        QVERIFY(!events().contains(u"applicationDidLaunch"_s));
+        QProcess app;
+        app.start(program, {u"60"_s});
+        QVERIFY(app.waitForStarted());
+        QTRY_VERIFY(events().contains(u"applicationDidLaunch"_s));
+        QCOMPARE(last(u"applicationDidLaunch"_s)["payload"_L1].toObject(), (QJsonObject{{u"application"_s, u"kachel-test-app.exe"_s}}));
+        // Also hears about those that were running first.
+        host->restart(*plugin());
+        QTRY_COMPARE(events().count(u"applicationDidLaunch"_s), 2);
+        app.kill();
+        app.waitForFinished();
+        QTRY_VERIFY(events().contains(u"applicationDidTerminate"_s));
     }
 
     void deckComesAndGoes()

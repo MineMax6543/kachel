@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core/imageloader.h"
 #include "core/keyrenderer.h"
+#include "movinggif.h"
 
 #include <QBuffer>
 #include <QTemporaryDir>
@@ -46,6 +47,28 @@ private Q_SLOTS:
         QVERIFY(image.pixelColor(36, 36).red() > 240);
         QVERIFY(image.pixelColor(36, 36).blue() < 15);
         QCOMPARE(image.pixelColor(36, 36).alpha(), 255);
+    }
+
+    void animations()
+    {
+        const Animation moving = ImageLoader::loadAnimation(u"data:image/png;base64,"_s + QString::fromLatin1(MovingGif), 16);
+        // The green one is too short for the deck, so blue takes over from it.
+        QCOMPARE(moving.frames.size(), 3);
+        QVERIFY(moving.isAnimated());
+        QCOMPARE(moving.image(0).size(), QSize(16, 16));
+        QCOMPARE(moving.image(0).pixelColor(8, 8), QColor(Qt::red));
+        QCOMPARE(moving.image(1).pixelColor(8, 8), QColor(Qt::blue));
+        QCOMPARE(moving.image(2).pixelColor(8, 8), QColor(Qt::yellow));
+        QCOMPARE(moving.frames[0].duration, 120);
+        QCOMPARE(moving.frames[1].duration, 60);
+        QCOMPARE(moving.frames[2].duration, 100);
+
+        const Animation still = ImageLoader::loadAnimation(u"data:image/png;base64,"_s + QString::fromLatin1(encoded("PNG").toBase64()), 16);
+        QCOMPARE(still.frames.size(), 1);
+        QCOMPARE(still.image().pixelColor(8, 8), QColor(Qt::red));
+        for (const QString &nothing : {QString(), u"/nope"_s, u"data:image/gif;base64,R0lGODlh"_s}) {
+            QVERIFY(ImageLoader::loadAnimation(nothing, 16).frames.isEmpty());
+        }
     }
 
     void broken_data()

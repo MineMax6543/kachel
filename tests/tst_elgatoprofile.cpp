@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // With KACHEL_PROFILES set to a folder, also reads all *.streamDeckProfile files in it.
 #include "actions/deckactions.h"
+#include "actions/multiactions.h"
 #include "core/actionregistry.h"
 #include "core/coreactions.h"
 #include "core/profilestore.h"
@@ -104,6 +105,7 @@ private Q_SLOTS:
     void initTestCase()
     {
         registry.add(std::make_unique<DeckActions>());
+        registry.add(std::make_unique<MultiActions>());
         registry.add(std::make_unique<DesktopActions>(QString()));
         registry.add(std::make_unique<MediaActions>(&mixer));
     }
@@ -162,6 +164,13 @@ private Q_SLOTS:
             return root + "Profiles/"_L1 + ElgatoProfile::folderName(id) + u'/';
         };
         const QJsonObject look{{u"Title"_s, u"More\nThings"_s}, {u"TitleAlignment"_s, u"top"_s}, {u"TitleColor"_s, u"#ff0000"_s}, {u"FontSize"_s, 7}, {u"FontStyle"_s, u"Bold"_s}, {u"FontUnderline"_s, true}, {u"ShowTitle"_s, false}, {u"Image"_s, u"Images/ABC.png"_s}};
+        QJsonObject second = builtIn(u"system.website"_s, {{u"path"_s, u"https://kde.org"_s}});
+        second[u"OverrideState"_s] = 3; // more than it has
+        QJsonObject multi = builtIn(u"multiactions.routine2"_s);
+        multi[u"Actions"_s] = QJsonArray{
+            QJsonObject{{u"Actions"_s, QJsonArray{action(u"org.example.thing"_s, {}), builtIn(u"multiactions.delay"_s, {{u"duration"_s, 250}}), builtIn(u"profile.openchild"_s)}}},
+            QJsonObject{{u"Actions"_s, QJsonArray{second}}},
+        };
         const ElgatoProfile result = read(pack({
             {root + "manifest.json"_L1, json({{u"Name"_s, u"Work"_s}, {u"Version"_s, u"2.0"_s}, {u"Pages"_s, QJsonObject{{u"Default"_s, u"0380e03b-4ce8-471b-a475-8d5bdde8c490"_s}, {u"Pages"_s, QJsonArray{PageB, PageA}}}}})},
             {folder(PageA) + "manifest.json"_L1, page({{u"0,0"_s, builtIn(u"page.previous"_s)}})},
@@ -169,7 +178,8 @@ private Q_SLOTS:
                 {u"7,3"_s, builtIn(u"profile.openchild"_s, {{u"ProfileUUID"_s, Folder}}, look)},
                 {u"1,0"_s, builtIn(u"system.text"_s, {{u"pastedText"_s, u"/h1"_s}, {u"isSendingEnter"_s, true}})},
                 {u"2,0"_s, builtIn(u"system.open"_s, {{u"path"_s, u"\"C:\\Program Files\\a.exe\""_s}})},
-                {u"3,0"_s, builtIn(u"multiactions.routine"_s)},
+                {u"3,0"_s, multi},
+                {u"6,0"_s, builtIn(u"keys.logic"_s)},
                 {u"4,0"_s, action(u"org.example.thing"_s, {{u"value"_s, 5}})},
                 {u"8,0"_s, builtIn(u"page.next"_s)},
             })},
@@ -183,13 +193,21 @@ private Q_SLOTS:
         QCOMPARE(profile.name, u"Work"_s);
         QCOMPARE(profile.pageOrder().size(), 2);
         QCOMPARE(profile.pages.size(), 3);
-        QCOMPARE(result.keys, 8);
+        QCOMPARE(result.keys, 9);
         QCOMPARE(result.outside, 1);
-        QCOMPARE(result.unsupported, (QMap<QString, int>{{u"routine"_s, 1}}));
-        QCOMPARE(result.plugins, (QMap<QString, int>{{u"thing"_s, 1}}));
+        QCOMPARE(result.unsupported, (QMap<QString, int>{{u"logic"_s, 1}}));
+        QCOMPARE(result.plugins, (QMap<QString, int>{{u"thing"_s, 2}}));
 
         const Page &first = *profile.page(profile.pageOrder().at(0));
         QCOMPARE(first.keys[1].action, u"kachel.text"_s);
+        const ActionInstance made = first.keys[3];
+        QCOMPARE(made.action, CoreActions::MultiSwitch);
+        QCOMPARE(made.steps.size(), 3);
+        QCOMPARE(made.steps[0].action, u"org.example.thing"_s);
+        QCOMPARE(made.steps[1].settings["duration"_L1].toInt(), 250);
+        QCOMPARE(made.steps[2].action, u"kachel.website"_s);
+        QCOMPARE(made.steps[2].lane, 1);
+        QCOMPARE(made.steps[2].state, 0);
         QCOMPARE(first.keys[1].settings, (QJsonObject{{u"text"_s, u"/h1"_s}, {u"enter"_s, true}}));
         QCOMPARE(first.keys[2].settings["path"_L1].toString(), u"C:\\Program Files\\a.exe"_s);
         QCOMPARE(first.keys[4].action, u"org.example.thing"_s);

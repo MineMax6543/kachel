@@ -6,6 +6,7 @@
 
 #![allow(clippy::result_large_err)] // errors are rare here, and passed on only once or twice
 
+mod apps;
 mod archive;
 mod bridge;
 mod bundle;

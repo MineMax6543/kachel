@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Drives the real window with simulated input. Set KACHEL_SHOTS to a folder to get screenshots.
 #include "actions/deckactions.h"
+#include "actions/multiactions.h"
 #include "core/coreactions.h"
 #include "core/deckmanager.h"
 #include "device/fakedevice.h"
@@ -8,6 +9,7 @@
 #include "kde/desktopactions.h"
 #include "kde/mediaactions.h"
 #include "kde/systemactions.h"
+#include "kde/timeractions.h"
 #include "statistics.h"
 #include "pluginhost/pluginhost.h"
 #include "ui/app.h"
@@ -109,8 +111,21 @@ class TestUi : public QObject
         return target ? target->mapToScene(QPointF(target->width() / 2, target->height() / 2)).toPoint() : QPoint();
     }
 
+    /** Scrolls the list to an action, which does not exist as an item before. */
+    void reveal(const QString &name)
+    {
+        const ActionListModel *actions = controller->actions();
+        for (int row = 0; row < actions->rowCount(); ++row) {
+            if (name == "action:"_L1 + actions->index(row).data(ActionListModel::UuidRole).toString()) {
+                constexpr int Contain = 4;
+                QMetaObject::invokeMethod(item(u"actionList"_s), "positionViewAtIndex", Q_ARG(int, row), Q_ARG(int, Contain));
+            }
+        }
+    }
+
     void drag(const QString &from, const QString &to)
     {
+        reveal(from);
         QTest::qWait(50); // until nothing moves any more
         const QPoint start = center(from);
         const QPoint end = center(to);
@@ -209,9 +224,11 @@ private Q_SLOTS:
         store = std::make_unique<ProfileStore>(dir->path());
         registry = std::make_unique<ActionRegistry>();
         registry->add(std::make_unique<DeckActions>());
+        registry->add(std::make_unique<MultiActions>());
         registry->add(std::make_unique<DesktopActions>(dir->filePath(u"token"_s)));
         registry->add(std::make_unique<MediaActions>(&mixer));
         registry->add(std::make_unique<SystemActions>());
+        registry->add(std::make_unique<TimerActions>());
         Desktop::setMixer(&mixer);
         plugins = std::make_unique<PluginHost>(registry.get(), PluginHost::Paths{dir->filePath(u"plugins"_s), dir->filePath(u"settings"_s), dir->filePath(u"logs"_s), QString()});
         decks = std::make_unique<DeckManager>(store.get(), registry.get());
@@ -360,6 +377,10 @@ private Q_SLOTS:
         QTRY_VERIFY(!options().carousel);
         click(u"resumeSwitch"_s);
         QTRY_VERIFY(options().resume);
+        click(u"pageKeysSwitch"_s);
+        QTRY_VERIFY(!options().pageKeys);
+        click(u"defaultSwitch"_s);
+        QTRY_COMPARE(deck()->defaultProfile(), id);
         click(u"ownBrightnessSwitch"_s);
         QTRY_COMPARE(options().brightness, controller->brightness());
         QTest::qWait(300);
@@ -377,6 +398,93 @@ private Q_SLOTS:
         QVERIFY(!item(u"ownBrightnessSwitch"_s)->property("checked").toBool());
         QCOMPARE(options(), ProfileOptions());
         QVERIFY(controller->profileId() != id);
+    }
+
+    void multiActions()
+    {
+        decks->addVirtualDeck();
+        KeyEditor *editor = controller->editor();
+        const auto names = [&](int lane) {
+            QStringList names;
+            const auto steps = editor->lanes().at(lane).toMap()["steps"_L1].toList();
+            for (const QVariant &step : steps) {
+                names.append(step.toMap()["name"_L1].toString());
+            }
+            return names;
+        };
+        drag(u"action:kachel.keylogic"_s, u"key2"_s);
+        QVERIFY(deck()->instance(2));
+        click(u"editSteps"_s);
+        QVERIFY(editor->stepsOpen());
+        QCOMPARE(editor->lanes().size(), 3);
+        QVERIFY(!item(u"deckGrid"_s)->isVisible());
+        drag(u"action:kachel.website"_s, u"lane0"_s);
+        QCOMPARE(names(0), QStringList{u"Open Website"_s});
+        QCOMPARE(editor->step(), deck()->instance(2)->steps[0].context);
+        click(u"urlField"_s);
+        type(u"kde.org"_s);
+        QCOMPARE(deck()->instance(2)->steps[0].settings["url"_L1].toString(), u"kde.org"_s);
+        QVERIFY(deck()->instance(2)->settings.isEmpty());
+        drag(u"action:kachel.command"_s, u"step0:0"_s); // before the other one
+        QCOMPARE(names(0), (QStringList{u"Run Command"_s, u"Open Website"_s}));
+        drag(u"action:kachel.hotkey.switch"_s, u"lane2"_s);
+        QCOMPARE(names(2), QStringList{u"Hotkey Switch"_s});
+        QVERIFY(item(u"stateBox"_s)->isVisible());
+        drag(u"step0:0"_s, u"lane1"_s);
+        QCOMPARE(names(1), QStringList{u"Run Command"_s});
+        QCOMPARE(names(0), QStringList{u"Open Website"_s});
+        click(u"addDelay0"_s);
+        QCOMPARE(names(0).size(), 2);
+        QVERIFY(item(u"delayBox"_s));
+        shot(u"key-logic"_s);
+        drag(u"step0:1"_s, u"step0:0"_s);
+        QCOMPARE(names(0).last(), u"Open Website"_s);
+        // What does not fit is refused.
+        const auto before = deck()->instance(2)->steps.size();
+        drag(u"action:kachel.folder"_s, u"lane1"_s);
+        QCOMPARE(deck()->instance(2)->steps.size(), before);
+
+        click(u"step0:0"_s);
+        QTest::keyClick(window, Qt::Key_Delete);
+        QCOMPARE(names(0), QStringList{u"Open Website"_s});
+        QCOMPARE(editor->step(), QString());
+        QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(names(0).size(), 2);
+        click(u"closeSteps"_s);
+        QVERIFY(!editor->stepsOpen());
+        QVERIFY(item(u"deckGrid"_s)->isVisible());
+        QCOMPARE(editor->key(), 2);
+        QTest::mouseDClick(window, Qt::LeftButton, {}, center(u"key2"_s));
+        QTRY_VERIFY(editor->stepsOpen());
+        // Leaves with the page.
+        controller->addPage();
+        QVERIFY(!editor->stepsOpen());
+        QTest::qWait(300); // the picture of the refusal fades
+    }
+
+    void undoAndRedo()
+    {
+        decks->addVirtualDeck();
+        QVERIFY(!item(u"undoButton"_s)->isEnabled());
+        drag(u"action:kachel.timer"_s, u"key4"_s);
+        shot(u"timer"_s);
+        click(u"titleField"_s);
+        type(u"tea"_s);
+        QCOMPARE(deck()->instance(4)->appearance.first().title, u"tea"_s);
+        // The text field undoes its own changes first, the rest is up to the deck.
+        QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(deck()->instance(4)->appearance.first().title, QString());
+        type(u"milk"_s);
+        click(u"key4"_s);
+        click(u"undoButton"_s);
+        QCOMPARE(deck()->instance(4)->appearance.first().title, QString());
+        QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+        QVERIFY(!deck()->instance(4));
+        QVERIFY(!deck()->canUndo());
+        click(u"redoButton"_s);
+        QVERIFY(deck()->instance(4));
+        QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(deck()->instance(4)->appearance.first().title, u"milk"_s);
     }
 
     void folders()
@@ -849,7 +957,7 @@ private Q_SLOTS:
         actions->setFilterText(u"cpu load"_s);
         QCOMPARE(actions->rowCount(), 0);
         actions->setFilterText(u"hotkey"_s); // opens what it finds
-        QCOMPARE(actions->rowCount(), 2);
+        QCOMPARE(actions->rowCount(), 3);
         actions->setFilterText({});
         QCOMPARE(actions->rowCount(), backends.size() + 3);
         click(u"category:kachel.media"_s);

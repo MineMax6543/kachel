@@ -42,6 +42,12 @@ DeckController::DeckController(std::unique_ptr<DeckDevice> device, ProfileStore 
     m_saveTimer.setInterval(500ms);
     connect(&m_saveTimer, &QTimer::timeout, this, &DeckController::saveNow);
 
+    m_clock.start();
+    m_animations.setMaxCost(96 * 1024); // in KiB
+    m_frameTimer.setSingleShot(true);
+    m_frameTimer.setTimerType(Qt::PreciseTimer);
+    connect(&m_frameTimer, &QTimer::timeout, this, &DeckController::showNextFrames);
+
     m_idleTimer.setSingleShot(true);
     connect(&m_idleTimer, &QTimer::timeout, this, [this] {
         setIdle(true);
@@ -72,7 +78,7 @@ DeckController::DeckController(std::unique_ptr<DeckDevice> device, ProfileStore 
 
 DeckController::~DeckController()
 {
-    m_core->hide_page();
+    m_core->close();
     run();
     saveNow();
     if (isAsleep()) {
@@ -92,7 +98,7 @@ void DeckController::attach(ActionBackend *backend)
             return;
         }
         // Decoded once here at twice the key size, because the source text can be large.
-        const QImage decoded = ImageLoader::load(backend->resolveImage(image), m_device->keyPixels() * 2);
+        const Animation decoded = ImageLoader::loadAnimation(backend->resolveImage(image), m_device->keyPixels() * 2);
         for (const int i : target.states) {
             m_images[context][i] = decoded;
         }
@@ -180,7 +186,18 @@ void DeckController::carryOut(const core::Effect &effect)
             run();
         });
         break;
+    case core::EffectKind::ProceedLater:
+        QTimer::singleShot(std::chrono::milliseconds(effect.value), Qt::PreciseTimer, this, [this, id = effect.context] {
+            m_core->proceed(id);
+            run();
+        });
+        break;
+    case core::EffectKind::HistoryChanged:
+        Q_EMIT historyChanged();
+        break;
     case core::EffectKind::ShowScreensaver:
+        m_playing.clear(); // starts again when all keys are drawn
+        m_frameTimer.stop();
         m_device->setScreenImage(ImageLoader::loadPhoto(text(effect.context), m_device->screenSize()));
         break;
     case core::EffectKind::HideScreensaver:
@@ -215,10 +232,81 @@ void DeckController::carryOut(const core::Effect &effect)
 
 void DeckController::draw(int key)
 {
+    animate(key);
     if (!m_core->is_asleep()) { // all keys are drawn again when it wakes up
         m_device->setKeyImage(key, render(key, m_device->keyPixels()));
     }
     Q_EMIT keyUpdated(key);
+}
+
+const Animation *DeckController::chosenPicture(const QString &reference) const
+{
+    if (reference.isEmpty() || reference.startsWith("icon:"_L1)) {
+        return nullptr; // icons change with the theme
+    }
+    if (const Animation *known = m_animations.object(reference)) {
+        return known;
+    }
+    const auto loaded = new Animation(ImageLoader::loadAnimation(reference, m_device->keyPixels() * 2));
+    qint64 bytes = 1;
+    for (const Animation::Frame &frame : std::as_const(loaded->frames)) {
+        bytes += frame.image.sizeInBytes();
+    }
+    const qint64 cost = std::min<qint64>(bytes / 1024 + 1, m_animations.maxCost()); // or it would be refused
+    m_animations.insert(reference, loaded, cost);
+    return loaded;
+}
+
+void DeckController::animate(int key)
+{
+    const core::Look look = m_core->look(key);
+    Animation animation;
+    if (look.occupied && !m_core->is_asleep()) {
+        const Animation *chosen = chosenPicture(text(look.image));
+        animation = chosen && !chosen->frames.isEmpty() ? *chosen : m_images.value(text(look.context)).value(look.state);
+    }
+    if (!animation.isAnimated()) {
+        m_playing.remove(key);
+    } else if (Playback &playback = m_playing[key]; playback.animation.frames.size() != animation.frames.size() || playback.animation.image().cacheKey() != animation.image().cacheKey()) {
+        playback = {.animation = animation, .frame = 0, .next = m_clock.elapsed() + animation.frames.first().duration};
+    }
+    waitForFrame();
+}
+
+void DeckController::waitForFrame()
+{
+    const auto next = std::ranges::min_element(m_playing, {}, &Playback::next);
+    if (next == m_playing.end()) {
+        m_frameTimer.stop();
+    } else {
+        m_frameTimer.start(int(std::max<qint64>(next->next - m_clock.elapsed(), 0)));
+    }
+}
+
+void DeckController::showNextFrames()
+{
+    const qint64 now = m_clock.elapsed();
+    QList<int> changed;
+    for (auto it = m_playing.begin(); it != m_playing.end(); ++it) {
+        if (it->next <= now) {
+            it->frame = (it->frame + 1) % it->animation.frames.size();
+            // Does not try to catch up after a break.
+            it->next = now + it->animation.frames.at(it->frame).duration;
+            changed.append(it.key());
+        }
+    }
+    for (const int key : std::as_const(changed)) {
+        m_device->setKeyImage(key, render(key, m_device->keyPixels()));
+        if (m_watched) {
+            Q_EMIT frameShown(key);
+        }
+    }
+    waitForFrame();
+}
+
+void DeckController::setWatched(bool watched)
+{
+    m_watched = watched;
 }
 
 QImage DeckController::render(int key, int pixels) const
@@ -233,9 +321,15 @@ QImage DeckController::render(int key, int pixels) const
     drawn.overlay = KeyRenderer::Overlay(look.overlay);
     drawn.pressed = look.pressed;
     // The user's choice wins over what the action sends, which wins over the action's default.
-    drawn.image = ImageLoader::load(text(look.image), pixels);
+    if (const auto playing = m_playing.constFind(key); playing != m_playing.cend()) {
+        drawn.image = playing->animation.image(playing->frame);
+    } else if (const Animation *chosen = chosenPicture(text(look.image))) {
+        drawn.image = chosen->image();
+    } else {
+        drawn.image = ImageLoader::load(text(look.image), pixels);
+    }
     if (drawn.image.isNull()) {
-        drawn.image = m_images.value(text(look.context)).value(look.state);
+        drawn.image = m_images.value(text(look.context)).value(look.state).image();
     }
     if (const auto *entry = m_registry->find(text(look.action)); entry && drawn.image.isNull()) {
         drawn.image = ImageLoader::load(entry->backend->resolveImage(text(look.default_image)), pixels);
@@ -491,7 +585,72 @@ void DeckController::setAppearance(int key, int state, const KeyAppearance &appe
 
 void DeckController::setSettings(int key, const QJsonObject &settings)
 {
-    core::controller_set_settings(*m_core, key, Bridge::json(settings));
+    if (const ActionInstance *changed = instance(key)) {
+        setSettings(QString(changed->context), settings);
+    }
+}
+
+void DeckController::setSettings(const QString &context, const QJsonObject &settings)
+{
+    core::controller_set_settings(*m_core, text(context), Bridge::json(settings));
+    run();
+}
+
+QString DeckController::addStep(const QString &parent, int lane, const QString &action)
+{
+    const QString context = text(m_core->add_step(text(parent), lane, text(action)));
+    run();
+    return context;
+}
+
+void DeckController::moveStep(const QString &context, int lane, int position)
+{
+    m_core->move_step(text(context), lane, position);
+    run();
+}
+
+void DeckController::removeStep(const QString &context)
+{
+    m_core->remove_step(text(context));
+    run();
+}
+
+void DeckController::setStepState(const QString &context, int state)
+{
+    m_core->set_step_state(text(context), state);
+    run();
+}
+
+bool DeckController::canUndo() const
+{
+    return m_core->can_undo();
+}
+
+bool DeckController::canRedo() const
+{
+    return m_core->can_redo();
+}
+
+void DeckController::undo()
+{
+    m_core->undo();
+    run();
+}
+
+void DeckController::redo()
+{
+    m_core->redo();
+    run();
+}
+
+QString DeckController::defaultProfile() const
+{
+    return text(m_core->default_profile());
+}
+
+void DeckController::setDefaultProfile(const QString &id)
+{
+    m_core->set_default_profile(text(id));
     run();
 }
 

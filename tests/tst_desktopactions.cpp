@@ -352,6 +352,17 @@ private Q_SLOTS:
         QCOMPARE(plasma->portal.sessions, 1);
     }
 
+    void hotkeySwitch()
+    {
+        ActionEvent key = event(DesktopActions::HotkeySwitch, {{u"keys"_s, u"A"_s}, {u"keys2"_s, u"B"_s}});
+        actions->keyDown(key);
+        actions->keyUp(key);
+        key.state = 1;
+        actions->keyDown(key);
+        actions->keyUp(key);
+        QTRY_COMPARE(keys(), (QStringList{u"+61"_s, u"-61"_s, u"+62"_s, u"-62"_s}));
+    }
+
     void permissionIsRemembered()
     {
         press(DesktopActions::Hotkey, {{u"keys"_s, u"A"_s}});

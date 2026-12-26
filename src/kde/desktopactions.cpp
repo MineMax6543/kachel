@@ -38,6 +38,12 @@ QUrl fileUrl(const QString &text)
     return QUrl::fromUserInput(text, QDir::homePath(), QUrl::AssumeLocalFile);
 }
 
+/** The key combination for a state. A plain hotkey has only the first. */
+QKeySequence keysOf(const QJsonObject &settings, int state)
+{
+    return QKeySequence::fromString(settings[state == 1 ? "keys2"_L1 : "keys"_L1].toString(), QKeySequence::PortableText);
+}
+
 }
 
 DesktopActions::DesktopActions(const QString &keyToken, QObject *parent)
@@ -74,12 +80,16 @@ QString DesktopActions::categoryIcon() const
 
 QList<ActionDefinition> DesktopActions::actions() const
 {
+    ActionDefinition hotkeys = define(HotkeySwitch, i18n("Hotkey Switch"), u"tabler-arrows-exchange"_s, i18n("Changes between two key combinations with every press"));
+    hotkeys.states[0].name = i18nc("state of a key", "First hotkey is next");
+    hotkeys.states.append(StateDefinition{.image = hotkeys.icon, .name = i18nc("state of a key", "Second hotkey is next")});
     return {
         define(LaunchApp, i18n("Start App"), u"tabler-apps"_s, i18n("Starts an app or a Steam game")),
         define(OpenFile, i18n("Open File or Folder"), u"tabler-file"_s, i18n("Opens a file or folder with its usual app")),
         define(OpenWebsite, i18n("Open Website"), u"tabler-world"_s, i18n("Opens an address in the browser")),
         define(RunCommand, i18n("Run Command"), u"tabler-terminal-2"_s, i18n("Runs a command line in the background")),
         define(Hotkey, i18n("Hotkey"), u"tabler-keyboard"_s, i18n("Presses a key combination in the app in front, for as long as you hold the key")),
+        hotkeys,
         define(TypeText, i18n("Type Text"), u"tabler-cursor-text"_s, i18n("Types a text into the app in front")),
         define(KdeShortcut, i18n("KDE Shortcut"), u"tabler-command"_s, i18n("Does what a global shortcut does, even if no key is assigned to it")),
         define(VirtualDesktop, i18n("Virtual Desktop"), u"tabler-layout-dashboard"_s, i18n("Changes to another virtual desktop")),
@@ -95,6 +105,7 @@ QUrl DesktopActions::settingsComponent(const QString &action) const
         {OpenWebsite, u"Website"_s},
         {RunCommand, u"Command"_s},
         {Hotkey, u"Hotkey"_s},
+        {HotkeySwitch, u"HotkeySwitch"_s},
         {TypeText, u"Text"_s},
         {KdeShortcut, u"KdeShortcut"_s},
         {VirtualDesktop, u"VirtualDesktop"_s},
@@ -131,7 +142,12 @@ void DesktopActions::refresh(const ActionEvent &event)
             title = url.fileName();
         }
     } else if (event.action == Hotkey) {
-        title = QKeySequence::fromString(event.settings["keys"_L1].toString(), QKeySequence::PortableText).toString(QKeySequence::NativeText);
+        title = keysOf(event.settings, 0).toString(QKeySequence::NativeText);
+    } else if (event.action == HotkeySwitch) {
+        for (const int state : {0, 1}) {
+            Q_EMIT titleRequested(event.context, keysOf(event.settings, state).toString(QKeySequence::NativeText), state);
+        }
+        return;
     } else if (event.action == KdeShortcut) {
         title = event.settings["name"_L1].toString();
     } else if (event.action == VirtualDesktop || event.action == Activity) {
@@ -213,8 +229,8 @@ void DesktopActions::keyDown(const ActionEvent &event)
         auto *job = new KIO::CommandLauncherJob(u"/bin/sh"_s, {u"-c"_s, command});
         job->setWorkingDirectory(QDir::homePath());
         start(job);
-    } else if (event.action == Hotkey) {
-        const QList<int> keys = KeySender::keysyms(QKeySequence::fromString(event.settings["keys"_L1].toString(), QKeySequence::PortableText));
+    } else if (event.action == Hotkey || event.action == HotkeySwitch) {
+        const QList<int> keys = KeySender::keysyms(keysOf(event.settings, event.action == HotkeySwitch ? event.state : 0));
         if (keys.isEmpty()) {
             alert();
             return;

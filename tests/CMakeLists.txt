@@ -51,6 +51,7 @@ kachel_bus_test(tst_activewindow kachelkde)
 kachel_bus_test(tst_idlewatch kachelkde)
 kachel_bus_test(tst_desktopactions kachelkde PkgConfig::Xkbcommon)
 kachel_bus_test(tst_mediaactions kachelkde Qt6::Network)
+kachel_bus_test(tst_timeractions kachelkde)
 kachel_bus_test(tst_systemactions kachelkde Qt6::Qml KF6::I18n KSysGuard::Sensors)
 target_sources(tst_systemactions PRIVATE ${PROJECT_SOURCE_DIR}/src/ui/sensormodel.cpp)
 

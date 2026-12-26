@@ -2,14 +2,15 @@
 #pragma once
 
 #include "core/actionbackend.h"
+#include "core/coreactions.h"
 
 /** Built-in actions that control the deck itself: folders, pages, profiles, brightness. */
 class DeckActions : public ActionBackend
 {
     Q_OBJECT
 public:
-    static constexpr QLatin1StringView NextPage{"kachel.page.next"};
-    static constexpr QLatin1StringView PreviousPage{"kachel.page.previous"};
+    static constexpr QLatin1StringView NextPage = CoreActions::NextPage;
+    static constexpr QLatin1StringView PreviousPage = CoreActions::PreviousPage;
     static constexpr QLatin1StringView SwitchProfile{"kachel.profile.switch"};
     static constexpr QLatin1StringView Brightness{"kachel.brightness"};
 

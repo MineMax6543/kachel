@@ -23,6 +23,9 @@ void KeyGridModel::setDeck(DeckController *deck)
         connect(deck, &DeckController::keyUpdated, this, [this](int key) {
             Q_EMIT dataChanged(index(key), index(key));
         });
+        connect(deck, &DeckController::frameShown, this, [this](int key) {
+            Q_EMIT dataChanged(index(key), index(key), {ImageRole});
+        });
     }
     endResetModel();
     Q_EMIT layoutSizeChanged();
@@ -63,6 +66,8 @@ QVariant KeyGridModel::data(const QModelIndex &index, int role) const
     }
     case FolderRole:
         return instance && instance->action == CoreActions::Folder;
+    case StepsRole:
+        return instance && CoreActions::lanes(instance->action) > 0;
     default:
         return {};
     }
@@ -70,5 +75,5 @@ QVariant KeyGridModel::data(const QModelIndex &index, int role) const
 
 QHash<int, QByteArray> KeyGridModel::roleNames() const
 {
-    return {{ImageRole, "image"}, {OccupiedRole, "occupied"}, {NameRole, "name"}, {FolderRole, "isFolder"}};
+    return {{ImageRole, "image"}, {OccupiedRole, "occupied"}, {NameRole, "name"}, {FolderRole, "isFolder"}, {StepsRole, "hasSteps"}};
 }

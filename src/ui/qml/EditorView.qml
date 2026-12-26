@@ -78,12 +78,29 @@ Item {
                         bottomMargin: Kirigami.Units.largeSpacing
                     }
                     dragItem: dragItem
+                    visible: !App.editor.stepsOpen
                     onRemoveRequested: key => root.removeKey(key)
+                }
+
+                StepsView {
+                    id: stepsView
+
+                    anchors {
+                        top: header.bottom
+                        bottom: parent.bottom
+                        margins: Kirigami.Units.gridUnit
+                        topMargin: Kirigami.Units.largeSpacing
+                    }
+                    x: header.x
+                    width: header.width
+                    visible: App.editor.stepsOpen
+                    dragItem: dragItem
                 }
 
                 PageBar {
                     id: pageBar
 
+                    visible: !App.editor.stepsOpen
                     anchors {
                         horizontalCenter: parent.horizontalCenter
                         bottom: parent.bottom
@@ -95,7 +112,7 @@ Item {
             KeyInspector {
                 QQC2.SplitView.preferredHeight: Kirigami.Units.gridUnit * 16
                 QQC2.SplitView.minimumHeight: Kirigami.Units.gridUnit * 9
-                onRemoveRequested: root.removeKey(App.editor.key)
+                onRemoveRequested: App.editor.step.length > 0 ? App.editor.removeStep(App.editor.step) : root.removeKey(App.editor.key)
             }
         }
 
@@ -108,6 +125,7 @@ Item {
             Layout.fillHeight: true
             Layout.preferredWidth: Kirigami.Units.gridUnit * 16
             dragItem: dragItem
+            onStepRequested: action => stepsView.add(action)
         }
     }
 

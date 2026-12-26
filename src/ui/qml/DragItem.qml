@@ -10,12 +10,20 @@ Item {
 
     property string action
     property int fromKey: -1
+    /** The context of the step that is moved. */
+    property string step
 
     function begin(image: var, action: string, fromKey: int): void {
         root.action = action;
         root.fromKey = fromKey;
+        root.step = "";
         picture.image = image;
         Drag.active = true;
+    }
+
+    function beginStep(image: var, context: string): void {
+        begin(image, "", -1);
+        step = context;
     }
 
     function moveTo(scenePosition: point): void {

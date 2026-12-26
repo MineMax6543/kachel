@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "actions/deckactions.h"
+#include "actions/multiactions.h"
 #include "core/coreactions.h"
 #include "core/deckcontroller.h"
 #include "device/fakedevice.h"
+#include "movinggif.h"
 
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -86,6 +88,7 @@ private Q_SLOTS:
         store = std::make_unique<ProfileStore>(dir->path());
         registry = std::make_unique<ActionRegistry>();
         registry->add(std::make_unique<DeckActions>());
+        registry->add(std::make_unique<MultiActions>());
         backend = static_cast<RecordingBackend *>(registry->add(std::make_unique<RecordingBackend>()));
         open();
     }
@@ -123,6 +126,118 @@ private Q_SLOTS:
         tap(0);
         QCOMPARE(deck->instance(0)->state, 0);
         QCOMPARE(device->keyImage(0), off);
+    }
+
+    void steps()
+    {
+        deck->assign(0, CoreActions::MultiSwitch);
+        const QString parent = deck->instance(0)->context;
+        const QString plain = deck->addStep(parent, 0, u"t.plain"_s);
+        const QString pause = deck->addStep(parent, 0, CoreActions::Delay);
+        const QString toggle = deck->addStep(parent, 1, u"t.toggle"_s);
+        QVERIFY(!plain.isEmpty() && !pause.isEmpty() && !toggle.isEmpty());
+        QVERIFY(deck->addStep(parent, 0, CoreActions::Multi).isEmpty());
+        deck->setSettings(plain, {{u"a"_s, 7}});
+        deck->setSettings(pause, {{u"duration"_s, 200}});
+        deck->setStepState(toggle, 1);
+        deck->moveStep(pause, 0, 0);
+        deck->saveNow();
+        open(); // everything has to survive the way through both languages
+        const ActionInstance *key = deck->instance(0);
+        QCOMPARE(key->steps.size(), 3);
+        QCOMPARE(key->steps[0].context, pause);
+        QCOMPARE(key->steps[1].settings["a"_L1].toInt(), 7);
+        QCOMPARE(key->steps[2].lane, 1);
+        QCOMPARE(key->steps[2].state, 1);
+        QVERIFY(deck->find(toggle)->inMulti);
+
+        backend->log.clear();
+        QElapsedTimer time;
+        time.start();
+        tap(0);
+        QCOMPARE(deck->instance(0)->state, 1);
+        QVERIFY(backend->log.isEmpty());
+        QTRY_COMPARE(backend->log, (QStringList{u"down 0"_s, u"up 0"_s}));
+        QVERIFY2(time.elapsed() >= 240, qPrintable(QString::number(time.elapsed())));
+        QTest::qWait(100);
+        tap(0);
+        QTRY_COMPARE(backend->log.sliced(2), (QStringList{u"down 1"_s, u"up 1"_s}));
+        // Ends in the middle without leaving a key pressed.
+        tap(0);
+        QTest::qWait(100);
+        tap(0);
+        deck.reset();
+        QCOMPARE(backend->log.count(u"down 0"_s) + backend->log.count(u"down 1"_s), backend->log.count(u"up 0"_s) + backend->log.count(u"up 1"_s));
+    }
+
+    void animatedKeys()
+    {
+        const QString file = dir->filePath(u"moving.gif"_s);
+        QFile moving(file);
+        QVERIFY(moving.open(QIODevice::WriteOnly) && moving.write(QByteArray::fromBase64(MovingGif)) > 0);
+        moving.close();
+        deck->assign(0, u"t.plain"_s);
+        deck->assign(1, u"t.plain"_s);
+        const auto color = [&](int key) {
+            return device->keyImage(key).pixelColor(48, 48);
+        };
+        QSignalSpy frames(deck.get(), &DeckController::frameShown);
+        QSignalSpy updates(deck.get(), &DeckController::keyUpdated);
+        KeyAppearance look;
+        look.image = file;
+        deck->setAppearance(0, 0, look);
+        QCOMPARE(color(0), QColor(Qt::red));
+        updates.clear();
+        for (const Qt::GlobalColor next : {Qt::blue, Qt::yellow, Qt::red, Qt::blue}) {
+            QTRY_COMPARE(color(0), QColor(next));
+        }
+        QCOMPARE(updates.size(), 0); // would make the editor read everything again
+        QCOMPARE(frames.size(), 0);
+        deck->setWatched(true);
+        QTRY_VERIFY(frames.size() > 2);
+
+        // The same from an action, and not while the key is out of sight.
+        Q_EMIT backend->imageRequested(deck->instance(1)->context, u"data:image/gif;base64,"_s + QString::fromLatin1(MovingGif), -1);
+        QTRY_COMPARE(color(1), QColor(Qt::yellow));
+        deck->addPage();
+        frames.clear();
+        QTest::qWait(300);
+        QCOMPARE(frames.size(), 0);
+        QCOMPARE(color(0), QColor(Qt::black));
+        deck->turnPage(-1);
+        QTRY_VERIFY(frames.size() > 2);
+        deck->setScreensaver({.minutes = 1});
+        deck->previewScreensaver();
+        QVERIFY(deck->isAsleep());
+        frames.clear();
+        QTest::qWait(300);
+        QCOMPARE(frames.size(), 0);
+        device->press(5); // wakes it
+        QTRY_VERIFY(frames.size() > 2);
+        deck->setAppearance(0, 0, {});
+        Q_EMIT backend->imageRequested(deck->instance(1)->context, {}, -1);
+        QTest::qWait(50);
+        frames.clear();
+        QTest::qWait(300);
+        QCOMPARE(frames.size(), 0);
+    }
+
+    void undo()
+    {
+        QSignalSpy changed(deck.get(), &DeckController::historyChanged);
+        QVERIFY(!deck->canUndo());
+        deck->assign(0, u"t.plain"_s);
+        QVERIFY(deck->canUndo() && changed.size() == 1);
+        const QImage before = device->keyImage(0);
+        deck->setAppearance(0, 0, {.title = u"Hello"_s, .image = {}, .style = {}});
+        QVERIFY(device->keyImage(0) != before);
+        deck->undo();
+        QCOMPARE(device->keyImage(0), before);
+        deck->undo();
+        QVERIFY(!deck->instance(0) && !deck->canUndo() && deck->canRedo());
+        deck->redo();
+        deck->redo();
+        QCOMPARE(deck->instance(0)->appearance[0].title, u"Hello"_s);
     }
 
     void moveSwapsAndTellsPositions()

@@ -34,6 +34,7 @@ struct ActionEvent {
     QJsonObject resources; ///< files the action refers to, by a name of its choice
     QString title; ///< as typed by the user, may be empty
     TitleStyle style;
+    bool inMulti = false; ///< a step of a multi-action, with the state that the user wants
     DeckNavigator *deck = nullptr; ///< valid only during the call
 };
 

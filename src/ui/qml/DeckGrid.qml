@@ -54,7 +54,7 @@ Item {
             } else if (event.matches(StandardKey.Paste) && App.canPaste && App.editor.key >= 0) {
                 App.pasteKey(App.editor.key);
             } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                App.openFolder(App.editor.key);
+                App.openKey(App.editor.key);
             } else if (event.key === Qt.Key_Backspace && App.inFolder) {
                 App.leaveFolder();
             } else {
@@ -71,6 +71,7 @@ Item {
             required property bool occupied
             required property string name
             required property bool isFolder
+            required property bool hasSteps
 
             readonly property bool selected: GridView.isCurrentItem
 
@@ -119,7 +120,7 @@ Item {
                 }
                 onDoubleTapped: (point, button) => {
                     if (button === Qt.LeftButton) {
-                        App.openFolder(cell.index);
+                        App.openKey(cell.index);
                     }
                 }
             }
@@ -162,11 +163,11 @@ Item {
                 id: menu
 
                 QQC2.MenuItem {
-                    text: i18nc("@action:inmenu", "Open Folder")
-                    icon.name: "tabler-folder-open"
-                    visible: cell.isFolder
+                    text: cell.isFolder ? i18nc("@action:inmenu", "Open Folder") : i18nc("@action:inmenu", "Edit Actions")
+                    icon.name: cell.isFolder ? "tabler-folder-open" : "tabler-list-check"
+                    visible: cell.isFolder || cell.hasSteps
                     height: visible ? implicitHeight : 0
-                    onTriggered: App.openFolder(cell.index)
+                    onTriggered: App.openKey(cell.index)
                 }
                 QQC2.MenuItem {
                     text: i18nc("@action:inmenu", "Copy")

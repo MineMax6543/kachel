@@ -5,6 +5,7 @@
 #include <KIconEngine>
 #include <KIconLoader>
 
+#include <QBuffer>
 #include <QFile>
 #include <QFileInfo>
 #include <QIcon>
@@ -15,6 +16,7 @@
 #include <cairo.h>
 #include <librsvg/rsvg.h>
 
+#include <algorithm>
 #include <memory>
 
 using namespace Qt::StringLiterals;
@@ -22,6 +24,8 @@ using namespace Qt::StringLiterals;
 namespace
 {
 constexpr qint64 MaxFileSize = 32 * 1024 * 1024;
+constexpr qsizetype MaxFrames = 300;
+constexpr int ShortestFrame = 50;
 
 QImage square(int pixels)
 {
@@ -129,6 +133,23 @@ QByteArray decodeDataUri(const QString &uri)
 }
 }
 
+/** The content that a reference to anything but an icon stands for. */
+static QByteArray read(const QString &reference)
+{
+    if (reference.startsWith("data:"_L1)) {
+        return decodeDataUri(reference);
+    }
+    if (reference.trimmed().startsWith(u'<')) {
+        return reference.trimmed().toUtf8();
+    }
+    const QString path = ImageLoader::resolveFile(reference.startsWith("file:"_L1) ? QUrl(reference).toLocalFile() : reference);
+    QFile file(path);
+    if (path.isEmpty() || !file.open(QIODevice::ReadOnly) || file.size() > MaxFileSize) {
+        return {};
+    }
+    return file.readAll();
+}
+
 QString ImageLoader::resolveFile(const QString &path)
 {
     if (QFileInfo(path).isFile()) {
@@ -147,21 +168,47 @@ QImage ImageLoader::load(const QString &reference, int pixels)
     if (reference.isEmpty() || pixels <= 0) {
         return {};
     }
-    if (reference.startsWith("icon:"_L1)) {
-        return themeIcon(reference.sliced(5), pixels);
+    return reference.startsWith("icon:"_L1) ? themeIcon(reference.sliced(5), pixels) : decode(read(reference), pixels);
+}
+
+Animation ImageLoader::loadAnimation(const QString &reference, int pixels)
+{
+    const auto still = [](const QImage &image) {
+        Animation animation;
+        if (!image.isNull()) {
+            animation.frames.append({.image = image});
+        }
+        return animation;
+    };
+    if (reference.isEmpty() || pixels <= 0 || reference.startsWith("icon:"_L1)) {
+        return still(load(reference, pixels));
     }
-    if (reference.startsWith("data:"_L1)) {
-        return decode(decodeDataUri(reference), pixels);
+    QByteArray data = read(reference);
+    const bool mayMove = data.startsWith("GIF8") || (data.startsWith("RIFF") && data.first(std::min<qsizetype>(data.size(), 64)).contains("ANIM"));
+    if (!mayMove) {
+        return still(decode(data, pixels));
     }
-    if (reference.trimmed().startsWith(u'<')) {
-        return decode(reference.trimmed().toUtf8(), pixels);
+    QBuffer buffer(&data);
+    QImageReader reader(&buffer);
+    Animation animation;
+    qint64 waiting = 0; // time of pictures that were skipped
+    while (animation.frames.size() < MaxFrames) {
+        const QImage frame = reader.read();
+        if (frame.isNull()) {
+            break;
+        }
+        // Like browsers do: some files ask for no pause at all and mean a normal one.
+        const int delay = reader.nextImageDelay();
+        waiting += delay <= 10 ? 100 : delay;
+        if (!animation.frames.isEmpty() && animation.frames.last().duration < ShortestFrame) {
+            // Too fast for the deck: the next picture takes the place of this one.
+            waiting += animation.frames.last().duration;
+            animation.frames.removeLast();
+        }
+        animation.frames.append({.image = fit(frame, pixels), .duration = int(std::min<qint64>(waiting, 60'000))});
+        waiting = 0;
     }
-    const QString path = resolveFile(reference.startsWith("file:"_L1) ? QUrl(reference).toLocalFile() : reference);
-    QFile file(path);
-    if (path.isEmpty() || !file.open(QIODevice::ReadOnly) || file.size() > MaxFileSize) {
-        return {};
-    }
-    return decode(file.readAll(), pixels);
+    return animation;
 }
 
 QImage ImageLoader::loadPhoto(const QString &path, const QSize &size)

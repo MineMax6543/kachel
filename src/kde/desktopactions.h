@@ -14,6 +14,7 @@ public:
     static constexpr QLatin1StringView OpenWebsite{"kachel.website"};
     static constexpr QLatin1StringView RunCommand{"kachel.command"};
     static constexpr QLatin1StringView Hotkey{"kachel.hotkey"};
+    static constexpr QLatin1StringView HotkeySwitch{"kachel.hotkey.switch"};
     static constexpr QLatin1StringView TypeText{"kachel.text"};
     static constexpr QLatin1StringView KdeShortcut{"kachel.shortcut"};
     static constexpr QLatin1StringView VirtualDesktop{"kachel.desktop"};

@@ -8,7 +8,7 @@
 //! server itself only looks at it when the owner takes it out. So once the owner has forgotten
 //! a peer, nothing of it can turn up any more.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
@@ -53,6 +53,8 @@ pub enum News {
     Output(String, Vec<u8>),
     /// The run with this ID has ended.
     Finished(String, bool),
+    /// Those of the watched apps that are running.
+    Apps(BTreeSet<String>),
     /// The timer with this number, set for a plugin, ran out.
     Timer(String, u64),
 }
@@ -270,7 +272,7 @@ impl Server {
                 }
                 None
             }
-            News::Output(..) | News::Finished(..) | News::Timer(..) => None,
+            News::Output(..) | News::Finished(..) | News::Timer(..) | News::Apps(..) => None,
         }
     }
 

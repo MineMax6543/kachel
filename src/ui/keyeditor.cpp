@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/keyeditor.h"
 
+#include "core/coreactions.h"
 #include "core/deckcontroller.h"
 #include "core/imageloader.h"
 
@@ -15,7 +16,8 @@ KeyEditor::KeyEditor(ActionRegistry *registry, ProfileStore *store, QObject *par
     , m_registry(registry)
     , m_store(store)
 {
-    connect(registry, &ActionRegistry::changed, this, &KeyEditor::changed);
+    connect(this, &KeyEditor::changed, this, &KeyEditor::imageChanged);
+    connect(registry, &ActionRegistry::changed, this, &KeyEditor::check);
     // Plugins change their keys all the time; the page must only notice when it is another one.
     connect(this, &KeyEditor::changed, this, [this] {
         const ActionInstance *current = instance();
@@ -37,23 +39,189 @@ void KeyEditor::setDeck(DeckController *deck)
     if (deck) {
         connect(deck, &DeckController::keyUpdated, this, [this](int key) {
             if (key == m_key) {
-                Q_EMIT changed();
+                check();
+            }
+        });
+        connect(deck, &DeckController::frameShown, this, [this](int key) {
+            if (key == m_key) {
+                Q_EMIT imageChanged();
             }
         });
         connect(deck, &DeckController::pageChanged, this, [this] {
             m_state = 0;
-            Q_EMIT changed();
+            closeSteps();
+            check();
         });
     }
     m_key = -1;
     m_state = 0;
+    closeSteps();
     Q_EMIT keyChanged();
     Q_EMIT changed();
 }
 
-const ActionInstance *KeyEditor::instance() const
+const ActionInstance *KeyEditor::keyInstance() const
 {
     return m_deck && m_key >= 0 ? m_deck->instance(m_key) : nullptr;
+}
+
+const ActionInstance *KeyEditor::instance() const
+{
+    const ActionInstance *key = keyInstance();
+    if (!key || m_step.isEmpty()) {
+        return key;
+    }
+    const auto step = std::ranges::find(key->steps, m_step, &ActionInstance::context);
+    return step == key->steps.end() ? key : &*step;
+}
+
+void KeyEditor::check()
+{
+    const ActionInstance *key = keyInstance();
+    if (m_stepsOpen && (!key || CoreActions::lanes(key->action) == 0)) {
+        closeSteps();
+    } else if (!m_step.isEmpty() && std::ranges::find(key->steps, m_step, &ActionInstance::context) == key->steps.end()) {
+        m_step.clear(); // deleted, for example by undoing something
+    }
+    if (m_stepsOpen) {
+        if (const QVariantList lanes = readLanes(); lanes != m_lanes) {
+            m_lanes = lanes;
+            Q_EMIT lanesChanged();
+        }
+    }
+    Q_EMIT changed();
+}
+
+void KeyEditor::closeSteps()
+{
+    m_step.clear();
+    if (m_stepsOpen) {
+        m_stepsOpen = false;
+        m_lanes.clear();
+        Q_EMIT stepsOpenChanged();
+        Q_EMIT lanesChanged();
+    }
+}
+
+bool KeyEditor::hasSteps() const
+{
+    const ActionInstance *key = keyInstance();
+    return key && CoreActions::lanes(key->action) > 0;
+}
+
+bool KeyEditor::stepsOpen() const
+{
+    return m_stepsOpen;
+}
+
+void KeyEditor::setStepsOpen(bool open)
+{
+    if (open == m_stepsOpen || (open && !hasSteps())) {
+        return;
+    }
+    if (open) {
+        m_stepsOpen = true;
+        Q_EMIT stepsOpenChanged();
+    } else {
+        closeSteps();
+    }
+    check();
+}
+
+QString KeyEditor::step() const
+{
+    return m_step;
+}
+
+void KeyEditor::setStep(const QString &context)
+{
+    if (context != m_step && m_stepsOpen) {
+        m_step = context;
+        check();
+    }
+}
+
+QVariantList KeyEditor::lanes() const
+{
+    return m_lanes;
+}
+
+QVariantList KeyEditor::readLanes() const
+{
+    const ActionInstance *key = keyInstance();
+    if (!key) {
+        return {};
+    }
+    QList<std::pair<QString, QString>> names;
+    if (key->action == CoreActions::KeyLogic) {
+        names = {{i18nc("@title what a key does", "Press"), i18n("When you press the key once")},
+                 {i18nc("@title what a key does", "Double Press"), i18n("When you press the key twice")},
+                 {i18nc("@title what a key does", "Hold"), i18n("When you hold the key")}};
+    } else if (key->action == CoreActions::MultiSwitch) {
+        names = {{i18nc("@title what a key does", "First Press"), i18n("With every other press")}, {i18nc("@title what a key does", "Second Press"), i18n("With the presses in between")}};
+    } else if (key->action == CoreActions::Random) {
+        names = {{i18nc("@title what a key does", "One of These"), i18n("A different one by chance with every press")}};
+    } else {
+        names = {{i18nc("@title what a key does", "Actions"), i18n("One after the other, from top to bottom")}};
+    }
+    QVariantList lanes;
+    for (int lane = 0; lane < names.size(); ++lane) {
+        QVariantList steps;
+        for (const ActionInstance &step : key->steps) {
+            if (step.lane != lane) {
+                continue;
+            }
+            const auto *entry = m_registry->find(step.action);
+            QString name = entry ? entry->definition.name : step.action;
+            if (step.action == CoreActions::Delay) {
+                const double seconds = step.settings["duration"_L1].toDouble(1000) / 1000;
+                name = i18nc("a pause, with its length in seconds", "Wait %1 s", QLocale().toString(seconds, 'g', 6));
+            }
+            steps.append(QVariantMap{{u"context"_s, step.context}, {u"name"_s, name}, {u"image"_s, picture(step, 64)}, {u"missing"_s, !entry}});
+        }
+        lanes.append(QVariantMap{{u"name"_s, names.at(lane).first}, {u"hint"_s, names.at(lane).second}, {u"steps"_s, steps}});
+    }
+    return lanes;
+}
+
+QImage KeyEditor::picture(const ActionInstance &instance, int pixels) const
+{
+    const auto *entry = m_registry->find(instance.action);
+    if (!entry) {
+        return ImageLoader::load(u"icon:tabler-help"_s, pixels);
+    }
+    const QImage image = ImageLoader::load(entry->backend->resolveImage(entry->definition.states.value(instance.state).image), pixels);
+    return image.isNull() ? ImageLoader::load(entry->backend->resolveImage(entry->definition.icon), pixels) : image;
+}
+
+bool KeyEditor::addStep(int lane, const QString &action, int position)
+{
+    if (!m_stepsOpen) {
+        return false;
+    }
+    const QString context = m_deck->addStep(keyInstance()->context, lane, action);
+    if (context.isEmpty()) {
+        return false;
+    }
+    if (position >= 0) {
+        m_deck->moveStep(context, lane, position);
+    }
+    setStep(context);
+    return true;
+}
+
+void KeyEditor::moveStep(const QString &context, int lane, int position)
+{
+    if (m_stepsOpen) {
+        m_deck->moveStep(context, lane, position);
+    }
+}
+
+void KeyEditor::removeStep(const QString &context)
+{
+    if (m_stepsOpen) {
+        m_deck->removeStep(context);
+    }
 }
 
 KeyAppearance KeyEditor::appearance() const
@@ -64,7 +232,7 @@ KeyAppearance KeyEditor::appearance() const
 
 void KeyEditor::modify(const std::function<void(KeyAppearance &)> &change)
 {
-    if (instance()) {
+    if (instance() && m_step.isEmpty()) {
         KeyAppearance look = appearance();
         change(look);
         m_deck->setAppearance(m_key, stateIndex(), look);
@@ -79,6 +247,7 @@ int KeyEditor::key() const
 void KeyEditor::setKey(int key)
 {
     if (key != m_key) {
+        closeSteps();
         m_key = key;
         const ActionInstance *current = instance();
         m_state = current ? current->state : 0;
@@ -134,12 +303,17 @@ QStringList KeyEditor::stateNames() const
 int KeyEditor::stateIndex() const
 {
     const ActionInstance *current = instance();
+    if (current && !m_step.isEmpty()) {
+        return current->state;
+    }
     return current ? std::clamp(m_state, 0, int(current->appearance.size()) - 1) : 0;
 }
 
 void KeyEditor::setStateIndex(int index)
 {
-    if (index != m_state) {
+    if (!m_step.isEmpty()) {
+        m_deck->setStepState(m_step, index);
+    } else if (index != m_state) {
         m_state = index;
         Q_EMIT changed();
     }
@@ -250,7 +424,8 @@ void KeyEditor::setTitleUnderline(bool underline)
 
 QImage KeyEditor::image() const
 {
-    return instance() ? m_deck->render(m_key, 192) : QImage();
+    const ActionInstance *current = instance();
+    return !current ? QImage() : m_step.isEmpty() ? m_deck->render(m_key, 192) : picture(*current, 192);
 }
 
 bool KeyEditor::hasOwnImage() const
@@ -266,8 +441,8 @@ QVariantMap KeyEditor::settings() const
 
 void KeyEditor::setSettings(const QVariantMap &settings)
 {
-    if (instance()) {
-        m_deck->setSettings(m_key, QJsonObject::fromVariantMap(settings));
+    if (const ActionInstance *current = instance()) {
+        m_deck->setSettings(QString(current->context), QJsonObject::fromVariantMap(settings));
     }
 }
 
@@ -285,7 +460,7 @@ QString KeyEditor::settingsPage() const
 
 bool KeyEditor::setImageFile(const QUrl &file)
 {
-    if (!instance() || !file.isLocalFile() || ImageLoader::load(file.toLocalFile(), 16).isNull()) {
+    if (!instance() || !m_step.isEmpty() || !file.isLocalFile() || ImageLoader::load(file.toLocalFile(), 16).isNull()) {
         return false;
     }
     const QString stored = m_store->importImage(file.toLocalFile());

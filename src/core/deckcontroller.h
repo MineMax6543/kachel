@@ -3,10 +3,13 @@
 
 #include "bridge/bridge.h"
 #include "core/actionregistry.h"
+#include "core/imageloader.h"
 #include "core/profilestore.h"
 #include "device/deckdevice.h"
 
+#include <QCache>
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QHash>
 #include <QTimer>
 
@@ -69,6 +72,9 @@ public:
     /** The profile can be restored. The last one cannot be removed. */
     bool removeProfile(const QString &id);
     bool switchProfile(const QString &id) override;
+    /** The one to start with, and for apps without one of their own. May be empty. */
+    QString defaultProfile() const;
+    void setDefaultProfile(const QString &id);
     /** The latest first. */
     QList<DeletedProfile> deletedProfiles() const;
     /** Returns the ID of the profile, or nothing if it is gone. */
@@ -106,13 +112,29 @@ public:
     int folderSize(int key) const;
     void setAppearance(int key, int state, const KeyAppearance &appearance);
     void setSettings(int key, const QJsonObject &settings);
+    /** The same for a key or step of the current page, by its context. */
+    void setSettings(const QString &context, const QJsonObject &settings);
+
+    // Steps of keys on the current page
+    /** Adds an action to the end of a list. Returns its context, or nothing if it does not fit. */
+    QString addStep(const QString &parent, int lane, const QString &action);
+    void moveStep(const QString &context, int lane, int position);
+    void removeStep(const QString &context);
+    /** Chooses the state that a step brings about. */
+    void setStepState(const QString &context, int state);
+
+    // Changes by the user, except for those on the web pages of plugins
+    bool canUndo() const;
+    bool canRedo() const;
+    void undo();
+    void redo();
 
     /** Describes the key with this context, on whatever page or profile it is. */
     std::optional<ActionEvent> find(const QString &context);
     /** Describes the keys whose actions were told that they are visible. */
     QList<ActionEvent> visible();
 
-    /** The key as the deck shows it. */
+    /** The key as the deck shows it, with the present picture of an animation. */
     QImage render(int key, int pixels) const;
 
     int brightness() const override;
@@ -133,6 +155,8 @@ public:
     /** Whether the screen of the computer is locked. */
     void setLocked(bool locked);
 
+    /** Whether someone looks at the keys in the editor. */
+    void setWatched(bool watched);
     /** Sends everything again, for example after the computer slept. */
     void refresh();
     void saveNow();
@@ -146,6 +170,10 @@ Q_SIGNALS:
     /** The screensaver or the exit picture was set up differently. */
     void optionsChanged();
     void sleepChanged();
+    /** There is something else to undo or redo. */
+    void historyChanged();
+    /** An animated key shows its next picture. Only while someone watches. */
+    void frameShown(int key);
 
 private:
     void attach(ActionBackend *backend);
@@ -153,6 +181,12 @@ private:
     void run();
     void carryOut(const core::Effect &effect);
     void draw(int key);
+    /** Starts, goes on with, or ends the animation of a key, depending on what it shows. */
+    void animate(int key);
+    void showNextFrames();
+    /** Null for icons and without a choice. Valid until the next call. */
+    const Animation *chosenPicture(const QString &reference) const;
+    void waitForFrame();
     void handleKey(int key, bool pressed);
     void setIdle(bool idle);
     /** Starts to wait for the screensaver from the beginning, if there is reason to. */
@@ -163,7 +197,18 @@ private:
     const std::unique_ptr<DeckDevice> m_device;
     ActionRegistry *const m_registry;
     rust::Box<core::Controller> m_core;
-    QHash<QString, QHash<int, QImage>> m_images; ///< sent by actions; context, then state
+    QHash<QString, QHash<int, Animation>> m_images; ///< sent by actions; context, then state
+
+    struct Playback {
+        Animation animation;
+        qsizetype frame = 0;
+        qint64 next = 0; ///< when to show the next one, on m_clock
+    };
+    QHash<int, Playback> m_playing; ///< by key
+    mutable QCache<QString, Animation> m_animations; ///< pictures chosen by the user
+    QElapsedTimer m_clock;
+    QTimer m_frameTimer;
+    bool m_watched = false;
     QTimer m_saveTimer;
     QTimer m_idleTimer;
     QTimer m_previewTimer;

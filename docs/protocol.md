@@ -37,7 +37,8 @@ Action events carry `action, context, device, payload`.
 - `sendToPlugin`; `propertyInspectorDidAppear` / `DidDisappear`
 - `deviceDidConnect`, `deviceDidChange` (`deviceInfo{name,size,type}`), `deviceDidDisconnect`
 - `didReceiveDeepLink` (`payload.url`), `systemDidWakeUp`
-- Later: `applicationDidLaunch/Terminate`, `dialDown/Up/Rotate`, `touchTap`
+- `applicationDidLaunch`, `applicationDidTerminate` (`payload.application`), for the names in `ApplicationsToMonitor`
+- Later: `dialDown/Up/Rotate`, `touchTap`
 
 ## Plugin to app
 

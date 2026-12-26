@@ -99,7 +99,7 @@ RowLayout {
         id: pagePrompt
 
         title: i18nc("@title:window", "Delete Page")
-        subtitle: i18n("This page and all its keys will be deleted. This cannot be undone.")
+        subtitle: i18n("This page and all its keys will be deleted.")
         standardButtons: Kirigami.Dialog.Cancel
         customFooterActions: Kirigami.Action {
             text: i18nc("@action:button", "Delete Page")

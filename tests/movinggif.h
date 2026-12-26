@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <QByteArray>
+
+/** 8 x 8 pixels in red, green, blue and yellow, shown for 120, 20, 40 and 0 ms. */
+inline const QByteArray MovingGif = QByteArrayLiteral("R0lGODlhCAAIAJEAAP8AAAD/AAAA////ACH/C05FVFNDQVBFMi4wAwEAAAAh+QQIDAAAACwAAAAACAAIAAACJQQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgQIECBAgAABAgUAIfkECAIAAAAsAAAAAAgACAAAAiVMmDBhwoQJEyZMmDBhwoQJEyZMmDBhwoQJEyZMmDBhwoQJEyYFACH5BAgEAAAALAAAAAAIAAgAAAIllChRokSJEiVKlChRokSJEiVKlChRokSJEiVKlChRokSJEiVKBQAh+QQIAAAAACwAAAAACAAIAAACJdy4cePGjRs3bty4cePGjRs3bty4cePGjRs3bty4cePGjRs3bgUAOw==");

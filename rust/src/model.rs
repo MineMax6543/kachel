@@ -19,7 +19,38 @@ pub const FOLDER_PAGE: &str = "page";
 pub const SWITCH_PROFILE: &str = "kachel.profile.switch";
 pub const TARGET_PROFILE: &str = "profile";
 
+pub const NEXT_PAGE: &str = "kachel.page.next";
+pub const PREVIOUS_PAGE: &str = "kachel.page.previous";
+
+// Actions made of other ones, their steps
+/// Does its steps one after the other.
+pub const MULTI: &str = "kachel.multi";
+/// Has two lists of steps and alternates between them.
+pub const MULTI_SWITCH: &str = "kachel.multi.switch";
+/// Does one of its steps.
+pub const RANDOM: &str = "kachel.multi.random";
+/// Tells apart how the key is pressed.
+pub const KEY_LOGIC: &str = "kachel.keylogic";
+/// Only a step: waits for as many milliseconds as its setting says.
+pub const DELAY: &str = "kachel.multi.delay";
+pub const DELAY_TIME: &str = "duration";
+
 const FORMAT_VERSION: i32 = 1;
+
+/// How many lists of steps an action has.
+pub fn lanes(action: &str) -> i32 {
+    match action {
+        MULTI | RANDOM => 1,
+        MULTI_SWITCH => 2,
+        KEY_LOGIC => 3,
+        _ => 0,
+    }
+}
+
+/// Whether the action can be a step. Folders belong to a key, and steps have none of their own.
+pub fn can_be_step(action: &str) -> bool {
+    lanes(action) == 0 && action != FOLDER && action != BACK
+}
 
 /// A new random ID, safe to use as a file name.
 pub fn create_id() -> String {
@@ -130,6 +161,10 @@ pub struct Instance {
     pub state: i32,
     /// One entry per state, never empty.
     pub appearance: Vec<Appearance>,
+    /// The actions that this one is made of. They have no steps themselves.
+    pub steps: Vec<Instance>,
+    /// Of a step: the list it is in.
+    pub lane: i32,
 }
 
 impl Instance {
@@ -148,6 +183,8 @@ impl Instance {
             resources: Object::new(),
             state: 0,
             appearance,
+            steps: Vec::new(),
+            lane: 0,
         }
     }
 
@@ -171,7 +208,12 @@ impl Instance {
             resources: json.object("resources").cloned().unwrap_or_default(),
             state: json.int("state").unwrap_or(0).clamp(0, appearance.len() as i32 - 1),
             appearance,
+            steps: Vec::new(),
+            lane: json.int("lane").unwrap_or(0),
         };
+        let last = lanes(&instance.action) - 1;
+        let steps = json.list("steps").iter().filter_map(|step| Self::from_json(step.as_object()?)).filter(|step| can_be_step(&step.action));
+        let instance = Self { steps: steps.filter(|step| (0..=last).contains(&step.lane)).collect(), ..instance };
         (!instance.context.is_empty() && !instance.action.is_empty()).then_some(instance)
     }
 
@@ -181,11 +223,33 @@ impl Instance {
         if let (Some(object), false) = (json.as_object_mut(), self.resources.is_empty()) {
             object.insert("resources".to_owned(), Value::Object(self.resources.clone()));
         }
+        if let (Some(object), true) = (json.as_object_mut(), lanes(&self.action) > 0) {
+            object.insert("steps".to_owned(), self.steps.iter().map(Self::to_json).collect());
+        }
+        if let (Some(object), true) = (json.as_object_mut(), self.lane > 0) {
+            object.insert("lane".to_owned(), self.lane.into());
+        }
         json
     }
 
     pub fn is_folder(&self) -> bool {
         self.action == FOLDER
+    }
+
+    /// Itself and its steps.
+    pub fn family(&self) -> impl Iterator<Item = &Self> {
+        std::iter::once(self).chain(&self.steps)
+    }
+
+    /// Calls @p change for itself and its steps.
+    pub fn change_all(&mut self, change: &mut impl FnMut(&mut Self)) {
+        change(self);
+        self.steps.iter_mut().for_each(change);
+    }
+
+    /// Turns this into a copy that shares no ID with the original.
+    pub fn renew(&mut self) {
+        self.change_all(&mut |instance| instance.context = create_id());
     }
 
     /// Replaces the ID in a setting if it is among the old ones in @p ids.
@@ -224,7 +288,7 @@ impl Page {
 
 impl Default for ProfileOptions {
     fn default() -> Self {
-        Self { carousel: true, resume: false, brightness: -1 }
+        Self { carousel: true, resume: false, page_keys: true, brightness: -1 }
     }
 }
 
@@ -235,13 +299,14 @@ impl ProfileOptions {
         Self {
             carousel: json.flag("carousel").unwrap_or(default.carousel),
             resume: json.flag("resume").unwrap_or(default.resume),
+            page_keys: json.flag("pageKeys").unwrap_or(default.page_keys),
             // Never dark, or the deck would look broken.
             brightness: json.int("brightness").filter(|percent| *percent >= 0).map_or(default.brightness, |percent| percent.clamp(5, 100)),
         }
     }
 
     fn to_json(self) -> Value {
-        let mut json = json!({"carousel": self.carousel, "resume": self.resume});
+        let mut json = json!({"carousel": self.carousel, "resume": self.resume, "pageKeys": self.page_keys});
         if let (Some(object), true) = (json.as_object_mut(), self.brightness >= 0) {
             object.insert("brightness".to_owned(), self.brightness.into());
         }
@@ -345,7 +410,7 @@ impl Profile {
                 }
             }
             for instance in page.keys.values_mut() {
-                instance.context = create_id();
+                instance.renew();
                 if instance.is_folder() {
                     instance.replace_id(FOLDER_PAGE, &pages);
                 }
@@ -353,12 +418,19 @@ impl Profile {
         }
     }
 
-    pub fn instances_mut(&mut self) -> impl Iterator<Item = &mut Instance> {
-        self.pages.iter_mut().flat_map(|page| page.keys.values_mut())
+    /// Calls @p change for everything on the keys, including steps.
+    pub fn change_instances(&mut self, mut change: impl FnMut(&mut Instance)) {
+        for instance in self.pages.iter_mut().flat_map(|page| page.keys.values_mut()) {
+            instance.change_all(&mut change);
+        }
+    }
+
+    pub fn key_count(&self) -> usize {
+        self.pages.iter().map(|page| page.keys.len()).sum()
     }
 
     pub fn contexts(&self) -> impl Iterator<Item = &String> {
-        self.pages.iter().flat_map(|page| page.keys.values()).map(|instance| &instance.context)
+        self.pages.iter().flat_map(|page| page.keys.values()).flat_map(Instance::family).map(|instance| &instance.context)
     }
 
     /// Removes a page and every folder below it.

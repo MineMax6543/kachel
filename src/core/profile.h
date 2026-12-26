@@ -39,6 +39,8 @@ struct ActionInstance {
     QJsonObject resources;
     int state = 0;
     QList<KeyAppearance> appearance; ///< one entry per state, never empty
+    QList<ActionInstance> steps; ///< the actions this one is made of; they have none themselves
+    int lane = 0; ///< of a step: the list it is in
 };
 
 struct Page {
@@ -56,6 +58,7 @@ struct Page {
 struct ProfileOptions {
     bool carousel = true; ///< turning pages goes on at the other end
     bool resume = false; ///< comes back with the page that was shown last instead of the first one
+    bool pageKeys = true; ///< new pages come with keys to turn the page
     int brightness = -1; ///< percent, or below 0 for the brightness of the deck
 
     bool operator==(const ProfileOptions &) const = default;

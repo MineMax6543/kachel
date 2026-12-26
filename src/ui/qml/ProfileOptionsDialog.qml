@@ -17,13 +17,15 @@ Kirigami.Dialog {
         // Using a control ends its binding, so each opening starts with what is set.
         carousel.checked = profile.carousel;
         resume.checked = profile.resume;
+        pageKeys.checked = profile.pageKeys;
+        isDefault.checked = profile.isDefault;
         ownBrightness.checked = profile.brightness >= 0;
         brightness.value = ownBrightness.checked ? profile.brightness : App.brightness;
         open();
     }
 
     function apply(): void {
-        App.setProfileOptions(profileId, carousel.checked, resume.checked, ownBrightness.checked ? Math.round(brightness.value) : -1);
+        App.setProfileOptions(profileId, carousel.checked, resume.checked, pageKeys.checked, ownBrightness.checked ? Math.round(brightness.value) : -1);
     }
 
     title: i18nc("@title:window", "Options for “%1”", profile?.name ?? "")
@@ -34,6 +36,16 @@ Kirigami.Dialog {
     ColumnLayout {
         spacing: 0
 
+        FormCard.FormSwitchDelegate {
+            id: isDefault
+
+            objectName: "defaultSwitch"
+            text: i18nc("@option:check", "Default profile")
+            description: checked ? i18n("The deck starts with this profile, and shows it for apps that have no profile of their own.")
+                                 : i18n("The deck starts with the profile you used last.")
+            onToggled: App.setDefaultProfile(checked ? root.profileId : "")
+        }
+        FormCard.FormDelegateSeparator {}
         FormCard.FormSwitchDelegate {
             id: carousel
 
@@ -51,6 +63,15 @@ Kirigami.Dialog {
             text: i18nc("@option:check", "Return to the last used page")
             description: checked ? i18n("When the deck changes back to this profile, it shows the page you left.")
                                  : i18n("When the deck changes to this profile, it shows the first page.")
+            onToggled: root.apply()
+        }
+        FormCard.FormDelegateSeparator {}
+        FormCard.FormSwitchDelegate {
+            id: pageKeys
+
+            objectName: "pageKeysSwitch"
+            text: i18nc("@option:check", "Page keys on new pages")
+            description: i18n("A new page comes with keys for the previous and the next page in its lower corners.")
             onToggled: root.apply()
         }
         FormCard.FormDelegateSeparator {}

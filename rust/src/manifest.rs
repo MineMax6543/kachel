@@ -56,6 +56,7 @@ fn parse_action(json: &Value, default_inspector: &str) -> Action {
         user_title_enabled: json.flag("UserTitleEnabled").unwrap_or(true),
         automatic_states: !json.flag("DisableAutomaticStates").unwrap_or(false),
         visible: json.flag("VisibleInActionsList").unwrap_or(true),
+        in_multi_actions: json.flag("SupportedInMultiActions").unwrap_or(true),
     }
 }
 
@@ -116,6 +117,7 @@ pub fn parse(text: &[u8], fallback_uuid: &str) -> Result<Manifest, Problem> {
             .map(|profile| BundledProfile { name: profile.string("Name"), file: files::clean(&format!("{}.streamDeckProfile", profile.string("Name"))) })
             .filter(|profile| !leads_out(&profile.file))
             .collect(),
+        apps: apps(&root),
         name,
     };
     if manifest.uuid.is_empty() || manifest.name.is_empty() || manifest.actions.is_empty() {
@@ -143,6 +145,19 @@ pub fn parse(text: &[u8], fallback_uuid: &str) -> Result<Manifest, Problem> {
         return with_code_path(manifest, &path);
     }
     Err(Problem { error: ManifestError::WindowsOnly, detail: "No script or Linux program in CodePath".to_owned(), manifest })
+}
+
+/// The programs whose start and end the plugin wants to know. Elgato lists them by system; the
+/// names for Windows are often those here as well.
+fn apps(json: &Object) -> Vec<String> {
+    let mut apps: Vec<String> = Vec::new();
+    let lists = json.object("ApplicationsToMonitor").into_iter().flat_map(Object::values).filter_map(Value::as_array);
+    for app in lists.flatten().filter_map(Value::as_str).filter(|app| !app.trim().is_empty()) {
+        if !apps.iter().any(|known| known == app) {
+            apps.push(app.to_owned());
+        }
+    }
+    apps
 }
 
 /// @p folder is the *.sdPlugin folder.

@@ -48,10 +48,14 @@ A state has `Image` (a path relative to the page folder), `Title`, `TitleAlignme
 | `profile.backtoparent` | none |
 | `profile.rotate` | `ProfileUUID`: profile to switch to |
 | `page.next`, `page.previous` | none, apart from version 1.0 |
+| `system.hotkeyswitch` | `Hotkeys[]` as above, for both states |
+| `system.timer` | `duration` in seconds |
+| `multiactions.routine`, `routine2`, `random` | none; the steps are in `Actions` |
+| `multiactions.delay` | `duration` in milliseconds; only as a step |
 
 ## Not imported
 
-Multi-actions, dials and other actions without a counterpart keep their look and settings, but do nothing. The import names them. Backups of all profiles (`.streamDeckProfilesBackup`) are read the same way; this is untested, because no sample was available.
+Key Logic, dials and other actions without a counterpart keep their look and settings, but do nothing. The import names them. Backups of all profiles (`.streamDeckProfilesBackup`) are read the same way; this is untested, because no sample was available.
 
 # The `.kachelProfile` format
 
@@ -70,6 +74,9 @@ Made by Kachel for one or more profiles, for example as a backup. `rust/src/bund
 | `carousel` | Turning pages goes on at the other end; `true` if missing |
 | `resume` | Comes back with the page that was shown last; `false` if missing |
 | `brightness` | Percent; the brightness of the deck if missing |
+| `pageKeys` | New pages get keys for the previous and next page; `true` if missing |
+
+An action made of others has `steps`, a list of actions. `lane` of a step says which list it belongs to, counted from 0: the two lists of a switch, or press, double press and hold. It is 0 if missing.
 
 When reading, other paths to pictures are dropped, and IDs that are no UUIDs are replaced, because the ID of a profile becomes a file name. Profiles that are on the deck already come in as copies with new IDs. A higher `format` is refused.
 

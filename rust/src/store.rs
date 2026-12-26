@@ -28,6 +28,8 @@ pub struct DeckSettings {
     /// IDs of the profiles as the user arranged them. Others come after these.
     pub order: Vec<String>,
     pub screensaver: Screensaver,
+    /// ID of the profile to start with, and for apps without one of their own. May be empty.
+    pub default_profile: String,
     /// Left on the deck while the app is not running. The deck shows its logo without one.
     pub exit_picture: String,
 }
@@ -168,6 +170,7 @@ impl Store {
                 picture: screensaver.string("picture"),
             },
             exit_picture: json.string("exitPicture"),
+            default_profile: json.string("defaultProfile"),
         }
     }
 
@@ -179,6 +182,7 @@ impl Store {
             "order": settings.order,
             "screensaver": {"minutes": screensaver.minutes, "whenLocked": screensaver.when_locked, "picture": screensaver.picture},
             "exitPicture": settings.exit_picture,
+            "defaultProfile": settings.default_profile,
         });
         json.as_object().is_some_and(|json| write(&self.device_folder(device).join("deck.json"), json))
     }

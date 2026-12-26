@@ -31,7 +31,7 @@ pub fn write(file: &str, profiles: &[&Profile], columns: i32, rows: i32, actions
     let mut images = BTreeMap::new();
     for (index, profile) in profiles.iter().enumerate() {
         let mut profile = (*profile).clone();
-        for instance in profile.instances_mut() {
+        profile.change_instances(|instance| {
             if let Some(action) = find_action(actions, &instance.action) {
                 names.insert(instance.action.clone(), action.name.clone().into());
             }
@@ -42,7 +42,7 @@ pub fn write(file: &str, profiles: &[&Profile], columns: i32, rows: i32, actions
                     look.image = inside;
                 }
             }
-        }
+        });
         zip.start_file(format!("profiles/{index}.json"), options)?;
         zip.write_all(&json::write_pretty(&profile.to_json()))?;
     }
@@ -81,7 +81,7 @@ pub fn read(file: &str, columns: i32, rows: i32, actions: &[Action], store: &Sto
             return Err(Problem::Unreadable(format!("Profile {} is damaged", result.profiles.len())));
         };
         profile.id = Some(normal_id(&profile.id)).filter(|id| !id.is_empty()).unwrap_or_else(model::create_id); // becomes a file name
-        let all_keys = profile.contexts().count();
+        let all_keys = profile.key_count();
         let mut lost_folders = Vec::new();
         for page in &mut profile.pages {
             for (key, mut instance) in std::mem::take(&mut page.keys) {
@@ -92,16 +92,18 @@ pub fn read(file: &str, columns: i32, rows: i32, actions: &[Action], store: &Sto
                     }
                     continue;
                 }
-                if normal_id(&instance.context).is_empty() || !contexts.insert(instance.context.clone()) {
-                    instance.context = model::create_id();
-                }
-                for look in &mut instance.appearance {
-                    look.image = match look.image.strip_prefix(IMAGES) {
-                        Some(name) => contents.get(&look.image).map(|data| store.import_image(data, picture_suffix(name))).unwrap_or_default(),
-                        None if look.image.starts_with("icon:") || look.image.starts_with("data:") => std::mem::take(&mut look.image),
-                        None => String::new(),
-                    };
-                }
+                instance.change_all(&mut |instance| {
+                    if normal_id(&instance.context).is_empty() || !contexts.insert(instance.context.clone()) {
+                        instance.context = model::create_id();
+                    }
+                    for look in &mut instance.appearance {
+                        look.image = match look.image.strip_prefix(IMAGES) {
+                            Some(name) => contents.get(&look.image).map(|data| store.import_image(data, picture_suffix(name))).unwrap_or_default(),
+                            None if look.image.starts_with("icon:") || look.image.starts_with("data:") => std::mem::take(&mut look.image),
+                            None => String::new(),
+                        };
+                    }
+                });
                 page.keys.insert(row * columns + column, instance);
             }
         }
@@ -110,13 +112,15 @@ pub fn read(file: &str, columns: i32, rows: i32, actions: &[Action], store: &Sto
                 profile.remove_page(&folder);
             }
         }
-        let kept_keys = profile.contexts().count();
+        let kept_keys = profile.key_count();
         result.keys += kept_keys as i32;
         result.outside += (all_keys - kept_keys) as i32;
-        for instance in profile.instances_mut().filter(|instance| find_action(actions, &instance.action).is_none()) {
-            let name = Some(names.string(&instance.action)).filter(|name| !name.is_empty()).unwrap_or_else(|| instance.action.clone());
-            *result.plugins.entry(name).or_default() += 1;
-        }
+        profile.change_instances(|instance| {
+            if find_action(actions, &instance.action).is_none() {
+                let name = Some(names.string(&instance.action)).filter(|name| !name.is_empty()).unwrap_or_else(|| instance.action.clone());
+                *result.plugins.entry(name).or_default() += 1;
+            }
+        });
         result.profiles.push(profile);
     }
     if result.profiles.is_empty() {
@@ -164,12 +168,16 @@ mod tests {
         outer.keys.insert(1, key(model::FOLDER, model::FOLDER_PAGE, &inner.id));
         let mut picture = key("plugin.a", "x", "y");
         picture.appearance[0].image = store.import_image(b"a picture", "png");
+        let mut multi = Instance::new(model::MULTI_SWITCH, None);
+        multi.steps = vec![Instance { lane: 1, ..picture.clone() }];
+        multi.renew();
+        inner.keys.insert(3, multi);
         inner.keys.insert(2, picture);
         one.pages.extend([outer, inner]);
         one.pages[0].keys.insert(3, key(model::SWITCH_PROFILE, model::TARGET_PROFILE, &two.id));
         two.pages[0].keys.insert(4, key(model::SWITCH_PROFILE, model::TARGET_PROFILE, &one.id));
         one.apps = vec!["app".into()];
-        one.options = ProfileOptions { carousel: false, resume: true, brightness: 30 };
+        one.options = ProfileOptions { carousel: false, resume: true, page_keys: false, brightness: 30 };
         vec![one, two]
     }
 
@@ -200,15 +208,15 @@ mod tests {
 
         let store = Store::new(&files::text(there.path()));
         let none = read(&file, 8, 4, &[], &store).unwrap();
-        assert_eq!((none.keys, none.outside), (5, 0));
-        assert_eq!(none.plugins["Name of plugin.a"], 1);
+        assert_eq!((none.keys, none.outside), (6, 0));
+        assert_eq!(none.plugins["Name of plugin.a"], 2);
         let mut to = controller(there.path());
         let read_again = || read(&file, 8, 4, &[], &store).unwrap().profiles;
         assert_eq!(to.import_profiles(read_again()), ids);
         let mut expected = original[0].clone();
-        for instance in expected.instances_mut().filter(|instance| instance.action == "plugin.a") {
+        expected.change_instances(|instance| {
             instance.appearance[0].image = instance.appearance[0].image.replace(&files::text(here.path()), &files::text(there.path()));
-        }
+        });
         assert_eq!(to.profiles()[1], expected);
         assert_eq!(fs::read(&innermost(&to.profiles()[1]).appearance[0].image).unwrap(), b"a picture");
 
@@ -224,7 +232,7 @@ mod tests {
 
         // And a smaller deck
         let small = read(&file, 5, 3, &[], &store).unwrap();
-        assert_eq!((small.keys, small.outside), (2, 3));
+        assert_eq!((small.keys, small.outside), (2, 4));
         assert_eq!(small.profiles[0].pages.len(), 1);
     }
 

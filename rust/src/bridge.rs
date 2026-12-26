@@ -52,6 +52,8 @@ pub mod ffi {
         user_title_enabled: bool,
         automatic_states: bool,
         visible: bool,
+        /// Whether it can be a step of a multi-action.
+        in_multi_actions: bool,
     }
 
     #[derive(Debug)]
@@ -82,6 +84,18 @@ pub mod ffi {
         style: Style,
     }
 
+    /// A step of an action.
+    #[derive(Clone, Debug, Default)]
+    struct StepData {
+        lane: i32,
+        context: String,
+        action: String,
+        settings: String,
+        resources: String,
+        state: i32,
+        appearance: Vec<Appearance>,
+    }
+
     #[derive(Clone, Debug, Default)]
     struct KeyData {
         key: i32,
@@ -91,6 +105,7 @@ pub mod ffi {
         resources: String,
         state: i32,
         appearance: Vec<Appearance>,
+        steps: Vec<StepData>,
     }
 
     #[derive(Clone, Debug, Default)]
@@ -107,6 +122,8 @@ pub mod ffi {
         carousel: bool,
         /// Comes back with the page that was shown last instead of the first one.
         resume: bool,
+        /// New pages come with keys to turn the page.
+        page_keys: bool,
         /// Percent, or below 0 for the brightness of the deck.
         brightness: i32,
     }
@@ -134,6 +151,8 @@ pub mod ffi {
         resources: String,
         title: String,
         style: Style,
+        /// It is a step of a multi-action. The state is the one that the user wants then.
+        in_multi: bool,
     }
 
     #[derive(Clone, Debug, Default)]
@@ -191,6 +210,8 @@ pub mod ffi {
         ForgetImages,
         /// Call `end_feedback` for `context` after a moment.
         EndFeedbackLater,
+        /// Call `proceed` with `context` after `value` milliseconds.
+        ProceedLater,
         /// Cover the keys with the picture in `context`, or with black.
         ShowScreensaver,
         /// Remove that picture. Every key is drawn after this.
@@ -207,6 +228,8 @@ pub mod ffi {
         PageChanged,
         StructureChanged,
         BrightnessChanged,
+        /// There is something else to undo or redo.
+        HistoryChanged,
     }
 
     #[derive(Debug, Default)]
@@ -291,6 +314,8 @@ pub mod ffi {
         node_version: String,
         actions: Vec<Action>,
         profiles: Vec<BundledProfile>,
+        /// Programs it wants to know about when they start and quit.
+        apps: Vec<String>,
     }
 
     struct ManifestResult {
@@ -479,14 +504,25 @@ pub mod ffi {
         fn open_folder(self: &mut Controller, page: &str);
         fn leave_folder(self: &mut Controller);
         fn turn_page(self: &mut Controller, offset: i32);
-        fn hide_page(self: &mut Controller);
+        fn close(self: &mut Controller);
+        fn default_profile(self: &Controller) -> String;
+        fn set_default_profile(self: &mut Controller, id: &str);
+        fn add_step(self: &mut Controller, parent: &str, lane: i32, action: &str) -> String;
+        fn move_step(self: &mut Controller, context: &str, lane: i32, position: i32);
+        fn remove_step(self: &mut Controller, context: &str);
+        fn set_step_state(self: &mut Controller, context: &str, state: i32);
+        fn proceed(self: &mut Controller, id: &str);
+        fn can_undo(self: &Controller) -> bool;
+        fn can_redo(self: &Controller) -> bool;
+        fn undo(self: &mut Controller);
+        fn redo(self: &mut Controller);
         fn assign(self: &mut Controller, key: i32, action: &str) -> bool;
         fn controller_paste(controller: &mut Controller, key: i32, source: &KeyData) -> bool;
         #[cxx_name = "move_key"]
         fn swap(self: &mut Controller, from: i32, to: i32);
         fn clear(self: &mut Controller, key: i32);
         fn set_appearance(self: &mut Controller, key: i32, state: i32, appearance: Appearance);
-        fn controller_set_settings(controller: &mut Controller, key: i32, settings: &str);
+        fn controller_set_settings(controller: &mut Controller, context: &str, settings: &str);
         fn take_appearance(self: &mut Controller, context: &str) -> Event;
         fn press(self: &mut Controller, key: i32);
         fn release(self: &mut Controller, key: i32);
@@ -605,6 +641,31 @@ first_by_default!(EffectKind::None, Overlay::None, HostEffectKind::None, PluginK
 
 // Conversions
 
+fn step_data(step: &Instance) -> ffi::StepData {
+    ffi::StepData {
+        lane: step.lane,
+        context: step.context.clone(),
+        action: step.action.clone(),
+        settings: json::write(&step.settings),
+        resources: json::write(&step.resources),
+        state: step.state,
+        appearance: step.appearance.clone(),
+    }
+}
+
+fn step(data: &ffi::StepData) -> Instance {
+    Instance {
+        context: data.context.clone(),
+        action: data.action.clone(),
+        settings: json::parse_object(data.settings.as_bytes()),
+        resources: json::parse_object(data.resources.as_bytes()),
+        state: data.state,
+        appearance: data.appearance.clone(),
+        steps: Vec::new(),
+        lane: data.lane,
+    }
+}
+
 fn key_data(key: i32, instance: &Instance) -> ffi::KeyData {
     ffi::KeyData {
         key,
@@ -614,6 +675,7 @@ fn key_data(key: i32, instance: &Instance) -> ffi::KeyData {
         resources: json::write(&instance.resources),
         state: instance.state,
         appearance: instance.appearance.clone(),
+        steps: instance.steps.iter().map(step_data).collect(),
     }
 }
 
@@ -625,6 +687,8 @@ fn instance(data: &ffi::KeyData) -> Instance {
         resources: json::parse_object(data.resources.as_bytes()),
         state: data.state,
         appearance: data.appearance.clone(),
+        steps: data.steps.iter().map(step).collect(),
+        lane: 0,
     }
 }
 
@@ -723,8 +787,8 @@ fn controller_paste(controller: &mut Controller, key: i32, source: &ffi::KeyData
     controller.paste(key, instance(source))
 }
 
-fn controller_set_settings(controller: &mut Controller, key: i32, settings: &str) {
-    controller.set_settings(key, json::parse_object(settings.as_bytes()));
+fn controller_set_settings(controller: &mut Controller, context: &str, settings: &str) {
+    controller.set_settings(context, json::parse_object(settings.as_bytes()));
 }
 
 fn controller_settings_requested(controller: &mut Controller, context: &str, settings: &str) {

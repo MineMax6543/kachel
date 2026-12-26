@@ -21,6 +21,22 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    // Text fields take these for themselves while they have something to undo.
+    Shortcut {
+        sequences: [StandardKey.Undo]
+        onActivated: App.undo()
+    }
+    Shortcut {
+        sequences: [StandardKey.Redo]
+        onActivated: App.redo()
+    }
+
+    Binding {
+        target: App
+        property: "watching"
+        value: root.visible && root.visibility !== Window.Minimized
+    }
+
     SettingsWindow {
         id: settingsWindow
 

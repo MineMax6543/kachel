@@ -30,4 +30,5 @@ struct ActionDefinition {
     bool userTitleEnabled = true;
     bool automaticStates = true;
     bool visible = true;
+    bool inMultiActions = true; ///< can be a step of a multi-action
 };

@@ -32,6 +32,7 @@ target_link_libraries(kachelcore PUBLIC kacheldevice PRIVATE KF6::I18n KF6::Icon
 
 add_library(kachelactions STATIC
     actions/deckactions.cpp actions/deckactions.h
+    actions/multiactions.cpp actions/multiactions.h
 )
 target_link_libraries(kachelactions PUBLIC kachelcore PRIVATE KF6::I18n)
 
@@ -67,6 +68,7 @@ add_library(kachelkde STATIC
     kde/plasma.cpp kde/plasma.h
     kde/pulsemixer.cpp kde/pulsemixer.h
     kde/systemactions.cpp kde/systemactions.h
+    kde/timeractions.cpp kde/timeractions.h
 )
 target_link_libraries(kachelkde PUBLIC kachelcore Qt6::DBus PRIVATE KF6::ConfigCore KF6::CoreAddons KF6::I18n KF6::KIOGui KF6::PulseAudioQt KF6::Service KSysGuard::Formatter KSysGuard::Sensors PkgConfig::Xkbcommon Qt6::Network Qt6::WaylandClient)
 # Written in C and not by us
@@ -94,6 +96,7 @@ set(qml_files
     ui/qml/ProfileDialogs.qml
     ui/qml/ProfileOptionsDialog.qml
     ui/qml/SettingsWindow.qml
+    ui/qml/StepsView.qml
     ui/qml/TitleStylePopup.qml
     ui/qml/preferences/AboutPage.qml
     ui/qml/preferences/DeckPage.qml
@@ -107,7 +110,9 @@ set(qml_files
     ui/qml/settings/BrightnessSettings.qml
     ui/qml/settings/ChoiceBox.qml
     ui/qml/settings/CommandSettings.qml
+    ui/qml/settings/DelaySettings.qml
     ui/qml/settings/HotkeySettings.qml
+    ui/qml/settings/HotkeySwitchSettings.qml
     ui/qml/settings/KdeShortcutSettings.qml
     ui/qml/settings/LaunchAppSettings.qml
     ui/qml/settings/MediaSettings.qml
@@ -116,9 +121,11 @@ set(qml_files
     ui/qml/settings/PermissionHint.qml
     ui/qml/settings/SensorSettings.qml
     ui/qml/settings/SettingsForm.qml
+    ui/qml/settings/StepsSettings.qml
     ui/qml/settings/SwitchProfileSettings.qml
     ui/qml/settings/TargetForm.qml
     ui/qml/settings/TextSettings.qml
+    ui/qml/settings/TimerSettings.qml
     ui/qml/settings/VirtualDesktopSettings.qml
     ui/qml/settings/VolumeSettings.qml
     ui/qml/settings/WebsiteSettings.qml

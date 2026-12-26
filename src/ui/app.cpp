@@ -85,12 +85,15 @@ void App::select(DeckController *deck)
 {
     if (m_deck) {
         m_deck->disconnect(this);
+        m_deck->setWatched(false);
     }
     m_deck = deck;
     if (deck) {
         connect(deck, &DeckController::structureChanged, this, &App::structureChanged);
         connect(deck, &DeckController::pageChanged, this, &App::pageChanged);
         connect(deck, &DeckController::brightnessChanged, this, &App::brightnessChanged);
+        connect(deck, &DeckController::historyChanged, this, &App::historyChanged);
+        deck->setWatched(m_watching);
     }
     m_keys.setDeck(deck);
     m_editor.setDeck(deck);
@@ -99,6 +102,47 @@ void App::select(DeckController *deck)
     Q_EMIT structureChanged();
     Q_EMIT pageChanged();
     Q_EMIT brightnessChanged();
+    Q_EMIT historyChanged();
+}
+
+bool App::canUndo() const
+{
+    return m_deck && m_deck->canUndo();
+}
+
+bool App::canRedo() const
+{
+    return m_deck && m_deck->canRedo();
+}
+
+void App::undo()
+{
+    if (m_deck) {
+        m_deck->undo();
+    }
+}
+
+void App::redo()
+{
+    if (m_deck) {
+        m_deck->redo();
+    }
+}
+
+bool App::watching() const
+{
+    return m_watching;
+}
+
+void App::setWatching(bool watching)
+{
+    if (watching != m_watching) {
+        m_watching = watching;
+        if (m_deck) {
+            m_deck->setWatched(watching);
+        }
+        Q_EMIT watchingChanged();
+    }
 }
 
 bool App::hasDeck() const
@@ -174,6 +218,8 @@ QVariantList App::profiles() const
                                     {u"apps"_s, apps},
                                     {u"carousel"_s, profile.options.carousel},
                                     {u"resume"_s, profile.options.resume},
+                                    {u"pageKeys"_s, profile.options.pageKeys},
+                                    {u"isDefault"_s, profile.id == m_deck->defaultProfile()},
                                     {u"brightness"_s, profile.options.brightness}});
         }
     }
@@ -292,10 +338,17 @@ QStringList App::otherApps() const
     return m_otherApps;
 }
 
-void App::setProfileOptions(const QString &id, bool carousel, bool resume, int brightness)
+void App::setProfileOptions(const QString &id, bool carousel, bool resume, bool pageKeys, int brightness)
 {
     if (m_deck) {
-        m_deck->setProfileOptions(id, {.carousel = carousel, .resume = resume, .brightness = brightness});
+        m_deck->setProfileOptions(id, {.carousel = carousel, .resume = resume, .pageKeys = pageKeys, .brightness = brightness});
+    }
+}
+
+void App::setDefaultProfile(const QString &id)
+{
+    if (m_deck) {
+        m_deck->setDefaultProfile(id);
     }
 }
 
@@ -523,7 +576,10 @@ void App::removePage()
 
 bool App::pageHasKeys() const
 {
-    return m_deck && !m_deck->page().keys.isEmpty();
+    // Those that came with the page do not count.
+    return m_deck && std::ranges::any_of(m_deck->page().keys, [](const ActionInstance &key) {
+        return key.action != CoreActions::NextPage && key.action != CoreActions::PreviousPage;
+    });
 }
 
 void App::leaveFolder()
@@ -533,11 +589,14 @@ void App::leaveFolder()
     }
 }
 
-void App::openFolder(int key)
+void App::openKey(int key)
 {
     const ActionInstance *instance = m_deck ? m_deck->instance(key) : nullptr;
     if (instance && instance->action == CoreActions::Folder) {
         m_deck->openFolder(instance->settings[CoreActions::FolderPage].toString());
+    } else if (instance) {
+        m_editor.setKey(key);
+        m_editor.setStepsOpen(true);
     }
 }
 

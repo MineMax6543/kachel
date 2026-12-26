@@ -12,8 +12,12 @@ PreferencePage {
 
     function describe(profile: var): string {
         const pages = i18np("1 page", "%1 pages", profile.pages);
+        const parts = profile.isDefault ? [i18nc("profile that the deck starts with", "Default"), pages] : [pages];
         const apps = profile.apps.map(app => app.name).join(", ");
-        return apps.length > 0 ? i18nc("number of pages, and names of apps", "%1 – shown for %2", pages, apps) : pages;
+        if (apps.length > 0) {
+            parts.push(i18nc("names of apps that a profile belongs to", "shown for %1", apps));
+        }
+        return parts.join(" · ");
     }
 
     needsDeck: true
@@ -208,6 +212,12 @@ PreferencePage {
             text: i18nc("@action:inmenu", "Duplicate")
             icon.name: "tabler-copy"
             onTriggered: App.duplicateProfile(menu.profile.id)
+        }
+        QQC2.MenuItem {
+            objectName: "defaultProfile"
+            text: menu.profile.isDefault ? i18nc("@action:inmenu", "No Longer Use as Default") : i18nc("@action:inmenu", "Use as Default")
+            icon.name: "tabler-star"
+            onTriggered: App.setDefaultProfile(menu.profile.isDefault ? "" : menu.profile.id)
         }
         QQC2.MenuItem {
             objectName: "optionsOfProfile"

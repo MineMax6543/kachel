@@ -48,6 +48,33 @@ private Q_SLOTS:
         QVERIFY(!device->keyImage(7).isNull());
     }
 
+    void deletedKeys()
+    {
+        QTemporaryDir dir;
+        ProfileStore store(dir.path());
+        ActionRegistry registry;
+        registry.add(std::make_unique<DeckActions>());
+        DeckManager manager(&store, &registry);
+        manager.addVirtualDeck();
+        DeckController *deck = manager.decks().value(0);
+        const QString id = deck->device()->id();
+        QVERIFY(deck->assign(7, u"kachel.page.next"_s));
+        const QString context = deck->instance(7)->context;
+        QVERIFY(!manager.isDeleted(context, id));
+        deck->addPage(); // hides the key
+        QVERIFY(!deck->instance(7) || deck->instance(7)->context != context);
+        QVERIFY(!manager.isDeleted(context, id));
+        deck->undo();
+        deck->undo();
+        QVERIFY(manager.isDeleted(context, id));
+        deck->redo();
+        QVERIFY(!manager.isDeleted(context, id));
+        deck->undo();
+        Q_EMIT deck->device()->disconnected();
+        QTRY_VERIFY(manager.decks().isEmpty());
+        QVERIFY(!manager.isDeleted(context, id));
+    }
+
     void onlyTheLostDeckGoes()
     {
         QTemporaryDir dir;

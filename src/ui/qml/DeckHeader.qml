@@ -38,6 +38,22 @@ RowLayout {
     }
 
     IconButton {
+        objectName: "undoButton"
+        icon.name: "tabler-arrow-back-up"
+        text: i18nc("@action:button", "Undo")
+        enabled: App.canUndo
+        onClicked: App.undo()
+    }
+
+    IconButton {
+        objectName: "redoButton"
+        icon.name: "tabler-arrow-forward-up"
+        text: i18nc("@action:button", "Redo")
+        enabled: App.canRedo
+        onClicked: App.redo()
+    }
+
+    IconButton {
         objectName: "pluginsButton"
         icon.name: "tabler-puzzle"
         text: i18nc("@action:button", "Manage Plugins")

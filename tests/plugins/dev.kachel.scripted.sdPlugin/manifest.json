@@ -11,6 +11,7 @@
     "SDKVersion": 2,
     "Nodejs": { "Version": "20" },
     "Profiles": [{ "Name": "profiles/bundled", "DeviceType": 2 }, { "Name": "profiles/mini", "DeviceType": 1 }],
+    "ApplicationsToMonitor": { "windows": ["kachel-test-app.exe"], "mac": ["com.example.app"] },
     "Actions": [
         { "UUID": "dev.kachel.scripted.one", "Name": "One", "Icon": "imgs/key", "States": [{ "Image": "imgs/key" }] },
         { "UUID": "dev.kachel.scripted.two", "Name": "Two", "Icon": "imgs/key", "States": [{ "Image": "imgs/key", "Title": "off" }, { "Image": "imgs/key", "Title": "on" }] }

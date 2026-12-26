@@ -37,6 +37,7 @@ core::Action Convert::action(const ActionDefinition &action, const QString &back
         .user_title_enabled = action.userTitleEnabled,
         .automatic_states = action.automaticStates,
         .visible = action.visible,
+        .in_multi_actions = action.inMultiActions,
     };
     for (const StateDefinition &each : action.states) {
         converted.states.push_back(convert(each));
@@ -56,6 +57,7 @@ ActionDefinition Convert::action(const core::Action &action)
         .userTitleEnabled = action.user_title_enabled,
         .automaticStates = action.automatic_states,
         .visible = action.visible,
+        .inMultiActions = action.in_multi_actions,
     };
     for (const core::State &state : action.states) {
         converted.states.append({
@@ -116,6 +118,15 @@ core::Appearance Convert::appearance(const KeyAppearance &appearance)
     return {.title = text(appearance.title), .image = text(appearance.image), .style = style(appearance.style)};
 }
 
+static rust::Vec<core::Appearance> looks(const ActionInstance &instance)
+{
+    rust::Vec<core::Appearance> looks;
+    for (const KeyAppearance &each : instance.appearance) {
+        looks.push_back(Convert::appearance(each));
+    }
+    return looks;
+}
+
 core::KeyData Convert::key(int key, const ActionInstance &instance)
 {
     core::KeyData converted{
@@ -125,25 +136,47 @@ core::KeyData Convert::key(int key, const ActionInstance &instance)
         .settings = json(instance.settings),
         .resources = json(instance.resources),
         .state = instance.state,
-        .appearance = {},
+        .appearance = looks(instance),
+        .steps = {},
     };
-    for (const KeyAppearance &each : instance.appearance) {
-        converted.appearance.push_back(appearance(each));
+    for (const ActionInstance &step : instance.steps) {
+        converted.steps.push_back({
+            .lane = step.lane,
+            .context = text(step.context),
+            .action = text(step.action),
+            .settings = json(step.settings),
+            .resources = json(step.resources),
+            .state = step.state,
+            .appearance = looks(step),
+        });
     }
     return converted;
 }
 
-ActionInstance Convert::key(const core::KeyData &key)
+/** What keys and steps have in common. */
+static ActionInstance common(const auto &data)
 {
     ActionInstance instance{
-        .context = text(key.context),
-        .action = text(key.action),
-        .settings = json(key.settings),
-        .resources = json(key.resources),
-        .state = key.state,
+        .context = text(data.context),
+        .action = text(data.action),
+        .settings = json(data.settings),
+        .resources = json(data.resources),
+        .state = data.state,
+        .appearance = {},
+        .steps = {},
     };
-    for (const core::Appearance &each : key.appearance) {
-        instance.appearance.append({.title = text(each.title), .image = text(each.image), .style = style(each.style)});
+    for (const core::Appearance &each : data.appearance) {
+        instance.appearance.append({.title = text(each.title), .image = text(each.image), .style = Convert::style(each.style)});
+    }
+    return instance;
+}
+
+ActionInstance Convert::key(const core::KeyData &key)
+{
+    ActionInstance instance = common(key);
+    for (const core::StepData &step : key.steps) {
+        instance.steps.append(common(step));
+        instance.steps.last().lane = step.lane;
     }
     return instance;
 }
@@ -159,7 +192,7 @@ Page Convert::page(const core::PageData &page)
 
 core::ProfileOptions Convert::options(const ProfileOptions &options)
 {
-    return {.carousel = options.carousel, .resume = options.resume, .brightness = options.brightness};
+    return {.carousel = options.carousel, .resume = options.resume, .page_keys = options.pageKeys, .brightness = options.brightness};
 }
 
 core::ProfileData Convert::profile(const Profile &profile)
@@ -181,7 +214,7 @@ Profile Convert::profile(const core::ProfileData &profile)
     Profile converted{.id = text(profile.id),
                       .name = text(profile.name),
                       .apps = list(profile.apps),
-                      .options = {.carousel = options.carousel, .resume = options.resume, .brightness = options.brightness}};
+                      .options = {.carousel = options.carousel, .resume = options.resume, .pageKeys = options.page_keys, .brightness = options.brightness}};
     for (const core::PageData &each : profile.pages) {
         converted.pages.append(page(each));
     }
@@ -211,6 +244,7 @@ core::Event Convert::event(const ActionEvent &event)
         .resources = json(event.resources),
         .title = text(event.title),
         .style = style(event.style),
+        .in_multi = event.inMulti,
     };
 }
 
@@ -227,6 +261,7 @@ ActionEvent Convert::event(const core::Event &event, DeckNavigator *deck)
         .resources = json(event.resources),
         .title = text(event.title),
         .style = style(event.style),
+        .inMulti = event.in_multi,
         .deck = deck,
     };
 }

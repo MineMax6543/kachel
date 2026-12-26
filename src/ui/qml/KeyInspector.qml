@@ -12,6 +12,8 @@ Item {
     id: root
 
     readonly property KeyEditor editor: App.editor
+    /** The settings are those of a step, which has no look of its own. */
+    readonly property bool isStep: editor.step.length > 0
 
     signal removeRequested
 
@@ -55,7 +57,7 @@ Item {
             }
             IconButton {
                 icon.name: "tabler-trash"
-                text: i18nc("@action:button", "Remove from Key")
+                text: root.isStep ? i18nc("@action:button", "Remove This Action") : i18nc("@action:button", "Remove from Key")
                 onClicked: root.removeRequested()
             }
         }
@@ -86,6 +88,7 @@ Item {
                 implicitHeight: implicitWidth
                 Accessible.name: i18nc("@action:button", "Change Picture")
                 Accessible.role: Accessible.ButtonMenu
+                enabled: !root.isStep
                 onClicked: pictureMenu.popup(preview, 0, height)
 
                 QQC2.ToolTip.text: Accessible.name
@@ -107,6 +110,7 @@ Item {
                         image: root.editor.image
                     }
                     Rectangle {
+                        visible: !root.isStep
                         anchors {
                             top: parent.top
                             right: parent.right
@@ -174,6 +178,7 @@ Item {
                     twinFormLayouts: settingsLoader.item ? [settingsLoader.item] : []
 
                     QQC2.ComboBox {
+                        objectName: "stateBox"
                         Kirigami.FormData.label: i18nc("@label:listbox state of the key", "State:")
                         visible: root.editor.stateNames.length > 1
                         model: root.editor.stateNames
@@ -184,6 +189,7 @@ Item {
                     RowLayout {
                         Kirigami.FormData.label: i18nc("@label:textbox", "Title:")
                         Layout.fillWidth: true
+                        visible: !root.isStep
                         enabled: root.editor.titleEditable
                         spacing: Kirigami.Units.smallSpacing
 

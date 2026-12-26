@@ -42,6 +42,8 @@ public:
 
     /** Describes the key with this context on any deck. */
     std::optional<ActionEvent> find(const QString &context) const;
+    /** Whether the key with this context was deleted. Nobody knows while its deck is not connected. */
+    bool isDeleted(const QString &context, const QString &device) const;
     /** The deck with this device ID, or nullptr. */
     DeckController *deck(const QString &id) const;
 

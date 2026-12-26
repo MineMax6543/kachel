@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 330" width="1000" height="330" role="img" aria-label="How Kachel works: it connects the Stream Deck XL with KDE Plasma and with Stream Deck plugins" font-family="Inter, 'Noto Sans', 'Segoe UI', Helvetica, Arial, sans-serif">
+<title>How Kachel works: it connects the Stream Deck XL with KDE Plasma and with Stream Deck plugins</title>
+<defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1 9 5 1 9" fill="none" stroke="#3daee9" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+<rect width="1000" height="330" rx="16" fill="#1b1e20"/>
+<rect x="30" y="40" width="230" height="250" rx="12" fill="#2a2e32" stroke="#4d5156" stroke-width="1.5"/>
+<text x="50" y="72" font-size="17" fill="#fcfcfc" font-weight="700" text-anchor="start">Stream Deck XL</text>
+<rect x="50" y="96" width="20" height="20" rx="4.5" fill="#3b4045"/>
+<rect x="74" y="96" width="20" height="20" rx="4.5" fill="#3b4045"/>
+<rect x="98" y="96" width="20" height="20" rx="4.5" fill="#3daee9"/>
+<rect x="122" y="96" width="20" height="20" rx="4.5" fill="#3b4045"/>
+<rect x="146" y="96" width="20" height="20" rx="4.5" fill="#3b4045"/>
+<rect x="170" y="96" width="20" height="20" rx="4.5" fill="#3b4045"/>
+<rect x="194" y="96" width="20" height="20" rx="4.5" fill="#3b4045"/>
+<rect x="218" y="96" width="20" height="20" rx="4.5" fill="#3b4045"/>
+<rect x="50" y="120" width="20" height="20" rx="4.5" fill="#3b4045"/>
+<rect x="74" y="120" width="20" height="20" rx="4.5" fill="#f67400"/>
+<rect x="98" y="120" width="20" height="20" rx="4.5" fill="#3b4045"/>
+<rect x="122" y="120" width="20" height="20" rx="4.5" fill="#3b4045"/>
+<rect x="146" y="120" width="20" height="20" rx="4.5" fill="#27ae60"/>
+<rect x="170" y="120" width="20" height="20" rx="4.5" fill="#3b4045"/>
+<rect x="194" y="120" width="20" height="20" rx="4.5" fill="#3b4045"/>
+<rect x="218" y="120" width="20" height="20" rx="4.5" fill="#3b4045"/>
+<rect x="50" y="144" width="20" height="20" rx="4.5" fill="#3b4045"/>
+<rect x="74" y="144" width="20" height="20" rx="4.5" fill="#3b4045"/>
+<rect x="98" y="144" width="20" height="20" rx="4.5" fill="#3b4045"/>
+<rect x="122" y="144" width="20" height="20" rx="4.5" fill="#3b4045"/>
+<rect x="146" y="144" width="20" height="20" rx="4.5" fill="#3b4045"/>
+<rect x="170" y="144" width="20" height="20" rx="4.5" fill="#3daee9"/>
+<rect x="194" y="144" width="20" height="20" rx="4.5" fill="#3b4045"/>
+<rect x="218" y="144" width="20" height="20" rx="4.5" fill="#3b4045"/>
+<rect x="50" y="168" width="20" height="20" rx="4.5" fill="#3b4045"/>
+<rect x="74" y="168" width="20" height="20" rx="4.5" fill="#3b4045"/>
+<rect x="98" y="168" width="20" height="20" rx="4.5" fill="#3b4045"/>
+<rect x="122" y="168" width="20" height="20" rx="4.5" fill="#3b4045"/>
+<rect x="146" y="168" width="20" height="20" rx="4.5" fill="#3b4045"/>
+<rect x="170" y="168" width="20" height="20" rx="4.5" fill="#3b4045"/>
+<rect x="194" y="168" width="20" height="20" rx="4.5" fill="#da4453"/>
+<rect x="218" y="168" width="20" height="20" rx="4.5" fill="#3b4045"/>
+<text x="50" y="224" font-size="14" fill="#a1a9b1" font-weight="400" text-anchor="start">32 keys with pictures,</text>
+<text x="50" y="244" font-size="14" fill="#a1a9b1" font-weight="400" text-anchor="start">also animated ones</text>
+<path d="M272 140L358 140" stroke="#3daee9" stroke-width="2" marker-end="url(#a)"/>
+<text x="315" y="128" font-size="13" fill="#a1a9b1" font-weight="400" text-anchor="middle">presses</text>
+<path d="M358 180L272 180" stroke="#3daee9" stroke-width="2" marker-end="url(#a)"/>
+<text x="315" y="200" font-size="13" fill="#a1a9b1" font-weight="400" text-anchor="middle">pictures</text>
+<rect x="370" y="40" width="240" height="250" rx="12" fill="#2a2e32" stroke="#3daee9" stroke-width="1.5"/>
+<g transform="translate(390 56) scale(0.6875)"><rect x="4" y="4" width="56" height="56" rx="12" fill="#232629" stroke="#4d5156" stroke-width="1.5"/><rect x="11" y="11" width="19" height="19" rx="5" fill="#3daee9"/><rect x="34" y="11" width="19" height="19" rx="5" fill="#4d5156"/><rect x="11" y="34" width="19" height="19" rx="5" fill="#4d5156"/><rect x="34" y="34" width="19" height="19" rx="5" fill="#f67400"/></g>
+<text x="444" y="85" font-size="20" fill="#fcfcfc" font-weight="700" text-anchor="start">Kachel</text>
+<text x="390" y="134" font-size="14.5" fill="#fcfcfc" font-weight="400" text-anchor="start">Profiles, pages and folders</text>
+<text x="390" y="160" font-size="14.5" fill="#fcfcfc" font-weight="400" text-anchor="start">Multi-actions, key logic</text>
+<text x="390" y="186" font-size="14.5" fill="#fcfcfc" font-weight="400" text-anchor="start">Screensaver</text>
+<text x="390" y="212" font-size="14.5" fill="#fcfcfc" font-weight="400" text-anchor="start">Editor with drag and drop</text>
+<text x="390" y="262" font-size="14" fill="#a1a9b1" font-weight="400" text-anchor="start">Runs in the system tray</text>
+<path d="M622 100L688 100" stroke="#3daee9" stroke-width="2" marker-end="url(#a)" marker-start="url(#a)"/>
+<path d="M622 230L688 230" stroke="#3daee9" stroke-width="2" marker-end="url(#a)" marker-start="url(#a)"/>
+<rect x="700" y="40" width="270" height="118" rx="12" fill="#2a2e32" stroke="#4d5156" stroke-width="1.5"/>
+<text x="720" y="72" font-size="17" fill="#fcfcfc" font-weight="700" text-anchor="start">KDE Plasma</text>
+<text x="720" y="100" font-size="14.5" fill="#fcfcfc" font-weight="400" text-anchor="start">Apps, windows, shortcuts,</text>
+<text x="720" y="122" font-size="14.5" fill="#fcfcfc" font-weight="400" text-anchor="start">media, sound, sensors</text>
+<rect x="700" y="172" width="270" height="118" rx="12" fill="#2a2e32" stroke="#4d5156" stroke-width="1.5"/>
+<text x="720" y="204" font-size="17" fill="#fcfcfc" font-weight="700" text-anchor="start">Stream Deck plugins</text>
+<text x="720" y="232" font-size="14.5" fill="#fcfcfc" font-weight="400" text-anchor="start">Node.js, HTML and Linux</text>
+<text x="720" y="254" font-size="14.5" fill="#fcfcfc" font-weight="400" text-anchor="start">programs, if not encrypted</text>
+</svg>

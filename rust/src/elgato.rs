@@ -209,6 +209,19 @@ impl Reader<'_> {
         Instance::new(action, find_action(self.actions, action))
     }
 
+    /// The steps of a multi-action, by the list they are in.
+    fn translate_steps(&mut self, action: &Value, parent: &Instance, folder: &str, position: &str, page: &str) -> Vec<Instance> {
+        let settings = action.object("Settings").cloned().unwrap_or_default();
+        raw_steps(action, &settings)
+            .into_iter()
+            .filter(|(lane, step)| *lane < model::lanes(&parent.action) && fits(step))
+            .map(|(lane, step)| {
+                let instance = self.translate_key(&step, folder, position, page);
+                Instance { lane, state: wanted_state(&step, &instance), ..instance }
+            })
+            .collect()
+    }
+
     fn translate_key(&mut self, action: &Value, folder: &str, position: &str, page: &str) -> Instance {
         let uuid = action.text("UUID").unwrap_or_default();
         let settings = action.object("Settings").cloned().unwrap_or_default();
@@ -236,9 +249,8 @@ impl Reader<'_> {
             let name = if name.is_empty() { uuid.to_owned() } else { name.split_whitespace().collect::<Vec<_>>().join(" ") };
             let list = if built_in { &mut self.result.unsupported } else { &mut self.result.plugins };
             *list.entry(name).or_default() += 1;
-            if let Some(steps @ Value::Array(_)) = action.member("Actions") {
-                instance.settings.insert("Actions".to_owned(), steps.clone()); // of a multi action, for later
-            }
+        } else if model::lanes(&instance.action) > 0 {
+            instance.steps = self.translate_steps(action, &instance, folder, position, page);
         }
 
         for (index, state) in action.list("States").iter().take(MAX_STATES).enumerate() {
@@ -336,9 +348,74 @@ pub fn translate(uuid: &str, settings: &Object) -> Option<(&'static str, Object)
         // Imported profiles keep their ID, so this works once the other profile is there as well.
         "profile.rotate" => with("kachel.profile.switch", json!({"profile": normal_id(settings.text("ProfileUUID").unwrap_or_default())})),
         "profile.openchild" => with(model::FOLDER, json!({})),
+        "system.hotkeyswitch" => {
+            let one = |index| settings.list("Hotkeys").get(index).map(|hotkey| shortcut(std::slice::from_ref(hotkey))).unwrap_or_default();
+            with("kachel.hotkey.switch", json!({"keys": one(0), "keys2": one(1)}))
+        }
+        "system.timer" => with("kachel.timer", json!({"seconds": settings.int("duration").unwrap_or(300).clamp(1, 24 * 60 * 60)})),
+        "multiactions.routine" => with(model::MULTI, json!({})),
+        "multiactions.routine2" => with(model::MULTI_SWITCH, json!({})),
+        "multiactions.random" => with(model::RANDOM, json!({})),
+        "multiactions.delay" => with(model::DELAY, json!({"duration": settings.int("duration").unwrap_or(1000).clamp(0, 60 * 60 * 1000)})),
         "profile.backtoparent" => with(model::BACK, json!({})),
         _ => return None,
     })
+}
+
+/// The steps of a multi-action as they are in the file, by the list they are in.
+fn raw_steps(action: &Value, settings: &Object) -> Vec<(i32, Value)> {
+    let mut steps = Vec::new();
+    // Older apps had them in the settings, and we did as long as there were no multi-actions here.
+    for (lane, name) in [(0, "Routine"), (1, "RoutineAlt")] {
+        steps.extend(settings.list(name).iter().map(|step| (lane, step.clone())));
+    }
+    let lists = if action.list("Actions").is_empty() { settings.list("Actions") } else { action.list("Actions") };
+    for (lane, list) in (0..).zip(lists) {
+        steps.extend(list.list("Actions").iter().map(|step| (lane, step.clone())));
+    }
+    steps
+}
+
+/// Whether we can have this as a step.
+fn fits(step: &Value) -> bool {
+    let uuid = step.text("UUID").unwrap_or_default();
+    !uuid.is_empty() && translate(uuid, &Object::new()).is_none_or(|(action, _)| model::can_be_step(action))
+}
+
+/// The state that a step brings about. The user's choice is in the first one.
+fn wanted_state(step: &Value, instance: &Instance) -> i32 {
+    let chosen = step.int("OverrideState").filter(|state| *state >= 0).or_else(|| step.int("State")).unwrap_or(0);
+    chosen.clamp(0, instance.appearance.len() as i32 - 1)
+}
+
+/// Makes a key work that was imported before its action existed here. Returns whether it did.
+pub fn upgrade(key: &mut Instance, actions: &[Action]) -> bool {
+    let convert = |uuid: &str, settings: &Object| {
+        let (action, settings) = translate(uuid, settings)?;
+        let definition = find_action(actions, action)?;
+        Some(Instance { settings, ..Instance::new(action, Some(definition)) })
+    };
+    let Some(new) = Some(&key.action).filter(|action| action.starts_with(BUILT_IN)).and_then(|action| convert(action, &key.settings)) else {
+        return false;
+    };
+    if key.action == format!("{BUILT_IN}profile.openchild") {
+        return false; // its page was never read
+    }
+    let steps = raw_steps(&Value::Null, &key.settings).into_iter().filter(|(lane, step)| *lane < model::lanes(&new.action) && fits(step));
+    let steps = steps.map(|(lane, step)| {
+        let settings = step.object("Settings").cloned().unwrap_or_default();
+        let uuid = step.text("UUID").unwrap_or_default();
+        let instance = convert(uuid, &settings).unwrap_or_else(|| Instance { settings, ..Instance::new(uuid, find_action(actions, uuid)) });
+        Instance { lane, state: wanted_state(&step, &instance), ..instance }
+    });
+    key.steps = steps.collect();
+    key.settings = new.settings;
+    key.action = new.action;
+    let states = new.appearance.len();
+    key.appearance.truncate(states);
+    key.appearance.extend(new.appearance.into_iter().skip(key.appearance.len()));
+    key.state = key.state.clamp(0, states as i32 - 1);
+    true
 }
 
 /// Reads @p file for a deck of this size. Pictures are put into @p store. Keys without a

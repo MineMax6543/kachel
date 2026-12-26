@@ -1,0 +1,385 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+use std::path::Path;
+
+use super::*;
+use crate::files;
+use crate::model::State;
+use serde_json::{Value, json};
+
+fn action(uuid: &str, states: usize) -> Action {
+    Action {
+        uuid: uuid.into(),
+        backend: "b".into(),
+        states: vec![State::default(); states],
+        automatic_states: states == 2 && uuid != model::MULTI_SWITCH,
+        in_multi_actions: uuid != "alone",
+        ..Action::default()
+    }
+}
+
+fn controller(root: &Path) -> Controller {
+    let mut actions: Vec<Action> =
+        [model::FOLDER, model::BACK, model::NEXT_PAGE, model::PREVIOUS_PAGE, model::MULTI, model::RANDOM, model::KEY_LOGIC, model::DELAY, "a", "b", "c", "alone"]
+            .map(|uuid| action(uuid, 1))
+            .into();
+    actions.extend([model::MULTI_SWITCH, "two"].map(|uuid| action(uuid, 2)));
+    let store = Store::new(&files::text(root));
+    let profiles = store.load_all("D");
+    let mut deck = Controller::new(Deck { id: "D".into(), columns: 8, rows: 4 }, store, profiles, actions, "Default");
+    log(&mut deck);
+    deck
+}
+
+/// Carries out the effects and says what the actions got to know, with waits as numbers.
+fn log(deck: &mut Controller) -> (Vec<String>, Vec<(String, i32)>) {
+    let (mut told, mut waits) = (Vec::new(), Vec::new());
+    loop {
+        let effects = deck.take_effects();
+        if effects.is_empty() {
+            return (told, waits);
+        }
+        for effect in effects {
+            let name = match effect.kind {
+                EffectKind::Appear => {
+                    let event = deck.take_appearance(&effect.context);
+                    if event.valid {
+                        told.push(format!("+{}", event.action));
+                    }
+                    continue;
+                }
+                EffectKind::ChangeState => {
+                    deck.state_requested(&effect.event.context, effect.value);
+                    continue;
+                }
+                EffectKind::ProceedLater => {
+                    waits.push((effect.context, effect.value));
+                    continue;
+                }
+                EffectKind::Disappear => "-",
+                EffectKind::KeyDown => "v",
+                EffectKind::KeyUp => "^",
+                EffectKind::SettingsEdited => "s",
+                _ => continue,
+            };
+            told.push(format!("{name}{}", effect.event.action));
+        }
+    }
+}
+
+fn told(deck: &mut Controller) -> String {
+    log(deck).0.join(" ")
+}
+
+/// Lets time pass until nothing is left to do. Returns what happened and how long it took.
+fn finish(deck: &mut Controller) -> (String, i32) {
+    let (mut all, mut time) = (Vec::new(), 0);
+    let (first, mut waits) = log(deck);
+    all.extend(first);
+    while !waits.is_empty() {
+        let (timer, milliseconds) = waits.remove(0);
+        time += milliseconds;
+        deck.proceed(&timer);
+        let (more, new) = log(deck);
+        all.extend(more);
+        waits.extend(new);
+    }
+    (all.join(" "), time)
+}
+
+fn context(deck: &Controller, key: i32) -> String {
+    deck.instance(key).unwrap().context.clone()
+}
+
+fn with_steps(deck: &mut Controller, key: i32, parent: &str, steps: &[(i32, &str)]) -> Vec<String> {
+    assert!(deck.assign(key, parent));
+    let parent = context(deck, key);
+    let contexts = steps.iter().map(|(lane, action)| deck.add_step(&parent, *lane, action)).collect();
+    log(deck);
+    contexts
+}
+
+#[test]
+fn multi_action() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut deck = controller(dir.path());
+    let steps = with_steps(&mut deck, 0, model::MULTI, &[(0, "a"), (0, model::DELAY), (0, "two"), (0, "alone"), (1, "a"), (0, model::MULTI), (0, model::FOLDER)]);
+    assert!(steps[3..].iter().all(String::is_empty));
+    deck.set_settings(&steps[1], json!({"duration": 300}).as_object().unwrap().clone());
+    deck.set_step_state(&steps[2], 1);
+    log(&mut deck);
+    let event = deck.find(&steps[2]);
+    assert!(event.in_multi && event.state == 1 && !deck.find(&context(&deck, 0)).in_multi);
+
+    deck.press(0);
+    deck.release(0);
+    deck.press(0); // too early
+    deck.release(0);
+    let multi = model::MULTI;
+    assert_eq!(finish(&mut deck), (format!("v{multi} va ^{multi} v{multi} ^{multi} ^a vtwo ^two"), 450));
+    assert_eq!(deck.find(&steps[2]).state, 1); // the choice of the user
+    deck.state_requested(&steps[2], 0);
+    assert_eq!(deck.find(&steps[2]).state, 1);
+
+    // Goes on when the page changes, and the steps only vanish after that.
+    deck.press(0);
+    deck.release(0);
+    deck.add_page();
+    let (all, _) = finish(&mut deck);
+    assert!(all.contains(&format!("-{multi} ")) && all.ends_with("^a vtwo ^two -a -kachel.multi.delay -two"), "{all}");
+
+    // Deleting the key stops it and releases what is down.
+    deck.turn_page(-1);
+    log(&mut deck);
+    deck.press(0);
+    deck.release(0);
+    deck.clear(0);
+    let (all, _) = finish(&mut deck);
+    assert!(all.contains("^a -kachel.multi -a -kachel.multi.delay -two") && !all.contains("vtwo"), "{all}");
+    assert!(!deck.is_busy(&event.context));
+}
+
+#[test]
+fn switch_and_random() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut deck = controller(dir.path());
+    with_steps(&mut deck, 0, model::MULTI_SWITCH, &[(0, "a"), (1, "b")]);
+    let press = |deck: &mut Controller, key| {
+        deck.press(key);
+        deck.release(key);
+        finish(deck).0
+    };
+    assert!(press(&mut deck, 0).ends_with("^a"));
+    assert_eq!(deck.instance(0).unwrap().state, 1);
+    assert!(press(&mut deck, 0).ends_with("^b"));
+    assert_eq!(deck.instance(0).unwrap().state, 0);
+    with_steps(&mut deck, 1, model::RANDOM, &[(0, "a"), (0, "b"), (0, "c")]);
+    let results: HashSet<String> = (0..200).map(|_| press(&mut deck, 1)).collect();
+    assert_eq!(results.len(), 3);
+    with_steps(&mut deck, 2, model::RANDOM, &[]);
+    assert!(!press(&mut deck, 2).contains(" va"));
+}
+
+#[test]
+fn key_logic() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut deck = controller(dir.path());
+    let steps = with_steps(&mut deck, 0, model::KEY_LOGIC, &[(0, "two"), (1, "b"), (2, "alone")]);
+    assert!(!deck.find(&steps[0]).in_multi);
+    assert_eq!(deck.look(0).context, steps[0]);
+    let first = |deck: &mut Controller| {
+        deck.press(0);
+        log(deck).1.remove(0)
+    };
+
+    // One press, which has to wait for a second one
+    let hold = first(&mut deck);
+    assert_eq!(hold.1, 500);
+    deck.release(0);
+    deck.proceed(&hold.0); // came to nothing
+    assert_eq!(finish(&mut deck).0, format!("^{} vtwo ^two", model::KEY_LOGIC));
+    assert_eq!(deck.find(&steps[0]).state, 1);
+    // Two
+    first(&mut deck);
+    deck.release(0);
+    log(&mut deck);
+    deck.press(0);
+    deck.release(0);
+    assert!(finish(&mut deck).0.contains("vb"));
+    // A long one, which happens while the key is down
+    let hold = first(&mut deck);
+    deck.proceed(&hold.0);
+    assert_eq!(finish(&mut deck).0, "valone ^alone");
+    deck.release(0);
+    assert_eq!(finish(&mut deck).0, format!("^{}", model::KEY_LOGIC));
+    assert!(!deck.is_busy(&context(&deck, 0)));
+
+    // Without the others, there is nothing to wait for.
+    with_steps(&mut deck, 1, model::KEY_LOGIC, &[(0, "a")]);
+    deck.press(1);
+    assert!(told(&mut deck).ends_with("va"));
+}
+
+#[test]
+fn edits_steps() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut deck = controller(dir.path());
+    let steps = with_steps(&mut deck, 0, model::KEY_LOGIC, &[(0, "a"), (0, "b"), (1, "c")]);
+    let order = |deck: &Controller, key: i32| deck.instance(key).unwrap().steps.iter().map(|step| format!("{}{}", step.action, step.lane)).collect::<Vec<_>>().join(" ");
+    deck.move_step(&steps[0], 0, 1);
+    assert_eq!(order(&deck, 0), "b0 c1 a0");
+    deck.move_step(&steps[0], 1, 0);
+    assert_eq!(order(&deck, 0), "b0 a1 c1");
+    deck.move_step(&steps[0], 3, 0);
+    deck.undo();
+    deck.undo();
+    assert_eq!(order(&deck, 0), "a0 b0 c1");
+    deck.remove_step(&steps[1]);
+    assert!(told(&mut deck).contains("-b"));
+    deck.undo();
+    assert!(told(&mut deck).contains("+b"));
+    assert_eq!(order(&deck, 0), "a0 b0 c1");
+
+    // Copies are independent, and everything survives a restart.
+    let copy = deck.instance(0).unwrap().clone();
+    assert!(deck.paste(9, copy));
+    assert!(steps.iter().all(|step| deck.locate(step).unwrap().2 == 0) && order(&deck, 9) == "a0 b0 c1");
+    deck.save();
+    assert_eq!(controller(dir.path()).profiles(), deck.profiles());
+    log(&mut deck);
+    let everything = deck.visible().len();
+    deck.remove_backend("b");
+    assert_eq!((everything, deck.visible().len()), (8, 0));
+}
+
+#[test]
+fn page_keys() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut deck = controller(dir.path());
+    let keys = |deck: &Controller, page: usize| {
+        deck.current().pages[page].keys.iter().map(|(key, instance)| format!("{key}{}", &instance.action[11..])).collect::<Vec<_>>().join(" ")
+    };
+    deck.add_page();
+    assert_eq!((keys(&deck, 0), keys(&deck, 1)), ("31.next".into(), "24.previous 31.next".into()));
+    deck.clear(31);
+    deck.assign(31, "kachel.page.previous"); // in the way
+    deck.add_page();
+    assert_eq!((keys(&deck, 1), keys(&deck, 2)), ("24.previous 31.previous".into(), "24.previous 31.next".into()));
+    let id = deck.profile_id();
+    deck.set_profile_options(&id, ProfileOptions { carousel: false, ..ProfileOptions::default() });
+    deck.add_page();
+    assert_eq!(keys(&deck, 3), "24.previous");
+    deck.set_profile_options(&id, ProfileOptions { page_keys: false, ..ProfileOptions::default() });
+    deck.add_page();
+    assert_eq!((keys(&deck, 3), keys(&deck, 4)), ("24.previous".into(), String::new()));
+    for _ in 0..4 {
+        deck.undo();
+    }
+    assert_eq!(deck.current().pages.len(), 3);
+}
+
+#[test]
+fn default_profile() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut deck = controller(dir.path());
+    let first = deck.profile_id();
+    let game = deck.create_profile("Game");
+    let other = deck.create_profile("Other");
+    deck.add_app(&game, "game");
+    deck.set_default_profile("nonsense");
+    assert_eq!(deck.default_profile(), "");
+    deck.set_default_profile(&first);
+    deck.follow_app(&["editor".into()]);
+    assert_eq!(deck.profile_id(), other); // chosen by hand
+    deck.follow_app(&["game".into()]);
+    deck.follow_app(&["editor".into()]);
+    assert_eq!(deck.profile_id(), first);
+    deck.switch_profile(&other);
+    deck.save();
+    let mut deck = controller(dir.path());
+    assert_eq!(deck.profile_id(), first);
+    assert!(deck.remove_profile(&first));
+    assert_eq!(deck.default_profile(), "");
+}
+
+#[test]
+fn undo() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut deck = controller(dir.path());
+    let settings = |value: i32| json!({"v": value}).as_object().unwrap().clone();
+    deck.assign(0, "a");
+    deck.assign(1, "b");
+    let (a, b) = (context(&deck, 0), context(&deck, 1));
+    for title in ["H", "He", "Hey"] {
+        deck.set_appearance(0, 0, Appearance { title: title.into(), ..Appearance::default() });
+    }
+    deck.set_appearance(1, 0, Appearance { title: "x".into(), ..Appearance::default() });
+    deck.set_appearance(1, 0, Appearance::default()); // nothing is left of these two
+    // What actions save is not undone, not even on the same key or on one that moves back.
+    deck.settings_requested(&a, settings(1));
+    deck.swap(0, 5);
+    deck.settings_requested(&a, settings(2));
+    deck.settings_requested(&b, settings(3));
+    deck.undo();
+    assert_eq!((context(&deck, 0), deck.instance(0).unwrap().settings.clone()), (a.clone(), settings(2)));
+    deck.undo();
+    let instance = deck.instance(0).unwrap();
+    assert_eq!((instance.appearance[0].title.as_str(), &instance.settings), ("", &settings(2)));
+    deck.redo();
+    assert_eq!(deck.instance(0).unwrap().appearance[0].title, "Hey");
+
+    // Settings that the user changed are told to the action.
+    deck.set_settings(&b, settings(4));
+    log(&mut deck);
+    deck.undo();
+    assert_eq!(told(&mut deck), "-b +b sb");
+    assert_eq!(deck.instance(1).unwrap().settings, settings(3));
+    deck.redo();
+    assert!(!deck.can_redo());
+
+    // Folders come back with their content, and the page where it happened is shown.
+    let page = deck.page_id();
+    deck.assign(3, model::FOLDER);
+    let folder = deck.instance(3).unwrap().settings.string(model::FOLDER_PAGE);
+    deck.open_folder(&folder);
+    deck.assign(7, "a");
+    deck.leave_folder();
+    let before = deck.profiles().to_vec();
+    deck.clear(3);
+    assert_eq!(deck.current().pages.len(), 1);
+    deck.undo();
+    assert_eq!(deck.profiles(), before);
+    let id = deck.create_profile("Other");
+    deck.undo();
+    assert_eq!((deck.page_id(), deck.instance(7).is_none()), (folder, true));
+    deck.undo();
+    assert_eq!((deck.page_id(), deck.current().pages.len()), (page, 1));
+    deck.redo();
+    deck.redo();
+    assert_eq!(deck.profiles()[0], before[0]);
+
+    // Names and options
+    deck.rename_profile(&id, "New");
+    deck.undo();
+    assert_eq!(deck.profiles()[1].name, "Other");
+    deck.redo();
+    assert!(deck.remove_profile(&id));
+    deck.undo();
+    assert_eq!(deck.current().pages[1].keys.len(), 1);
+    assert!(deck.can_undo() && deck.can_redo());
+    while deck.can_undo() {
+        deck.undo();
+    }
+    assert!(deck.current().pages[0].keys.is_empty());
+    while deck.can_redo() {
+        deck.redo();
+    }
+    assert_eq!(deck.current().pages, before[0].pages);
+}
+
+#[test]
+fn upgrades_old_imports() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::new(&files::text(dir.path()));
+    let mut profile = Profile::new("Old");
+    let step = |uuid: &str, settings: Value| json!({"UUID": uuid, "Settings": settings, "State": 0, "OverrideState": 1});
+    let mut key = Instance::new("com.elgato.streamdeck.multiactions.routine2", None);
+    key.appearance[0].title = "Mine".into();
+    key.settings = json!({"Actions": [
+        {"Actions": [step("two", json!({"x": 1})), step("com.elgato.streamdeck.multiactions.delay", json!({"duration": 1500}))]},
+        {"Actions": [step("com.elgato.streamdeck.profile.openchild", json!({})), step("unknown", json!({}))]},
+    ]})
+    .as_object()
+    .unwrap()
+    .clone();
+    profile.pages[0].keys.insert(4, key);
+    assert!(store.save("D", &profile));
+    let mut deck = controller(dir.path());
+    let key = deck.instance(4).unwrap().clone();
+    assert_eq!((key.action.as_str(), key.appearance.len(), key.appearance[0].title.as_str()), (model::MULTI_SWITCH, 2, "Mine"));
+    let steps: Vec<_> = key.steps.iter().map(|step| (step.lane, step.action.as_str(), step.state)).collect();
+    assert_eq!(steps, [(0, "two", 1), (0, model::DELAY, 0), (1, "unknown", 0)]);
+    assert_eq!(key.steps[1].settings, json!({"duration": 1500}).as_object().unwrap().clone());
+    deck.save();
+    assert_eq!(controller(dir.path()).instance(4), Some(&key));
+}

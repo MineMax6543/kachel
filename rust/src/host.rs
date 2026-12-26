@@ -5,7 +5,7 @@
 //! As with the controller, nothing in here calls out: requests for the decks are left as effects
 //! for the owner. It takes what happened in the background one by one, with `next` and `handle`.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -13,7 +13,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
+use tokio::task::JoinHandle;
 
+use crate::apps;
 use crate::ffi::{HostEffect, HostEffectKind, HostPaths, PluginStatus, SettingsPage, StartProblem};
 use crate::files;
 use crate::json::{self, Lenient, Object};
@@ -67,6 +69,10 @@ pub struct Host {
     /// The plugins of open settings pages by context.
     pages: BTreeMap<String, String>,
     global_settings: HashMap<String, Object>,
+    /// Looks for the apps that plugins ask about, if there are any.
+    watch: Option<JoinHandle<()>>,
+    /// Those that are running.
+    apps: BTreeSet<String>,
     restart_delays: Vec<u64>,
     timers: u64,
     pending: Option<News>,
@@ -116,6 +122,8 @@ impl Host {
             plugins: Vec::new(),
             pages: BTreeMap::new(),
             global_settings: HashMap::new(),
+            watch: None,
+            apps: BTreeSet::new(),
             restart_delays: RESTART_DELAYS.to_vec(),
             timers: 0,
             pending: None,
@@ -206,7 +214,28 @@ impl Host {
             registered: None,
             timer: None,
         });
+        self.watch_apps();
         uuid
+    }
+
+    /// Starts over with the apps that the present plugins ask about.
+    fn watch_apps(&mut self) {
+        if let Some(watch) = self.watch.take() {
+            watch.abort();
+        }
+        let wanted: BTreeSet<String> = self.plugins.iter().flat_map(|plugin| &plugin.manifest.apps).cloned().collect();
+        if let Some(runtime) = self.runtime.as_ref().filter(|_| !wanted.is_empty()) {
+            self.watch = Some(runtime.spawn(apps::watch(wanted, self.reporter.clone())));
+        }
+    }
+
+    fn handle_apps(&mut self, running: BTreeSet<String>) {
+        for plugin in &self.plugins {
+            for app in plugin.manifest.apps.iter().filter(|app| running.contains(*app) != self.apps.contains(*app)) {
+                send(&self.server, plugin, &messages::application(running.contains(app), app));
+            }
+        }
+        self.apps = running;
     }
 
     pub fn manifest(&self, uuid: &str) -> Manifest {
@@ -246,6 +275,7 @@ impl Host {
         if let Some(index) = self.index(uuid) {
             let plugin = self.plugins.remove(index);
             self.server.forget(&plugin.connection);
+            self.watch_apps();
         }
     }
 
@@ -376,6 +406,9 @@ impl Host {
         if let Some(plugin) = self.plugin(uuid) {
             for device in &self.devices {
                 send(&self.server, plugin, &messages::device_did_connect(device));
+            }
+            for app in plugin.manifest.apps.iter().filter(|app| self.apps.contains(*app)) {
+                send(&self.server, plugin, &messages::application(true, app));
             }
         }
         self.effect(HostEffectKind::KeysWanted, uuid, "");
@@ -514,7 +547,7 @@ impl Host {
     pub fn next(&mut self) -> bool {
         self.happening = None;
         self.pending = self.inbox.take();
-        if let Some(news) = self.pending.take_if(|news| !matches!(news, News::Output(..) | News::Finished(..) | News::Timer(..))) {
+        if let Some(news) = self.pending.take_if(|news| !matches!(news, News::Output(..) | News::Finished(..) | News::Timer(..) | News::Apps(..))) {
             self.happening = self.server.handle(news);
             return true;
         }
@@ -543,6 +576,7 @@ impl Host {
                     self.handle_finished(&uuid, crashed);
                 }
             }
+            Some(News::Apps(running)) => self.handle_apps(running),
             Some(News::Timer(uuid, number)) => self.handle_timer(&uuid, number),
             _ => {}
         }

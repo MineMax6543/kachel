@@ -33,10 +33,14 @@ class App : public QObject
     Q_PROPERTY(QString problemTitle READ problemTitle NOTIFY problemChanged)
     Q_PROPERTY(QString problemText READ problemText NOTIFY problemChanged)
     /** In the order of the user: objects with id, name, pages (a number), carousel, resume,
-     *  brightness (see setProfileOptions) and apps, which have id, name and icon. */
+     *  pageKeys, brightness (see setProfileOptions), isDefault and apps, which have id, name and icon. */
     Q_PROPERTY(QVariantList profiles READ profiles NOTIFY structureChanged)
     Q_PROPERTY(QString profileId READ profileId NOTIFY structureChanged)
     Q_PROPERTY(QString profileName READ profileName NOTIFY structureChanged)
+    Q_PROPERTY(bool canUndo READ canUndo NOTIFY historyChanged)
+    Q_PROPERTY(bool canRedo READ canRedo NOTIFY historyChanged)
+    /** Whether the window can be seen. Animated keys need more power then. */
+    Q_PROPERTY(bool watching READ watching WRITE setWatching NOTIFY watchingChanged)
     /** Those that can be brought back, the latest first: objects with id, name and time. */
     Q_PROPERTY(QVariantList deletedProfiles READ deletedProfiles NOTIFY structureChanged)
     /** Apps seen in front that are not in the start menu. */
@@ -83,6 +87,10 @@ public:
     PluginPanel *plugins();
     DeckOptions *options();
     QVariantMap importReport() const;
+    bool canUndo() const;
+    bool canRedo() const;
+    bool watching() const;
+    void setWatching(bool watching);
 
     static bool isProfileFile(const QUrl &file);
 
@@ -100,8 +108,13 @@ public:
     Q_INVOKABLE void moveProfile(const QString &id, int offset);
     /** Deletes a profile so that it can be restored. */
     Q_INVOKABLE bool removeProfile(const QString &id);
-    /** The page keys go round, it comes back with its last page, and its brightness in percent or -1. */
-    Q_INVOKABLE void setProfileOptions(const QString &id, bool carousel, bool resume, int brightness);
+    /** The page keys go round, it comes back with its last page, new pages get page keys, and its
+     *  brightness in percent or -1. */
+    Q_INVOKABLE void setProfileOptions(const QString &id, bool carousel, bool resume, bool pageKeys, int brightness);
+    /** The deck starts with this profile. Empty for the one used last. */
+    Q_INVOKABLE void setDefaultProfile(const QString &id);
+    Q_INVOKABLE void undo();
+    Q_INVOKABLE void redo();
     /** Returns the ID that the profile has now. */
     Q_INVOKABLE QString restoreProfile(const QString &id);
     Q_INVOKABLE void forgetDeletedProfiles();
@@ -124,7 +137,8 @@ public:
     /** Whether removing the current page would lose keys. */
     Q_INVOKABLE bool pageHasKeys() const;
     Q_INVOKABLE void leaveFolder();
-    Q_INVOKABLE void openFolder(int key);
+    /** Opens the folder or the steps on a key. */
+    Q_INVOKABLE void openKey(int key);
 
     Q_INVOKABLE void assign(int key, const QString &action);
     Q_INVOKABLE void move(int from, int to);
@@ -145,6 +159,8 @@ Q_SIGNALS:
     void otherAppsChanged();
     void importReportChanged();
     void autostartChanged();
+    void historyChanged();
+    void watchingChanged();
 
 private:
     void select(DeckController *deck);
@@ -167,4 +183,5 @@ private:
     QStringList m_activeApp;
     QStringList m_otherApps;
     QVariantMap m_importReport;
+    bool m_watching = false;
 };
