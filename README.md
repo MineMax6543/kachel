@@ -35,7 +35,7 @@ Other distributions: [build it yourself](docs/reference.md#build-and-run).
 | | |
 |---|---|
 | **The deck** | Plug it in; it appears by itself. Quit other Stream Deck apps such as OpenDeck first, because only one can use the deck at a time. |
-| **Plugins** | Drop a `.streamDeckPlugin` file onto the window, or use **Settings → Plugins → Install from File…** |
+| **Plugins** | Drop a `.kachelPlugin` or `.streamDeckPlugin` file onto the window, or use **Settings → Plugins → Install from File…** |
 | **Your old profiles** | **Settings → Profiles → Import Profiles or Backup…** Kachel tells you what it could not take over. |
 | **Every day** | Turn on **Settings → General → Start at login**. Kachel then waits in the system tray. |
 

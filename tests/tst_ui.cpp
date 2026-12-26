@@ -22,6 +22,7 @@
 #include <QApplication>
 #include <QJsonDocument>
 #include <QPainter>
+#include <QProcess>
 #include <QQmlApplicationEngine>
 #include <QQuickItem>
 #include <QQuickStyle>
@@ -1304,6 +1305,26 @@ private Q_SLOTS:
         QVERIFY(!controller->plugins()->failure().isEmpty());
         QTest::qWait(300);
         shot(u"plugins-failure"_s, settingsWindow());
+
+        // Deck apps are only for Kachel, and so are the files with them.
+        const auto pack = [this](const QString &name) {
+            const QString file = dir->filePath(name);
+            QProcess::execute(u"bsdtar"_s, {u"--format"_s, u"zip"_s, u"-cf"_s, file, u"-C"_s, QStringLiteral(TEST_PLUGINS), u"dev.kachel.deckapp.sdPlugin"_s});
+            return QUrl::fromLocalFile(file);
+        };
+        const QUrl wrong = pack(u"apps.streamDeckPlugin"_s);
+        QVERIFY(PluginPanel::isPluginFile(wrong));
+        controller->plugins()->open(wrong);
+        QVERIFY(controller->plugins()->candidate().isEmpty());
+        QCOMPARE(controller->plugins()->failure()[u"title"_s].toString(), u"Wrong File Type"_s);
+        QTest::qWait(300);
+        shot(u"plugins-wrong-type"_s, settingsWindow());
+        const QUrl right = pack(u"apps.kachelPlugin"_s);
+        QVERIFY(PluginPanel::isPluginFile(right));
+        controller->plugins()->open(right);
+        QVERIFY(controller->plugins()->failure().isEmpty());
+        QVERIFY(!controller->plugins()->candidate().isEmpty());
+        controller->plugins()->dismiss();
     }
 
     void settingsPageFollowsKey()
@@ -1366,7 +1387,7 @@ private Q_SLOTS:
         QTRY_COMPARE_WITH_TIMEOUT(fromPages(first).size(), 2, 10000);
     }
 
-    /** Not run by default: set KACHEL_REAL_PLUGINS to a folder with *.streamDeckPlugin files. */
+    /** Not run by default: set KACHEL_REAL_PLUGINS to a folder with plugin files. */
     void realPlugins()
     {
         const QDir folder(qEnvironmentVariable("KACHEL_REAL_PLUGINS"));
@@ -1374,7 +1395,7 @@ private Q_SLOTS:
             QSKIP("KACHEL_REAL_PLUGINS is not set");
         }
         decks->addVirtualDeck();
-        const QFileInfoList files = folder.entryInfoList({u"*.streamDeckPlugin"_s}, QDir::Files);
+        const QFileInfoList files = folder.entryInfoList({u"*.kachelPlugin"_s, u"*.streamDeckPlugin"_s}, QDir::Files);
         int key = 0;
         for (const QFileInfo &file : files) {
             const PluginPackage package = PluginInstaller::inspect(file.filePath());

@@ -5,7 +5,7 @@
 
 #include <QObject>
 
-/** A *.streamDeckPlugin file and whether it can be installed. */
+/** A *.kachelPlugin or *.streamDeckPlugin file and whether it can be installed. */
 class PluginPackage
 {
     Q_GADGET
@@ -16,6 +16,7 @@ public:
         Encrypted, ///< only Elgato's app can run it
         WindowsOnly,
         Unsafe, ///< tries to write outside of its folder, or is absurdly large
+        WrongSuffix, ///< has deck apps, but is not a *.kachelPlugin file
     };
     Q_ENUM(Error)
 

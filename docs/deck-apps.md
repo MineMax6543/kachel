@@ -71,6 +71,20 @@ The actions themselves are described in the manifest as usual, with a name, an i
 
 It is a file of its own because Elgato's tools refuse a manifest with fields they do not know.
 
+### The file to share
+
+A plugin with deck apps is shared as a **`.kachelPlugin`** file, so that nobody installs it in an app that cannot show them. It is a zip file with exactly one `<UUID>.sdPlugin` folder at the top, the same as a `.streamDeckPlugin` file with another name:
+
+```sh
+bsdtar --format zip -cf radio.kachelPlugin com.example.radio.sdPlugin
+```
+
+- A `.streamDeckPlugin` file must not contain `deck-apps.json`. A host must refuse to install one that does.
+- `streamdeck pack` from Elgato always makes a `.streamDeckPlugin` file, so do not use it for these plugins.
+- If your plugin is useful without its deck apps, you can also offer a `.streamDeckPlugin` file for Elgato's app. Leave out `deck-apps.json`, and the deck apps in `manifest.json`.
+
+### What the host does with it
+
 The host treats a declared action like this:
 
 - It is shown as a deck app, and not offered for decks that are too small.
@@ -257,7 +271,8 @@ So `page` must change when the content is about something else, and must not cha
 - **The version** is a whole number. It goes up only if plugins for the older one would no longer work.
 - **Additions** do not change it. Hosts and plugins must ignore fields and events that they do not know.
 - **A host that does not know the version** in `deck-apps.json` treats the actions as normal ones, and sends `keyDown` and `keyUp`.
-- **Elgato's app and others** do not read `deck-apps.json`, so the same is expected there. A plugin that is made for them, too, should do something sensible on `keyDown`, such as `showAlert`.
+  A plugin should do something sensible on `keyDown` then, such as `showAlert`.
+- **Elgato's app** has no deck apps. It does not open `.kachelPlugin` files, see [The file to share](#the-file-to-share).
 - **To find out in advance,** look for `deckApps` in `-info`. Its `version` is the highest that the host knows:
 
   ```json
@@ -285,6 +300,7 @@ Elgato's SDK for Node.js (`@elgato/streamdeck`, looked at in version 3.0.9) offe
 **A plugin** follows this standard if it
 
 - [ ] has a valid `deck-apps.json`,
+- [ ] is shared as a `.kachelPlugin` file,
 - [ ] sends commands only between `deckAppDidOpen` and `deckAppDidClose`,
 - [ ] keeps apps apart by `context`,
 - [ ] uses `size` and works on either side,
@@ -296,6 +312,7 @@ Elgato's SDK for Node.js (`@elgato/streamdeck`, looked at in version 3.0.9) offe
 **A host** follows this standard if it
 
 - [ ] announces `deckApps` in `-info`,
+- [ ] installs `.kachelPlugin` files, and refuses `.streamDeckPlugin` files with a `deck-apps.json`,
 - [ ] opens apps only when the user presses their key, and never because of a command,
 - [ ] keeps the navigation column to itself, with the key to go back always there,
 - [ ] closes the app when the user goes back twice without an answer, and when the plugin ends,

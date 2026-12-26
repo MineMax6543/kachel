@@ -67,6 +67,7 @@ Key Logic and other actions without a counterpart keep their look and settings, 
 
 - Kachel's own actions become the ones in the table above. Those without a counterpart are left out, and Kachel lists them. On dials, that is all of its own actions.
 - Of Key Logic, only what a normal press does is left, as a multi-action.
+- Deck apps of plugins are left out and listed, too, because Elgato's app has none.
 - Icons of the desktop become PNG files.
 - `Device.Model` is the part number of the deck. `20GAT9901` (XL), `20GBA9901` (MK.2) and `20GAA9901` (the first Stream Deck) appear in the samples; `20GAI9901`, `20GBD9901`, `20GBJ9901` and `20GBF9901` for Mini, +, Neo and Pedal do not. The number of the + XL is not known, so it stays empty.
 

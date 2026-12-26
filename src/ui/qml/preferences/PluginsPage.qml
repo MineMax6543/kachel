@@ -19,7 +19,7 @@ PreferencePage {
             visible: App.plugins.installed.length === 0
             icon.name: "tabler-puzzle"
             text: i18n("No plugins installed")
-            explanation: i18n("Download a file ending in .streamDeckPlugin and install it here, or drop it onto the window.")
+            explanation: i18n("Download a file ending in .kachelPlugin or .streamDeckPlugin and install it here, or drop it onto the window.")
         }
 
         Repeater {
@@ -118,7 +118,7 @@ PreferencePage {
         id: fileDialog
 
         title: i18nc("@title:window", "Install Plugin")
-        nameFilters: [i18n("Stream Deck plugins (%1)", "*.streamDeckPlugin")]
+        nameFilters: [i18n("Plugins (%1)", "*.kachelPlugin *.streamDeckPlugin")]
         onAccepted: App.plugins.open(selectedFile)
     }
 

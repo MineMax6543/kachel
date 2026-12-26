@@ -14,6 +14,12 @@
     <glob pattern="*.streamDeckProfile"/>
     <glob pattern="*.streamDeckProfilesBackup"/>
   </mime-type>
+  <mime-type type="application/x-kachel-plugin">
+    <comment>Kachel plugin</comment>
+    <comment xml:lang="de">Kachel-Plugin</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.kachelPlugin"/>
+  </mime-type>
   <mime-type type="application/x-kachel-profile">
     <comment>Kachel profile</comment>
     <comment xml:lang="de">Kachel-Profil</comment>

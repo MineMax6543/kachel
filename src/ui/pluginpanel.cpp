@@ -93,7 +93,7 @@ QVariantMap PluginPanel::failure() const
 
 bool PluginPanel::isPluginFile(const QUrl &file)
 {
-    return file.isLocalFile() && file.path().endsWith(".streamDeckPlugin"_L1, Qt::CaseInsensitive);
+    return file.isLocalFile() && (file.path().endsWith(".kachelPlugin"_L1, Qt::CaseInsensitive) || file.path().endsWith(".streamDeckPlugin"_L1, Qt::CaseInsensitive));
 }
 
 void PluginPanel::fail(const QString &title, const QString &text)
@@ -123,8 +123,12 @@ void PluginPanel::open(const QUrl &file)
     case PluginPackage::Error::Unsafe:
         fail(i18nc("@title:window", "Unsafe Plugin File"), i18n("This file was not installed because it could write outside of its own folder or is far too large."));
         return;
+    case PluginPackage::Error::WrongSuffix:
+        fail(i18nc("@title:window", "Wrong File Type"),
+             i18n("This plugin contains deck apps, which only work in Kachel. Such plugins must come as a .kachelPlugin file. Ask the developer for that file."));
+        return;
     case PluginPackage::Error::Unreadable:
-        fail(i18nc("@title:window", "Not a Plugin"), i18n("This file is not a Stream Deck plugin, or it is damaged."));
+        fail(i18nc("@title:window", "Not a Plugin"), i18n("This file is not a plugin, or it is damaged."));
         return;
     }
     const PluginManifest &manifest = m_package.manifest;

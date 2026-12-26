@@ -116,6 +116,16 @@ socket.onmessage = ({ data }) => {
 
 After changing `plugin.js`, press **Settings → Plugins → Restart Plugin**. If something does not work, look at **Show Log** there: Kachel writes down mistakes in `deck-apps.json` and every command that it had to ignore.
 
+## 7. Share it
+
+Plugins with deck apps are shared as `.kachelPlugin` files. Pack the folder:
+
+```sh
+bsdtar --format zip -cf lights.kachelPlugin com.example.lights.sdPlugin
+```
+
+Others drop this file onto Kachel's window. Kachel refuses it as `.streamDeckPlugin`, because Elgato's app cannot show deck apps.
+
 ## Next
 
 - [Score Board](https://github.com/MineMax6543/kachel/tree/main/examples/dev.kachel.scores.sdPlugin) is a complete example with pictures, saved settings, a settings page and a key to hold.

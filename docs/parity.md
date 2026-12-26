@@ -34,7 +34,7 @@ As of 26 December 2026. The Kachel column comes from its code and tests. The Elg
 | Icon packs | ✅ | `.streamDeckIconPack` files that are not encrypted |
 | Import `.streamDeckProfile` | 🟡 | Not Key Logic, or actions unknown to Kachel. Dials are 🧪 |
 | Import a backup of all profiles | 🟡 | Same limits as a single profile |
-| Export `.streamDeckProfile` | 🧪 | Leaves out what Elgato's app does not have, and lists it. Kachel also has its own format |
+| Export `.streamDeckProfile` | 🧪 | Leaves out what Elgato's app does not have, such as deck apps, and lists it. Kachel's own exports are `.kachelProfile` files |
 
 ## Built-in actions
 

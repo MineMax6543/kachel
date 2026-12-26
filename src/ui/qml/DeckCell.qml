@@ -109,7 +109,7 @@ Item {
             // Besides actions and keys, picture files can be dropped on keys in use.
             const source = cell.dragItem;
             const fits = source.fromKey >= 0 ? App.canMove(source.fromKey, cell.slot) : App.canAssign(cell.slot, source.action);
-            drag.accepted = (drag.keys.includes("kachel") && fits) || (drag.hasUrls && cell.occupied && !/\.(streamDeck\w+|kachelProfile)$/i.test(drag.urls[0]));
+            drag.accepted = (drag.keys.includes("kachel") && fits) || (drag.hasUrls && cell.occupied && !/\.(streamDeck\w+|kachel(Plugin|Profile))$/i.test(drag.urls[0]));
         }
         onDropped: drop => {
             App.editor.key = cell.slot;

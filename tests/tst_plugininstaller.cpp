@@ -24,9 +24,9 @@ class TestPluginInstaller : public QObject
         return json.replace("VERSION", version).replace("CODE", code);
     }
 
-    QString pack(const Files &files)
+    QString pack(const Files &files, const QString &suffix = u"streamDeckPlugin"_s)
     {
-        const QString path = dir.filePath(u"%1.streamDeckPlugin"_s.arg(++count));
+        const QString path = dir.filePath(u"%1.%2"_s.arg(++count).arg(suffix));
         archive *zip = archive_write_new();
         archive_write_set_format_zip(zip);
         archive_write_open_filename(zip, QFile::encodeName(path).constData());
@@ -119,6 +119,9 @@ private Q_SLOTS:
         QTest::newRow("program missing") << Files{{m, manifest()}} << Error::Unreadable;
         QTest::newRow("encrypted manifest") << Files{{m, "ELGATO\x01\x02"}, {c, "x"}} << Error::Encrypted;
         QTest::newRow("encrypted program") << Files{{m, manifest()}, {c, "ELGATO\x01"}} << Error::Encrypted;
+        const auto d = u"a.sdPlugin/deck-apps.json"_s;
+        QTest::newRow("deck apps") << Files{{d, "{}"}, {m, manifest()}, {c, "x"}} << Error::WrongSuffix;
+        QTest::newRow("encrypted with deck apps") << Files{{d, "{}"}, {m, manifest()}, {c, "ELGATO\x01"}} << Error::Encrypted;
         QTest::newRow("Windows only") << Files{{m, manifest("1", "plugin.exe")}, {u"a.sdPlugin/plugin.exe"_s, "MZ"}} << Error::WindowsOnly;
         QTest::newRow("program outside") << Files{{m, manifest("1", "../../x.js")}, {c, "x"}} << Error::Unreadable;
         QTest::newRow("climbs out") << Files{{m, manifest()}, {c, "x"}, {u"a.sdPlugin/../../../escaped"_s, "x"}} << Error::Unsafe;
@@ -135,6 +138,19 @@ private Q_SLOTS:
         QTEST(package.error, "error");
         QVERIFY(PluginInstaller::install(package, QDir(dir.filePath(u"refused"_s))).isEmpty());
         QVERIFY(!QFileInfo::exists(dir.filePath(u"refused"_s)));
+    }
+
+    void ownSuffix()
+    {
+        const Files plain{{u"a.sdPlugin/manifest.json"_s, manifest()}, {u"a.sdPlugin/bin/plugin.js"_s, "x"}};
+        const Files apps = plain + Files{{u"a.sdPlugin/deck-apps.json"_s, "{}"}};
+        const QDir plugins(dir.filePath(u"own"_s));
+        for (const QString &file : {pack(plain, u"kachelPlugin"_s), pack(apps, u"kachelPlugin"_s), pack(apps, u"KACHELPLUGIN"_s)}) {
+            const PluginPackage package = PluginInstaller::inspect(file);
+            QCOMPARE(package.error, PluginPackage::Error::None);
+            QVERIFY(!PluginInstaller::install(package, plugins).isEmpty());
+        }
+        QVERIFY(plugins.exists(u"com.example.a.sdPlugin/deck-apps.json"_s));
     }
 
     void readsFilesFromElgatosTool()

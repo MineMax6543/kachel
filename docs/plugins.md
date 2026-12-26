@@ -196,6 +196,8 @@ An action can fill the whole deck with keys and react to them, like Kachel's tas
 { "version": 1, "actions": ["com.example.radio.stations"] }
 ```
 
+Share a plugin with this file as [`.kachelPlugin`](#package-and-share), not as `.streamDeckPlugin`.
+
 Your plugin then gets `deckAppDidOpen` in place of `keyDown` and answers with `setDeckApp`.
 
 - [Your first deck app](deck-app-tutorial.md) shows how, step by step.
@@ -274,6 +276,8 @@ ln -s "$PWD/com.example.weather.sdPlugin" ~/.local/share/kachel/plugins/
 ## Package and share
 
 - The file is a zip file ending in `.streamDeckPlugin`, with exactly one `<UUID>.sdPlugin` folder at the top. [Elgato's command line tool](https://docs.elgato.com/streamdeck/cli/intro/) makes one with `streamdeck pack`, or use `bsdtar` as above.
+- **With [deck apps](#deck-apps),** the name must end in `.kachelPlugin` instead. The content is the same, but Elgato's app does not open it. Kachel refuses a `.streamDeckPlugin` file that contains `deck-apps.json`. Pack it with `bsdtar`, because `streamdeck pack` always makes a `.streamDeckPlugin` file.
+- A `.kachelPlugin` file may also hold a plugin without deck apps that is only for Kachel.
 - Installing a newer file replaces the plugin. Keys and settings stay, but files that your plugin wrote into its own folder are lost.
 - Uninstalling deletes the plugin, its global settings and its logs.
 - Share the file outside Elgato's Marketplace, such as on GitHub: files that the Marketplace encrypts cannot be installed here.

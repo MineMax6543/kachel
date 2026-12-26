@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Looks into *.streamDeckPlugin files and unpacks them.
+//! Looks into *.kachelPlugin and *.streamDeckPlugin files and unpacks them.
 
 use std::collections::HashMap;
 use std::fs::{self, File, Permissions};
@@ -8,11 +8,14 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use crate::archive::{self, Problem};
+use crate::deckapp;
 use crate::ffi::ManifestError;
 pub use crate::ffi::{Package, PackageError};
 use crate::files;
 use crate::manifest;
 
+/// Plugins with deck apps must have this name, because Elgato's app would take the other one.
+const OWN_SUFFIX: &str = ".kachelPlugin";
 const MAX_TOTAL_SIZE: u64 = 2 * 1024 * 1024 * 1024;
 const MAX_MANIFEST_SIZE: u64 = 16 * 1024 * 1024;
 
@@ -78,7 +81,14 @@ pub fn inspect(file: &str) -> Package {
             package.error = PackageError::Encrypted;
             package.detail = "The program is encrypted".to_owned();
         }
-        Some(code) if !code.is_empty() => package.error = PackageError::None,
+        Some(code) if !code.is_empty() => {
+            if beginnings.contains_key(deckapp::FILE) && !files::has_suffix(file, &[OWN_SUFFIX]) {
+                package.error = PackageError::WrongSuffix;
+                package.detail = format!("It has a {}, so the name of the file must end in {OWN_SUFFIX}", deckapp::FILE);
+            } else {
+                package.error = PackageError::None;
+            }
+        }
         _ => package.detail = format!("The program is missing: {}", package.manifest.code_path),
     }
     package

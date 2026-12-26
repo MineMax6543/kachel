@@ -402,6 +402,7 @@ pub mod ffi {
         Encrypted,
         WindowsOnly,
         Unsafe,
+        WrongSuffix,
     }
 
     #[derive(Debug, Default)]

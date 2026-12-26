@@ -251,6 +251,9 @@ impl Writer<'_> {
             plugin = json!({"Name": plugin_name, "UUID": plugin_id, "Version": "1.0"});
             self.required.insert(plugin_id);
             (name.to_owned(), uuid, settings)
+        } else if definition.is_some_and(|action| action.opens_view) {
+            self.lose(instance); // Elgato's app has no deck apps
+            return None;
         } else {
             let own = definition.and_then(|action| action.backend.strip_prefix("plugin:"));
             if let Some(info) = own.and_then(|own| self.target.plugins.iter().find(|plugin| plugin.uuid == own)) {
@@ -519,11 +522,13 @@ mod tests {
         page.keys.insert(3, Instance { steps: vec![step(0)], ..instance(model::KEY_LOGIC, json!({})) });
         page.keys.insert(4, instance("kachel.hotkey", json!({"keys": "Bluetooth"})));
         page.keys.insert(5, instance("com.elgato.streamdeck.obs.scene", json!({"sceneId": 1})));
-        let target = Target { model: "", grid: GRID, actions: &[], plugins: &[], pictures: &HashMap::new() };
+        page.keys.insert(6, instance("com.example.rooms", json!({})));
+        let rooms = Action { uuid: "com.example.rooms".into(), name: "Rooms".into(), opens_view: true, ..Action::default() };
+        let target = Target { model: "", grid: GRID, actions: &[rooms], plugins: &[], pictures: &HashMap::new() };
         let file = files::text(&folder.path().join("a"));
         let lost = write(&file, &profile, &target).unwrap();
         let expected =
-            ["kachel.hotkey", "kachel.keylogic", "kachel.nowplaying", "kachel.volume"].map(|name| (name.to_owned(), if name == "kachel.volume" { 2 } else { 1 }));
+            ["Rooms", "kachel.hotkey", "kachel.keylogic", "kachel.nowplaying", "kachel.volume"].map(|name| (name.to_owned(), if name == "kachel.volume" { 2 } else { 1 }));
         assert_eq!(lost, Lost::from(expected));
         let back = elgato::read(&file, GRID, &[], &Store::new(&files::text(folder.path()))).unwrap();
         let page = &back.profiles[0].pages[0];
