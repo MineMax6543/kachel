@@ -162,10 +162,11 @@ pub fn key_event(name: &str, event: &Event, multi_state: bool, id: &str) -> Valu
 }
 
 /// The user opened a deck app, which has room for so many keys at once.
-pub fn deck_app_did_open(event: &Event, multi_state: bool, columns: i32, rows: i32) -> Value {
+pub fn deck_app_did_open(event: &Event, multi_state: bool, columns: i32, rows: i32, right: bool) -> Value {
     let mut payload = key_payload(event, multi_state);
     payload.insert("version".to_owned(), deckapp::VERSION.into());
     payload.insert("size".to_owned(), json!({"columns": columns, "rows": rows}));
+    payload.insert("navigation".to_owned(), if right { "right" } else { "left" }.into());
     forward("deckAppDidOpen", event, Some(&Value::Object(payload)))
 }
 

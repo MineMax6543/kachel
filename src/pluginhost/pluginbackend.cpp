@@ -103,7 +103,7 @@ bool PluginBackend::isDeckApp(const ActionEvent &event) const
 void PluginBackend::openApp(const ActionEvent &event)
 {
     // An imported profile can put it where it does not work.
-    if (event.inMulti || !event.deck || !event.deck->fitsDeckApps() || !m_host->core().open_app(m_uuid, Convert::event(event), event.deck->viewColumns(), event.deck->viewRows())) {
+    if (event.inMulti || !event.deck || !event.deck->fitsDeckApps() || !m_host->core().open_app(m_uuid, Convert::event(event), event.deck->viewColumns(), event.deck->viewRows(), event.deck->navigationRight())) {
         Q_EMIT feedbackRequested(event.context, false);
         return;
     }

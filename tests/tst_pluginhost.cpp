@@ -216,6 +216,7 @@ private Q_SLOTS:
         const QJsonObject payload = opened["payload"_L1].toObject();
         QCOMPARE(payload["version"_L1].toInt(), 1);
         QCOMPARE(payload["size"_L1].toObject(), (QJsonObject{{u"columns"_s, 4}, {u"rows"_s, 3}}));
+        QCOMPARE(payload["navigation"_L1].toString(), u"left"_s);
         QVERIFY(payload["settings"_L1].toObject().contains("open"_L1));
         QCOMPARE(received().first()["info"_L1].toObject()["deckApps"_L1].toObject(), (QJsonObject{{u"version"_s, 1}}));
 

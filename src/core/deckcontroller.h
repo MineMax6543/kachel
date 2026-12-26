@@ -169,7 +169,7 @@ public:
     int viewColumns() const override;
     int viewRows() const override;
     /** Whether the keys to go back and to scroll are at the right edge. */
-    bool navigationRight() const;
+    bool navigationRight() const override;
     void setNavigationRight(bool right);
     bool fitsDeckApps() const override;
     int brightness() const override;

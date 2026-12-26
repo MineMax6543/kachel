@@ -28,6 +28,8 @@ public:
      *  scroll. It may ask for more rows; the user scrolls by as many as there are. */
     virtual int viewColumns() const = 0;
     virtual int viewRows() const = 0;
+    /** Whether the keys to go back and to scroll are on the right. */
+    virtual bool navigationRight() const = 0;
     /** Whether there is room for actions that fill the deck. */
     virtual bool fitsDeckApps() const = 0;
     virtual int brightness() const = 0;

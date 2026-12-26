@@ -535,11 +535,11 @@ impl Host {
 
     // Deck apps
 
-    pub fn open_app(&mut self, uuid: &str, event: &Event, columns: i32, rows: i32) -> bool {
+    pub fn open_app(&mut self, uuid: &str, event: &Event, columns: i32, rows: i32, right: bool) -> bool {
         let Some(plugin) = self.plugin(uuid).filter(|plugin| plugin.status == PluginStatus::Running) else {
             return false;
         };
-        send(&self.server, plugin, &messages::deck_app_did_open(event, plugin.manifest.is_multi_state(&event.action), columns, rows));
+        send(&self.server, plugin, &messages::deck_app_did_open(event, plugin.manifest.is_multi_state(&event.action), columns, rows, right));
         let session = Session::new(&plugin.manifest.uuid, event);
         self.sessions.insert(event.context.clone(), session);
         true

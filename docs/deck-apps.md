@@ -38,7 +38,7 @@ One column at the edge is the navigation column. The host draws it and handles i
 | Bottom | Scrolls down. Only there if the keys do not fit |
 | Others | Stay empty |
 
-The user chooses whether the column is on the left or on the right. A plugin must not depend on the side.
+The user chooses whether the column is on the left or on the right. A plugin is told the side in `deckAppDidOpen` and can use it for the order of its keys, but must work with either.
 
 A deck needs at least 5 × 3 keys. The content area is one column smaller:
 
@@ -129,6 +129,7 @@ From the host to the plugin. All of them have `event`, `action`, `context` and `
     "payload": {
         "version": 1,
         "size": { "columns": 7, "rows": 4 },
+        "navigation": "left",
         "settings": {},
         "resources": {},
         "controller": "Keypad",
@@ -138,7 +139,7 @@ From the host to the plugin. All of them have `event`, `action`, `context` and `
 }
 ```
 
-`version` is the version of the standard in use. `size` is the content area. The other fields are those of `keyDown`.
+`version` is the version of the standard in use. `size` is the content area. `navigation` is the side of the navigation column, `left` or `right`. It was added later, so if it is missing, use `left`. It does not change while the app is open. The other fields are those of `keyDown`.
 
 ### deckAppKeyTap
 
@@ -314,6 +315,7 @@ Elgato's SDK for Node.js (`@elgato/streamdeck`, looked at in version 3.0.9) offe
 - [ ] announces `deckApps` in `-info`,
 - [ ] installs `.kachelPlugin` files, and refuses `.streamDeckPlugin` files with a `deck-apps.json`,
 - [ ] opens apps only when the user presses their key, and never because of a command,
+- [ ] tells the side of the navigation column in `navigation`,
 - [ ] keeps the navigation column to itself, with the key to go back always there,
 - [ ] closes the app when the user goes back twice without an answer, and when the plugin ends,
 - [ ] sends taps on release, with the `id` from when the key was pressed,

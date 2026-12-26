@@ -762,7 +762,7 @@ pub mod ffi {
         fn open_deep_link(self: &Host, url: &str) -> bool;
         /// Tells the plugin that the user opened the deck app on this key, with room for so many
         /// keys. Returns false if the plugin is not running.
-        fn open_app(self: &mut Host, uuid: &str, event: &Event, columns: i32, rows: i32) -> bool;
+        fn open_app(self: &mut Host, uuid: &str, event: &Event, columns: i32, rows: i32, right: bool) -> bool;
         fn app_keys(self: &Host, context: &str) -> Vec<AppKey>;
         fn app_key_down(self: &mut Host, context: &str, key: &str, held: bool);
         fn app_key_up(self: &mut Host, context: &str);
