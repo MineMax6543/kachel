@@ -34,10 +34,16 @@ core::Action Convert::action(const ActionDefinition &action, const QString &back
         .property_inspector = text(action.propertyInspector),
         .states = {},
         .supports_keys = action.supportsKeys,
+        .supports_dials = action.supportsDials,
+        .dial_layout = text(action.dialLayout),
+        .dial_icon = text(action.dialIcon),
+        .dial_background = text(action.dialBackground),
+        .dial_hints = list(action.dialHints),
         .user_title_enabled = action.userTitleEnabled,
         .automatic_states = action.automaticStates,
         .visible = action.visible,
         .in_multi_actions = action.inMultiActions,
+        .in_key_logic = action.inKeyLogic,
     };
     for (const StateDefinition &each : action.states) {
         converted.states.push_back(convert(each));
@@ -54,10 +60,16 @@ ActionDefinition Convert::action(const core::Action &action)
         .tooltip = text(action.tooltip),
         .propertyInspector = text(action.property_inspector),
         .supportsKeys = action.supports_keys,
+        .supportsDials = action.supports_dials,
+        .dialLayout = text(action.dial_layout),
+        .dialIcon = text(action.dial_icon),
+        .dialBackground = text(action.dial_background),
+        .dialHints = list(action.dial_hints),
         .userTitleEnabled = action.user_title_enabled,
         .automaticStates = action.automatic_states,
         .visible = action.visible,
         .inMultiActions = action.in_multi_actions,
+        .inKeyLogic = action.in_key_logic,
     };
     for (const core::State &state : action.states) {
         converted.states.append({
@@ -197,7 +209,7 @@ core::ProfileOptions Convert::options(const ProfileOptions &options)
 
 core::ProfileData Convert::profile(const Profile &profile)
 {
-    core::ProfileData converted{.id = text(profile.id), .name = text(profile.name), .pages = {}, .apps = list(profile.apps), .options = options(profile.options)};
+    core::ProfileData converted{.id = text(profile.id), .name = text(profile.name), .pages = {}, .apps = list(profile.apps), .options = options(profile.options), .background = text(profile.background)};
     for (const Page &page : profile.pages) {
         core::PageData data{.id = text(page.id), .parent = text(page.parent), .keys = {}};
         for (auto it = page.keys.begin(); it != page.keys.end(); ++it) {
@@ -214,7 +226,8 @@ Profile Convert::profile(const core::ProfileData &profile)
     Profile converted{.id = text(profile.id),
                       .name = text(profile.name),
                       .apps = list(profile.apps),
-                      .options = {.carousel = options.carousel, .resume = options.resume, .pageKeys = options.page_keys, .lastPageKey = options.last_page_key, .brightness = options.brightness}};
+                      .options = {.carousel = options.carousel, .resume = options.resume, .pageKeys = options.page_keys, .lastPageKey = options.last_page_key, .brightness = options.brightness},
+                      .background = text(profile.background)};
     for (const core::PageData &each : profile.pages) {
         converted.pages.append(page(each));
     }
@@ -237,6 +250,7 @@ core::Event Convert::event(const ActionEvent &event)
         .context = text(event.context),
         .action = text(event.action),
         .device = text(event.device),
+        .is_dial = event.isDial,
         .column = event.column,
         .row = event.row,
         .state = event.state,
@@ -254,6 +268,7 @@ ActionEvent Convert::event(const core::Event &event, DeckNavigator *deck)
         .context = text(event.context),
         .action = text(event.action),
         .device = text(event.device),
+        .isDial = event.is_dial,
         .column = event.column,
         .row = event.row,
         .state = event.state,

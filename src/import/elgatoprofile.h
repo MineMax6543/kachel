@@ -4,8 +4,8 @@
 #include "core/profile.h"
 
 #include <QMap>
-#include <QSize>
 
+class DeckDevice;
 class ActionRegistry;
 class ProfileStore;
 
@@ -26,10 +26,10 @@ public:
     QString detail; ///< technical detail for the log
 
     /**
-     * Reads @p file for a deck with @p size keys. Pictures are put into @p store. Keys without a
+     * Reads @p file for a deck like @p deck. Pictures are put into @p store. Keys without a
      * counterpart keep their look and settings, but do nothing.
      */
-    static ElgatoProfile read(const QString &file, QSize size, const ActionRegistry &registry, ProfileStore &store);
+    static ElgatoProfile read(const QString &file, const DeckDevice &deck, const ActionRegistry &registry, ProfileStore &store);
 
     /** The action and settings that do the same as one built into Elgato's app. */
     struct Translation {

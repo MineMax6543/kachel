@@ -9,7 +9,7 @@ class ActionBackend;
 class ActionRegistry;
 
 /**
- * All actions that can be placed on a key. Every category has a row of its own, followed by its
+ * All actions that can be placed on a key, or on a dial. Every category has a row of its own, followed by its
  * actions while it is open. A search text narrows the list down and opens what it finds.
  */
 class ActionListModel : public QAbstractListModel
@@ -29,6 +29,9 @@ public:
 
     QString filterText() const;
     void setFilterText(const QString &text);
+
+    /** Lists what fits a dial instead of a key. */
+    void setForDials(bool dials);
 
     /** Opens or closes a category, and remembers it for the next start. */
     Q_INVOKABLE void toggle(const QString &group);
@@ -55,4 +58,5 @@ private:
     QList<Row> m_rows;
     QSet<QString> m_expanded; ///< IDs of backends
     QString m_text;
+    bool m_forDials = false;
 };

@@ -10,16 +10,13 @@ What may come next, in the planned order. There are no dates, and the order can 
 
 - [ ] **More views:** open windows, apps that play sound, files in a folder.
 - [ ] **Import Key Logic** from Elgato's profiles.
-- [ ] **Sound files** on a key.
-- [ ] **Icon library** to choose from instead of picture files.
 
 ## Later
 
-- [ ] **Other models with keys.** Needs people who have one and can test.
-- [ ] **Dials and touch strip,** including the commands plugins use for them.
+- [ ] **Testers for other models.** Only the Stream Deck XL was ever connected to Kachel. The others follow Elgato's documentation. If you have one, please [tell how it went](https://github.com/MineMax6543/kachel/issues).
+- [ ] **A deck on the screen with keys of its own,** for people without a Stream Deck.
 - [ ] **Windows plugins through Wine.**
 - [ ] **Find and update plugins** inside Kachel.
-- [ ] **Export to `.streamDeckProfile`.**
 - [ ] **Packages** for other distributions, such as the AUR and Flatpak.
 - [ ] **Translations** of the window.
 
@@ -38,4 +35,8 @@ What may come next, in the planned order. There are no dates, and the order can 
 - [x] Screensaver and exit picture
 - [x] Multi-actions, Key Logic, hotkey switch, timer
 - [x] Animated pictures, undo and redo, options for each profile
+- [x] Support for the other models, dials, touch strip, pedal and Neo, built from documentation
+- [x] Export to `.streamDeckProfile`
+- [x] Icon library and icon packs
+- [x] Sounds, a picture behind all keys, the deck on the screen
 - [x] Dynamic views, with the task manager as the first one

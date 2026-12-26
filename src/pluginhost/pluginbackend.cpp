@@ -92,6 +92,21 @@ void PluginBackend::keyUp(const ActionEvent &event)
     sendKeyEvent("keyUp", event);
 }
 
+void PluginBackend::dialTurned(const ActionEvent &event, int ticks, bool pressed)
+{
+    m_host->core().dial_turned(m_uuid, Convert::event(event), ticks, pressed);
+}
+
+void PluginBackend::dialTouched(const ActionEvent &event, bool hold, QPoint position)
+{
+    m_host->core().dial_touched(m_uuid, Convert::event(event), hold, position.x(), position.y());
+}
+
+QJsonObject PluginBackend::dialLayout(const QString &file) const
+{
+    return Bridge::json(m_host->core().layout(m_uuid, text(file)));
+}
+
 void PluginBackend::settingsEdited(const ActionEvent &event)
 {
     sendKeyEvent("didReceiveSettings", event);

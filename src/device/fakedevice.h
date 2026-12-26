@@ -5,29 +5,28 @@
 
 #include <QHash>
 
-/** In-memory device with the XL layout, for tests and for running without hardware. */
+/** In-memory device of any model, for tests and for running without hardware. */
 class FakeDevice : public DeckDevice
 {
     Q_OBJECT
 public:
-    using DeckDevice::DeckDevice;
+    /** @p model is one of models(). */
+    explicit FakeDevice(const QString &model = QStringLiteral("xl"));
+    static QStringList models();
 
     QString id() const override;
     QString name() const override;
-    int columns() const override;
-    int rows() const override;
-    int keyPixels() const override;
-    QSize screenSize() const override;
     QString firmware() const override;
-    void setKeyImage(int key, const QImage &image) override;
+    void setKeyImage(int slot, const QImage &image) override;
     void setScreenImage(const QImage &image) override;
     void setExitImage(const QImage &image) override;
     void setBrightness(int percent) override;
 
-    void press(int key);
-    void release(int key);
+    void press(int slot);
+    void release(int slot);
+    void turn(int slot, int ticks);
     /** Null while the screen covers the key. */
-    QImage keyImage(int key) const;
+    QImage keyImage(int slot) const;
     QImage screenImage() const;
     QImage exitImage() const;
     int brightness() const;

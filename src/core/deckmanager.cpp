@@ -45,9 +45,9 @@ void DeckManager::start()
     scan();
 }
 
-void DeckManager::addVirtualDeck()
+void DeckManager::addVirtualDeck(const QString &model)
 {
-    add(std::make_unique<FakeDevice>());
+    add(std::make_unique<FakeDevice>(model));
 }
 
 void DeckManager::add(std::unique_ptr<DeckDevice> device, const QString &node)

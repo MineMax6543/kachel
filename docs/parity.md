@@ -2,17 +2,22 @@
 
 As of 26 December 2026. The Kachel column comes from its code and tests. The Elgato column comes from public pages and general knowledge of versions 7 and 8, not from a side-by-side test, so please report mistakes.
 
-✅ works · 🟡 partly · ❌ missing · ⛔ not possible or not planned
+✅ works · 🧪 built from documentation, not tried on real hardware or in Elgato's app · 🟡 partly · ❌ missing · ⛔ not possible or not planned
 
 ## Decks
 
 | | Kachel | Notes |
 |---|---|---|
 | Stream Deck XL | ✅ | |
-| Other models with keys | ❌ | Nobody has tested them yet |
-| Dials, touch strip, pedals, info bar | ❌ | |
+| Stream Deck (first one, MK.2, Scissor Keys), Mini | 🧪 | |
+| Stream Deck + and + XL, with dials and touch strip | 🧪 | |
+| Stream Deck Neo | 🧪 | The info bar shows the page. It cannot be set up |
+| Stream Deck Pedal | 🧪 | |
+| Stream Deck Modules (6, 15 and 32 keys) | 🧪 | Treated like Mini, MK.2 and XL |
+| Stream Deck Studio, Corsair devices with keys | ❌ | |
 | Several decks at once | 🟡 | Built in, but only tested with simulated decks |
-| Deck on the screen or phone | ❌ | `--virtual-deck` is only for testing |
+| Deck on the screen | 🟡 | Shows the connected deck above all windows. Elgato's has keys of its own |
+| Deck on the phone | ❌ | |
 
 ## Keys and profiles
 
@@ -23,11 +28,13 @@ As of 26 December 2026. The Kachel column comes from its code and tests. The Elg
 | Default profile | ✅ | |
 | Own titles, fonts and pictures | ✅ | Also animated GIFs |
 | Undo and redo | ✅ | Keys and pages |
+| Picture behind all keys | ✅ | For each profile |
 | Screensaver | ✅ | One picture |
-| Icon library and icon packs | ❌ | Choose picture files instead |
-| Import `.streamDeckProfile` | 🟡 | Not Key Logic, dials, or actions unknown to Kachel |
+| Icon library | ✅ | Almost 6,000 icons come with Kachel |
+| Icon packs | ✅ | `.streamDeckIconPack` files that are not encrypted |
+| Import `.streamDeckProfile` | 🟡 | Not Key Logic, or actions unknown to Kachel. Dials are 🧪 |
 | Import a backup of all profiles | 🟡 | Untested, for lack of a sample |
-| Export `.streamDeckProfile` | ❌ | Kachel has its own format |
+| Export `.streamDeckProfile` | 🧪 | Leaves out what Elgato's app does not have, and lists it. Kachel also has its own format |
 
 ## Built-in actions
 
@@ -39,8 +46,10 @@ As of 26 December 2026. The Kachel column comes from its code and tests. The Elg
 | Multi-action, switch, random, delay | ✅ | |
 | Key Logic | ✅ | |
 | Timer | ✅ | |
-| Brightness, switch profile, page keys | ✅ | |
-| Play a sound file | ❌ | **Run Command** with `pw-play file.wav` does it |
+| Brightness, sleep | ✅ | |
+| Switch profile, go to page, page keys | ✅ | |
+| Several actions on one dial | 🧪 | **Dial Actions**: turn left, turn right, press, touch |
+| Play a sound file | ✅ | Without fading or a choice of the output device |
 | Run a command | ✅ | |
 | Task manager on the deck | ✅ | Only in Kachel |
 | KDE shortcuts, virtual desktops, activities, sensors | ✅ | Only in Kachel, see [features](features.md) |
@@ -58,7 +67,7 @@ As of 26 December 2026. The Kachel column comes from its code and tests. The Elg
 | Profiles that come with plugins | ✅ | Added when the plugin shows them |
 | Events when apps start and quit | ✅ | |
 | `streamdeck://` addresses | ✅ | |
-| Commands for dials | ❌ | |
+| Events, commands and layouts for dials | 🧪 | Tested with a simulated deck |
 | Secrets from Elgato's developer portal | ⛔ | They need Elgato's service |
 | Store in the app, automatic updates | ❌ | |
 | Integrations such as OBS | 🟡 | Through plugins; none are built in |

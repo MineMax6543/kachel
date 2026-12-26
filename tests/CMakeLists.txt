@@ -26,7 +26,6 @@ add_test(NAME core
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/rust
 )
 
-kachel_test(tst_deckprotocol kacheldevice)
 kachel_test(tst_pluginmanifest kachelpluginhost)
 kachel_test(tst_pluginserver kachelbridge Qt6::WebSockets)
 target_sources(tst_pluginserver PRIVATE support/pluginhost/pluginserver.h)
@@ -34,7 +33,7 @@ target_include_directories(tst_pluginserver PRIVATE support)
 kachel_test(tst_imageloader kachelcore)
 kachel_test(tst_deckcontroller kachelactions)
 kachel_test(tst_deckmanager kachelactions)
-add_compile_definitions(TEST_PLUGINS="${CMAKE_CURRENT_SOURCE_DIR}/plugins")
+add_compile_definitions(TEST_PLUGINS="${CMAKE_CURRENT_SOURCE_DIR}/plugins" TEST_PACKS="${PROJECT_SOURCE_DIR}/data/iconpacks")
 kachel_test(tst_plugininstaller kachelpluginhost PkgConfig::LibArchive)
 kachel_test(tst_pluginprotocol kachelpluginhost)
 kachel_test(tst_installedapps kachelkde)
@@ -52,14 +51,15 @@ kachel_bus_test(tst_idlewatch kachelkde)
 kachel_bus_test(tst_desktopactions kachelkde PkgConfig::Xkbcommon)
 kachel_bus_test(tst_mediaactions kachelkde Qt6::Network)
 kachel_bus_test(tst_timeractions kachelkde)
-kachel_bus_test(tst_systemactions kachelkde Qt6::Qml KF6::I18n KSysGuard::Sensors)
-target_sources(tst_systemactions PRIVATE ${PROJECT_SOURCE_DIR}/src/ui/sensormodel.cpp)
 
-add_executable(tst_pulsemixer tst_pulsemixer.cpp)
-target_link_libraries(tst_pulsemixer PRIVATE Qt6::Test kachelkde)
-add_test(NAME tst_pulsemixer COMMAND ${private_bus}
-    ${CMAKE_CURRENT_SOURCE_DIR}/soundserver.sh $<TARGET_FILE:tst_pulsemixer>)
-set_tests_properties(tst_pulsemixer PROPERTIES ENVIRONMENT_MODIFICATION "${test_environment}" SKIP_RETURN_CODE 77 TIMEOUT 40)
+# Nothing of this can be heard.
+foreach(name tst_pulsemixer tst_soundactions)
+    add_executable(${name} ${name}.cpp)
+    target_link_libraries(${name} PRIVATE Qt6::Test kachelkde)
+    add_test(NAME ${name} COMMAND ${private_bus}
+        ${CMAKE_CURRENT_SOURCE_DIR}/soundserver.sh $<TARGET_FILE:${name}>)
+    set_tests_properties(${name} PROPERTIES ENVIRONMENT_MODIFICATION "${test_environment}" SKIP_RETURN_CODE 77 TIMEOUT 40)
+endforeach()
 
 # These wait a lot, so every case is a test of its own and they run at the same time.
 function(kachel_split_test name)
@@ -75,7 +75,7 @@ function(kachel_split_test name)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${name}.cpp)
     foreach(line ${cases})
         string(REGEX REPLACE "^.*void ([a-zA-Z]+).*" "\\1" case "${line}")
-        if(NOT case MATCHES "^(init|cleanup)$")
+        if(NOT case MATCHES "^(init|cleanup|initTestCase|cleanupTestCase)$")
             add_test(NAME ${name}.${case} COMMAND ${private_bus} $<TARGET_FILE:${name}> ${case})
             set_tests_properties(${name}.${case} PROPERTIES
                 ENVIRONMENT_MODIFICATION "${test_environment}"
@@ -85,4 +85,6 @@ function(kachel_split_test name)
     endforeach()
 endfunction()
 kachel_split_test(tst_pluginhost kachelpluginhost kachelactions Qt6::WebSockets)
+kachel_split_test(tst_systemactions kachelkde Qt6::Qml KF6::I18n KSysGuard::Sensors)
+target_sources(tst_systemactions PRIVATE ${PROJECT_SOURCE_DIR}/src/ui/sensormodel.cpp)
 kachel_split_test(tst_ui kachelactions kachelui kacheluiplugin KF6::I18n KF6::I18nQml Qt6::QuickControls2 Qt6::WebEngineQuick Qt6::Widgets)

@@ -27,40 +27,40 @@ constexpr qint64 MaxFileSize = 32 * 1024 * 1024;
 constexpr qsizetype MaxFrames = 300;
 constexpr int ShortestFrame = 50;
 
-QImage square(int pixels)
+QImage transparent(const QSize &size)
 {
-    QImage image(pixels, pixels, QImage::Format_ARGB32_Premultiplied);
+    QImage image(size, QImage::Format_ARGB32_Premultiplied);
     image.fill(Qt::transparent);
     return image;
 }
 
-QImage renderSvg(const QByteArray &data, int pixels)
+QImage renderSvg(const QByteArray &data, const QSize &size)
 {
     const std::unique_ptr<RsvgHandle, decltype(&g_object_unref)> handle(
         rsvg_handle_new_from_data(reinterpret_cast<const guint8 *>(data.constData()), gsize(data.size()), nullptr), g_object_unref);
     if (!handle) {
         return {};
     }
-    QImage image = square(pixels);
+    QImage image = transparent(size);
     const std::unique_ptr<cairo_surface_t, decltype(&cairo_surface_destroy)> surface(
-        cairo_image_surface_create_for_data(image.bits(), CAIRO_FORMAT_ARGB32, pixels, pixels, int(image.bytesPerLine())), cairo_surface_destroy);
+        cairo_image_surface_create_for_data(image.bits(), CAIRO_FORMAT_ARGB32, size.width(), size.height(), int(image.bytesPerLine())), cairo_surface_destroy);
     const std::unique_ptr<cairo_t, decltype(&cairo_destroy)> cairo(cairo_create(surface.get()), cairo_destroy);
-    const RsvgRectangle viewport{0, 0, double(pixels), double(pixels)};
+    const RsvgRectangle viewport{0, 0, double(size.width()), double(size.height())};
     const bool ok = rsvg_handle_render_document(handle.get(), cairo.get(), &viewport, nullptr);
     cairo_surface_flush(surface.get());
     return ok ? image : QImage();
 }
 
-QImage fit(const QImage &source, int pixels)
+QImage fit(const QImage &source, const QSize &size)
 {
     if (source.isNull()) {
         return {};
     }
-    QImage image = square(pixels);
+    QImage image = transparent(size);
     QPainter painter(&image);
     painter.setRenderHint(QPainter::SmoothPixmapTransform);
-    const QImage scaled = source.scaled(pixels, pixels, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-    painter.drawImage((pixels - scaled.width()) / 2, (pixels - scaled.height()) / 2, scaled);
+    const QImage scaled = source.scaled(size, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    painter.drawImage((size.width() - scaled.width()) / 2, (size.height() - scaled.height()) / 2, scaled);
     return image;
 }
 
@@ -68,11 +68,6 @@ bool looksLikeSvg(const QByteArray &data)
 {
     const QByteArray head = data.left(1024).trimmed();
     return head.startsWith("<svg") || ((head.startsWith("<?xml") || head.startsWith("<!--") || head.startsWith("<!DOCTYPE")) && data.contains("<svg"));
-}
-
-QImage decode(const QByteArray &data, int pixels)
-{
-    return looksLikeSvg(data) ? renderSvg(data, pixels) : fit(QImage::fromData(data), pixels);
 }
 
 /** Whether an icon has a single dark colour and would vanish on a key. */
@@ -110,7 +105,7 @@ QImage themeIcon(const QString &name, int pixels)
         painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
         painter.fillRect(pixmap.rect(), Qt::white);
     }
-    QImage image = square(pixels);
+    QImage image = transparent(QSize(pixels, pixels));
     QPainter painter(&image);
     painter.drawImage(QRect((pixels - size) / 2, (pixels - size) / 2, size, size), pixmap);
     return image;
@@ -131,6 +126,11 @@ QByteArray decodeDataUri(const QString &uri)
     const QByteArray raw = body.toUtf8();
     return raw.trimmed().startsWith('<') && !raw.contains("%3E") && !raw.contains("%3e") && !raw.contains("%23") ? raw : QByteArray::fromPercentEncoding(raw);
 }
+}
+
+QImage ImageLoader::decode(const QByteArray &data, const QSize &size)
+{
+    return looksLikeSvg(data) ? renderSvg(data, size) : fit(QImage::fromData(data), size);
 }
 
 /** The content that a reference to anything but an icon stands for. */
@@ -165,10 +165,15 @@ QString ImageLoader::resolveFile(const QString &path)
 
 QImage ImageLoader::load(const QString &reference, int pixels)
 {
-    if (reference.isEmpty() || pixels <= 0) {
+    return load(reference, QSize(pixels, pixels));
+}
+
+QImage ImageLoader::load(const QString &reference, const QSize &size)
+{
+    if (reference.isEmpty() || size.isEmpty()) {
         return {};
     }
-    return reference.startsWith("icon:"_L1) ? themeIcon(reference.sliced(5), pixels) : decode(read(reference), pixels);
+    return reference.startsWith("icon:"_L1) ? themeIcon(reference.sliced(5), std::min(size.width(), size.height())) : decode(read(reference), size);
 }
 
 Animation ImageLoader::loadAnimation(const QString &reference, int pixels)
@@ -186,7 +191,7 @@ Animation ImageLoader::loadAnimation(const QString &reference, int pixels)
     QByteArray data = read(reference);
     const bool mayMove = data.startsWith("GIF8") || (data.startsWith("RIFF") && data.first(std::min<qsizetype>(data.size(), 64)).contains("ANIM"));
     if (!mayMove) {
-        return still(decode(data, pixels));
+        return still(decode(data, QSize(pixels, pixels)));
     }
     QBuffer buffer(&data);
     QImageReader reader(&buffer);
@@ -205,7 +210,7 @@ Animation ImageLoader::loadAnimation(const QString &reference, int pixels)
             waiting += animation.frames.last().duration;
             animation.frames.removeLast();
         }
-        animation.frames.append({.image = fit(frame, pixels), .duration = int(std::min<qint64>(waiting, 60'000))});
+        animation.frames.append({.image = fit(frame, QSize(pixels, pixels)), .duration = int(std::min<qint64>(waiting, 60'000))});
         waiting = 0;
     }
     return animation;

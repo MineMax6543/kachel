@@ -3,7 +3,6 @@ add_subdirectory(bridge)
 
 add_library(kacheldevice STATIC
     device/deckdevice.h
-    device/deckprotocol.cpp device/deckprotocol.h
     device/devicemonitor.cpp device/devicemonitor.h
     device/fakedevice.cpp device/fakedevice.h
     device/hidrawdevice.cpp device/hidrawdevice.h
@@ -19,6 +18,8 @@ add_library(kachelcore STATIC
     core/coreactions.h
     core/deckcontroller.cpp core/deckcontroller.h
     core/deckmanager.cpp core/deckmanager.h
+    core/dialstrip.cpp core/dialstrip.h
+    core/iconlibrary.cpp core/iconlibrary.h
     core/imageloader.cpp core/imageloader.h
     core/keyrenderer.cpp core/keyrenderer.h
     core/profile.cpp core/profile.h
@@ -68,17 +69,19 @@ add_library(kachelkde STATIC
     kde/plasma.cpp kde/plasma.h
     kde/programs.cpp kde/programs.h
     kde/pulsemixer.cpp kde/pulsemixer.h
+    kde/soundactions.cpp kde/soundactions.h
     kde/systemactions.cpp kde/systemactions.h
     kde/taskmanager.cpp kde/taskmanager.h
     kde/timeractions.cpp kde/timeractions.h
 )
-target_link_libraries(kachelkde PUBLIC kachelcore Qt6::DBus PRIVATE KF6::ConfigCore KF6::CoreAddons KF6::I18n KF6::KIOGui KF6::PulseAudioQt KF6::Service KSysGuard::Formatter KSysGuard::ProcessCore KSysGuard::Sensors PkgConfig::Xkbcommon Qt6::Network Qt6::WaylandClient)
+target_link_libraries(kachelkde PUBLIC kachelcore Qt6::DBus PRIVATE KF6::ConfigCore KF6::CoreAddons KF6::I18n KF6::KIOGui KF6::PulseAudioQt KF6::Service KSysGuard::Formatter KSysGuard::ProcessCore KSysGuard::Sensors PkgConfig::Xkbcommon Qt6::Multimedia Qt6::Network Qt6::Qml Qt6::WaylandClient)
 # Written in C and not by us
 qt_generate_wayland_protocol_client_sources(kachelkde PRIVATE_CODE FILES ${WaylandProtocols_DATADIR}/staging/ext-idle-notify/ext-idle-notify-v1.xml)
 
 set(qml_files
     ui/qml/ActionList.qml
     ui/qml/AppPicker.qml
+    ui/qml/DeckCell.qml
     ui/qml/DeckGrid.qml
     ui/qml/DeckHeader.qml
     ui/qml/DragItem.qml
@@ -86,6 +89,7 @@ set(qml_files
     ui/qml/EditorView.qml
     ui/qml/HeaderButton.qml
     ui/qml/IconButton.qml
+    ui/qml/IconLibraryDialog.qml
     ui/qml/ImportReport.qml
     ui/qml/InstallPrompts.qml
     ui/qml/KeyInspector.qml
@@ -97,6 +101,8 @@ set(qml_files
     ui/qml/ProfileAppsDialog.qml
     ui/qml/ProfileDialogs.qml
     ui/qml/ProfileOptionsDialog.qml
+    ui/qml/ScreenDeck.qml
+    ui/qml/ScreenKey.qml
     ui/qml/SettingsWindow.qml
     ui/qml/StepsView.qml
     ui/qml/TitleStylePopup.qml
@@ -113,6 +119,7 @@ set(qml_files
     ui/qml/settings/ChoiceBox.qml
     ui/qml/settings/CommandSettings.qml
     ui/qml/settings/DelaySettings.qml
+    ui/qml/settings/GoToPageSettings.qml
     ui/qml/settings/HotkeySettings.qml
     ui/qml/settings/HotkeySwitchSettings.qml
     ui/qml/settings/KdeShortcutSettings.qml
@@ -123,6 +130,7 @@ set(qml_files
     ui/qml/settings/PermissionHint.qml
     ui/qml/settings/SensorSettings.qml
     ui/qml/settings/SettingsForm.qml
+    ui/qml/settings/SoundSettings.qml
     ui/qml/settings/StepsSettings.qml
     ui/qml/settings/SwitchProfileSettings.qml
     ui/qml/settings/TargetForm.qml
@@ -145,6 +153,7 @@ qt_add_qml_module(kachelui
     SOURCES
         ui/actionlistmodel.cpp ui/actionlistmodel.h
         ui/app.cpp ui/app.h
+        ui/iconmodel.cpp ui/iconmodel.h
         ui/appmodel.cpp ui/appmodel.h
         ui/deckoptions.cpp ui/deckoptions.h
         ui/desktop.cpp ui/desktop.h
@@ -158,9 +167,11 @@ target_include_directories(kachelui PUBLIC ui)
 target_link_libraries(kachelui PUBLIC kachelcore kachelimport kachelkde kachelpluginhost Qt6::Quick PRIVATE KF6::ConfigCore KF6::I18n KSysGuard::Sensors)
 
 configure_file(app/version.h.in version.h)
+file(CREATE_LINK ${PROJECT_SOURCE_DIR}/data/iconpacks ${CMAKE_CURRENT_BINARY_DIR}/iconpacks SYMBOLIC)
 add_executable(kachel
     app/main.cpp
     app/mainwindow.cpp app/mainwindow.h
+    app/screendeck.cpp app/screendeck.h
 )
 qt_add_resources(kachel app PREFIX / BASE ../data FILES ../data/kachel.svg)
 target_include_directories(kachel PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
@@ -168,6 +179,7 @@ target_link_libraries(kachel PRIVATE
     kachelactions
     kachelui
     kacheluiplugin
+    KF6::ConfigCore
     KF6::CoreAddons
     KF6::Crash
     KF6::DBusAddons
@@ -176,6 +188,7 @@ target_link_libraries(kachel PRIVATE
     KF6::IconThemes
     KF6::StatusNotifierItem
     KF6::WindowSystem
+    LayerShellQt::Interface
     Qt6::QuickControls2
     Qt6::WebEngineQuick
     Qt6::Widgets

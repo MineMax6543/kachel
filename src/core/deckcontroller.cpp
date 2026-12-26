@@ -2,12 +2,18 @@
 #include "core/deckcontroller.h"
 
 #include "core/convert.h"
+#include "core/dialstrip.h"
 #include "core/imageloader.h"
 #include "core/keyrenderer.h"
 
 #include <KLocalizedString>
 
+#include <QImageReader>
+#include <QLocale>
 #include <QLoggingCategory>
+#include <QPainter>
+#include <QSet>
+#include <QTemporaryDir>
 
 #include <algorithm>
 #include <chrono>
@@ -27,7 +33,7 @@ rust::Box<core::Controller> createCore(const DeckDevice &device, const ProfileSt
     for (const Profile &profile : saved) {
         profiles.push_back(Convert::profile(profile));
     }
-    const core::Device description{text(device.id()), text(device.name()), device.columns(), device.rows()};
+    const core::Device description{text(device.id()), text(device.name()), device.columns(), device.rows(), device.dials(), device.model().kind, device.model().part};
     return core::new_controller(description, text(store.directory()), profiles, Convert::actions(registry), text(i18nc("name of the first profile", "Default")));
 }
 }
@@ -60,6 +66,22 @@ DeckController::DeckController(std::unique_ptr<DeckDevice> device, ProfileStore 
     });
 
     connect(m_device.get(), &DeckDevice::keyChanged, this, &DeckController::handleKey);
+    connect(m_device.get(), &DeckDevice::dialTurned, this, &DeckController::turn);
+    connect(m_device.get(), &DeckDevice::stripTouched, this, [this](int slot, bool hold, QPoint position) {
+        noticeUse();
+        m_core->touch(slot, hold, position.x(), position.y());
+        run();
+    });
+    connect(m_device.get(), &DeckDevice::swiped, this, [this](int offset) {
+        noticeUse();
+        m_core->swipe(offset);
+        run();
+    });
+    if (!m_device->pictureSize(DeckSlot::InfoBar).isEmpty()) {
+        m_minuteTimer.setInterval(5s); // often enough for a clock without seconds
+        connect(&m_minuteTimer, &QTimer::timeout, this, &DeckController::drawInfoBar);
+        m_minuteTimer.start();
+    }
     const auto backends = m_registry->backends();
     for (ActionBackend *backend : backends) {
         attach(backend);
@@ -98,7 +120,7 @@ void DeckController::attach(ActionBackend *backend)
             return;
         }
         // Decoded once here at twice the key size, because the source text can be large.
-        const Animation decoded = ImageLoader::loadAnimation(backend->resolveImage(image), m_device->keyPixels() * 2);
+        const Animation decoded = ImageLoader::loadAnimation(backend->resolveImage(image), keyPixels() * 2);
         for (const int i : target.states) {
             m_images[context][i] = decoded;
         }
@@ -120,6 +142,33 @@ void DeckController::attach(ActionBackend *backend)
     });
     connect(backend, &ActionBackend::viewRequested, this, [this, backend](const QString &context, const QList<ViewKey> &keys) {
         showView(backend, context, keys);
+    });
+    connect(backend, &ActionBackend::stripRequested, this, [this](const QString &context, const QJsonObject &values) {
+        if (const core::ImageTarget target = m_core->image_requested(text(context), -1); !target.states.empty()) {
+            DialStrip::merge(m_strips[context].values, values);
+            if (target.key >= 0) {
+                draw(target.key);
+            }
+        }
+    });
+    connect(backend, &ActionBackend::stripLayoutRequested, this, [this, backend](const QString &context, const QString &layout) {
+        if (const core::ImageTarget target = m_core->image_requested(text(context), -1); !target.states.empty()) {
+            Strip &strip = m_strips[context];
+            const QJsonObject own = layout.startsWith(u'$') ? QJsonObject() : backend->dialLayout(layout);
+            strip.layout = own.isEmpty() ? DialStrip::layout(layout) : own;
+            strip.values = {}; // names mean something else now
+            if (target.key >= 0) {
+                draw(target.key);
+            }
+        }
+    });
+    connect(backend, &ActionBackend::dialHintsRequested, this, [this](const QString &context, const QStringList &hints) {
+        if (const core::ImageTarget target = m_core->image_requested(text(context), -1); !target.states.empty()) {
+            m_strips[context].hints = hints;
+            if (target.key >= 0) {
+                Q_EMIT keyUpdated(target.key);
+            }
+        }
     });
     connect(backend, &ActionBackend::feedbackRequested, this, [this](const QString &context, bool ok) {
         m_core->feedback_requested(text(context), ok);
@@ -169,6 +218,16 @@ void DeckController::carryOut(const core::Effect &effect)
     case core::EffectKind::KeyUp:
         tell(effect.event, &ActionBackend::keyUp);
         break;
+    case core::EffectKind::DialTurned:
+        if (const auto *entry = m_registry->find(text(effect.event.action))) {
+            entry->backend->dialTurned(Convert::event(effect.event, this), effect.value, effect.x != 0);
+        }
+        break;
+    case core::EffectKind::DialTouched:
+        if (const auto *entry = m_registry->find(text(effect.event.action))) {
+            entry->backend->dialTouched(Convert::event(effect.event, this), effect.value != 0, QPoint(effect.x, effect.y));
+        }
+        break;
     case core::EffectKind::TitleEdited:
         tell(effect.event, &ActionBackend::titleEdited);
         break;
@@ -182,6 +241,7 @@ void DeckController::carryOut(const core::Effect &effect)
         break;
     case core::EffectKind::ForgetImages:
         m_images.remove(text(effect.context));
+        m_strips.remove(text(effect.context));
         break;
     case core::EffectKind::EndFeedbackLater:
         QTimer::singleShot(1200ms, this, [this, context = effect.context] {
@@ -198,8 +258,13 @@ void DeckController::carryOut(const core::Effect &effect)
     case core::EffectKind::ViewKeyDown:
         if (const auto *entry = m_registry->find(text(effect.event.action))) {
             const QString context = text(effect.event.context);
-            if (effect.value > 0) {
-                if (const QString id = m_view.value(effect.value - 1).first.id; !id.isEmpty()) {
+            if (effect.value > 0 && isMoreKey(effect.value)) {
+                m_viewStart = m_viewStart + effect.value - 1 < m_view.size() ? m_viewStart + effect.value - 1 : 0;
+                for (int key = 1; key < m_device->keyCount(); ++key) {
+                    draw(key);
+                }
+            } else if (effect.value > 0) {
+                if (const QString id = m_view.value(m_viewStart + effect.value - 1).first.id; !id.isEmpty()) {
                     entry->backend->viewKeyDown(context, id);
                 }
             } else if (!entry->backend->viewBack(context)) {
@@ -225,6 +290,7 @@ void DeckController::carryOut(const core::Effect &effect)
         break;
     case core::EffectKind::HideScreensaver:
         m_device->setScreenImage({});
+        drawInfoBar();
         break;
     case core::EffectKind::SleepChanged:
         Q_EMIT sleepChanged();
@@ -242,12 +308,17 @@ void DeckController::carryOut(const core::Effect &effect)
         m_saveTimer.start();
         break;
     case core::EffectKind::PageChanged:
+        drawInfoBar();
         Q_EMIT pageChanged();
         break;
     case core::EffectKind::StructureChanged:
+        drawInfoBar();
         Q_EMIT structureChanged();
         break;
     case core::EffectKind::BrightnessChanged:
+        for (ActionBackend *backend : m_registry->backends()) {
+            backend->brightnessChanged(m_device->id(), brightness());
+        }
         Q_EMIT brightnessChanged();
         break;
     }
@@ -256,8 +327,8 @@ void DeckController::carryOut(const core::Effect &effect)
 void DeckController::draw(int key)
 {
     animate(key);
-    if (!m_core->is_asleep()) { // all keys are drawn again when it wakes up
-        m_device->setKeyImage(key, render(key, m_device->keyPixels()));
+    if (!m_core->is_asleep() && !m_device->pictureSize(key).isEmpty()) { // all keys are drawn again when it wakes up
+        m_device->setKeyImage(key, render(key, keyPixels()));
     }
     Q_EMIT keyUpdated(key);
 }
@@ -265,14 +336,24 @@ void DeckController::draw(int key)
 void DeckController::showView(ActionBackend *backend, const QString &context, const QList<ViewKey> &keys)
 {
     const bool isOpen = m_core->view_owner() == text(context);
-    if (!m_core->open_view(text(context), int(keys.size()))) {
+    const qsizetype room = m_device->keyCount() - 1;
+    if (!m_core->open_view(text(context), int(std::min(keys.size(), room)))) {
         if (find(context)) { // or it belongs to another deck
             backend->viewClosed(context);
         }
         return;
     }
+    QList<int> stale;
+    const bool hadMore = m_view.size() > room;
     if (!isOpen) {
         m_view.clear();
+        m_viewStart = 0;
+    } else if (m_viewStart > 0 && (keys.size() <= room || m_viewStart >= keys.size() || keys.value(0).id != m_view.value(0).first.id)) {
+        m_viewStart = 0; // this is about something else
+        m_view.clear();
+        for (int key = 1; key <= room; ++key) {
+            stale.append(key);
+        }
     }
     QList<int> changed;
     for (qsizetype i = 0; i < std::max(keys.size(), m_view.size()); ++i) {
@@ -283,11 +364,17 @@ void DeckController::showView(ActionBackend *backend, const QString &context, co
     m_view.resize(keys.size());
     for (const int i : std::as_const(changed)) {
         if (i < keys.size()) {
-            m_view[i] = {keys.at(i), ImageLoader::load(backend->resolveImage(keys.at(i).image), m_device->keyPixels() * 2)};
+            m_view[i] = {keys.at(i), ImageLoader::load(backend->resolveImage(keys.at(i).image), keyPixels() * 2)};
         }
-        if (isOpen && i + 1 < m_device->keyCount()) {
-            draw(i + 1);
+        if (const qsizetype key = i - m_viewStart + 1; isOpen && key > 0 && key <= room && stale.isEmpty()) {
+            draw(int(key));
         }
+    }
+    if (isOpen && hadMore != (keys.size() > room)) {
+        stale.append(int(room)); // now it leads to more, or no longer
+    }
+    for (const int key : std::as_const(stale)) {
+        draw(key);
     }
     run();
 }
@@ -300,7 +387,16 @@ bool DeckController::hasView() const
 QString DeckController::viewKeyName(int key) const
 {
     const int number = m_core->view_key(key);
-    return number == 0 ? i18n("Back") : number > 0 ? m_view.value(number - 1).first.name : QString();
+    if (number > 0) {
+        return isMoreKey(number) ? i18nc("@action more keys of the same kind", "More") : m_view.value(m_viewStart + number - 1).first.name;
+    }
+    return number == 0 ? i18n("Back") : QString();
+}
+
+bool DeckController::isMoreKey(int number) const
+{
+    const int room = m_device->keyCount() - 1;
+    return number == room && m_view.size() > room;
 }
 
 QString DeckController::viewAction() const
@@ -311,6 +407,18 @@ QString DeckController::viewAction() const
 void DeckController::closeView()
 {
     m_core->close_view();
+    run();
+}
+
+void DeckController::hold(int slot, bool down)
+{
+    handleKey(slot, down);
+}
+
+void DeckController::turn(int slot, int ticks)
+{
+    noticeUse();
+    m_core->turn(slot, ticks);
     run();
 }
 
@@ -328,7 +436,7 @@ const Animation *DeckController::chosenPicture(const QString &reference) const
     if (const Animation *known = m_animations.object(reference)) {
         return known;
     }
-    const auto loaded = new Animation(ImageLoader::loadAnimation(reference, m_device->keyPixels() * 2));
+    const auto loaded = new Animation(ImageLoader::loadAnimation(reference, keyPixels() * 2));
     qint64 bytes = 1;
     for (const Animation::Frame &frame : std::as_const(loaded->frames)) {
         bytes += frame.image.sizeInBytes();
@@ -342,7 +450,7 @@ void DeckController::animate(int key)
 {
     const core::Look look = m_core->look(key);
     Animation animation;
-    if (look.occupied && !m_core->is_asleep() && !hasView()) {
+    if (look.occupied && !m_core->is_asleep() && !hasView() && !DeckSlot::isDial(key)) {
         const Animation *chosen = chosenPicture(text(look.image));
         animation = chosen && !chosen->frames.isEmpty() ? *chosen : m_images.value(text(look.context)).value(look.state);
     }
@@ -377,7 +485,9 @@ void DeckController::showNextFrames()
         }
     }
     for (const int key : std::as_const(changed)) {
-        m_device->setKeyImage(key, render(key, m_device->keyPixels()));
+        if (m_device->hasScreen()) {
+            m_device->setKeyImage(key, render(key, keyPixels()));
+        }
         if (m_watched) {
             Q_EMIT frameShown(key);
         }
@@ -390,25 +500,137 @@ void DeckController::setWatched(bool watched)
     m_watched = watched;
 }
 
+int DeckController::keyPixels() const
+{
+    return m_device->hasScreen() ? m_device->model().key_pixels : 96;
+}
+
+QStringList DeckController::dialHints(int slot) const
+{
+    const ActionInstance *shown = instance(slot);
+    if (const auto strip = m_strips.constFind(shown ? shown->context : QString()); strip != m_strips.cend() && strip->hints) {
+        return *strip->hints;
+    }
+    const auto *entry = shown ? m_registry->find(shown->action) : nullptr;
+    return entry ? entry->definition.dialHints : QStringList();
+}
+
+QImage DeckController::renderDial(int slot, double scale) const
+{
+    const core::Look look = m_core->look(slot);
+    const auto *entry = look.occupied ? m_registry->find(text(look.action)) : nullptr;
+    DialStrip::Strip drawn;
+    if (!look.occupied) {
+        return DialStrip::render(drawn, scale, {});
+    }
+    const int pixels = int(48 * scale);
+    const Strip strip = m_strips.value(text(look.context));
+    drawn.title = text(look.title);
+    drawn.style = Convert::style(look.style);
+    drawn.overlay = KeyRenderer::Overlay(look.overlay);
+    drawn.values = strip.values;
+    drawn.layout = strip.layout;
+    const Animation *chosen = chosenPicture(text(look.image));
+    drawn.icon = chosen ? chosen->image() : ImageLoader::load(text(look.image), pixels);
+    if (drawn.icon.isNull()) {
+        drawn.icon = m_images.value(text(look.context)).value(look.state).image();
+    }
+    if (entry) {
+        const ActionDefinition &definition = entry->definition;
+        if (drawn.icon.isNull()) {
+            drawn.icon = ImageLoader::load(entry->backend->resolveImage(definition.dialIcon.isEmpty() ? text(look.default_image) : definition.dialIcon), pixels);
+        }
+        drawn.background = ImageLoader::load(entry->backend->resolveImage(definition.dialBackground), (QSizeF(DeckSlot::DialSize) * scale).toSize());
+        if (drawn.layout.isEmpty() && !definition.dialLayout.isEmpty() && !definition.dialLayout.startsWith(u'$')) {
+            drawn.layout = entry->backend->dialLayout(definition.dialLayout);
+        }
+        if (drawn.layout.isEmpty()) {
+            drawn.layout = DialStrip::layout(definition.dialLayout);
+        }
+    } else {
+        drawn.layout = DialStrip::layout({});
+        if (drawn.icon.isNull()) {
+            drawn.icon = ImageLoader::load(u"icon:tabler-help"_s, pixels);
+        }
+    }
+    return DialStrip::render(drawn, scale, [entry](const QString &reference, const QSize &size) {
+        return entry ? ImageLoader::load(entry->backend->resolveImage(reference), size) : QImage();
+    });
+}
+
+void DeckController::drawInfoBar()
+{
+    const QSize size = m_device->pictureSize(DeckSlot::InfoBar);
+    if (size.isEmpty() || m_core->is_asleep()) {
+        return;
+    }
+    QImage canvas(size, QImage::Format_RGB32);
+    canvas.fill(Qt::black);
+    QPainter painter(&canvas);
+    painter.setRenderHint(QPainter::TextAntialiasing);
+    painter.setPen(Qt::white);
+    QFont font;
+    font.setPixelSize(size.height() * 2 / 5);
+    painter.setFont(font);
+    const QStringList order = profile().pageOrder();
+    const qsizetype number = order.indexOf(page().id) + 1;
+    const QRect area = canvas.rect().adjusted(10, 0, -10, 0);
+    painter.drawText(area, Qt::AlignLeft | Qt::AlignVCenter, number > 0 ? u"%1/%2"_s.arg(number).arg(order.size()) : i18nc("shown while a folder is open", "Folder"));
+    painter.drawText(area, Qt::AlignRight | Qt::AlignVCenter, QLocale().toString(QTime::currentTime(), QLocale::ShortFormat));
+    painter.end();
+    m_device->setKeyImage(DeckSlot::InfoBar, canvas);
+}
+
 QImage DeckController::render(int key, int pixels) const
 {
+    if (DeckSlot::isDial(key)) {
+        return renderDial(key, double(pixels) / keyPixels());
+    }
     if (hasView()) {
         const int number = m_core->view_key(key);
         KeyRenderer::Key drawn;
         drawn.pressed = m_core->view_pressed(key);
-        drawn.image = number == 0 ? ImageLoader::load(u"icon:tabler-chevron-left"_s, pixels) : m_view.value(number - 1).second;
+        if (number == 0 || (number > 0 && isMoreKey(number))) {
+            drawn.image = ImageLoader::load(number == 0 ? u"icon:tabler-chevron-left"_s : u"icon:tabler-dots"_s, pixels);
+        } else if (number > 0) {
+            drawn.image = m_view.value(m_viewStart + number - 1).second;
+        }
         return KeyRenderer::render(drawn, pixels);
     }
     return renderPage(key, pixels);
 }
 
+void DeckController::setBackground(const QString &id, const QString &picture)
+{
+    m_core->set_background(text(id), text(picture));
+    run();
+}
+
+QImage DeckController::background(int key) const
+{
+    const QString &path = profile().background;
+    if (path.isEmpty()) {
+        return {};
+    }
+    // As large as the window needs, and with the space between the keys, so that lines go on
+    // from one key to the next. The spaces of the models differ a little.
+    constexpr int Size = 192;
+    constexpr int Pitch = 250;
+    if (m_background.first != path) {
+        const QSize whole((m_device->columns() - 1) * Pitch + Size, (m_device->rows() - 1) * Pitch + Size);
+        m_background = {path, ImageLoader::loadPhoto(path, whole)};
+    }
+    return m_background.second.copy(key % m_device->columns() * Pitch, key / m_device->columns() * Pitch, Size, Size);
+}
+
 QImage DeckController::renderPage(int key, int pixels) const
 {
     const core::Look look = m_core->look(key);
-    if (!look.occupied) {
-        return KeyRenderer::render({}, pixels);
-    }
     KeyRenderer::Key drawn;
+    drawn.background = background(key);
+    if (!look.occupied) {
+        return KeyRenderer::render(drawn, pixels);
+    }
     drawn.title = text(look.title);
     drawn.style = Convert::style(look.style);
     drawn.overlay = KeyRenderer::Overlay(look.overlay);
@@ -437,13 +659,18 @@ void DeckController::handleKey(int key, bool pressed)
 {
     qCDebug(lcKeys) << (pressed ? "down" : "up") << key;
     if (pressed) {
-        m_previewTimer.stop();
-        waitForIdle();
+        noticeUse();
         m_core->press(key);
     } else {
         m_core->release(key);
     }
     run();
+}
+
+void DeckController::noticeUse()
+{
+    m_previewTimer.stop();
+    waitForIdle();
 }
 
 DeckDevice *DeckController::device() const
@@ -517,6 +744,56 @@ QString DeckController::exportProfiles(const QStringList &ids, const QString &fi
 {
     try {
         core::controller_export(*m_core, Bridge::list(ids), text(file));
+        return {};
+    } catch (const rust::Error &problem) {
+        return QString::fromUtf8(problem.what());
+    }
+}
+
+QString DeckController::exportForElgato(const QString &id, const QString &file, const rust::Vec<core::PluginInfo> &plugins, QMap<QString, int> *lost) const
+{
+    // Icons of the desktop and vector graphics are nothing that the other app can read.
+    const QTemporaryDir directory;
+    rust::Vec<core::Picture> pictures;
+    QSet<QString> seen;
+    const auto convert = [&](const ActionInstance &instance) {
+        for (const KeyAppearance &look : instance.appearance) {
+            if (look.image.isEmpty() || seen.contains(look.image)) {
+                continue;
+            }
+            seen.insert(look.image);
+            const QByteArray format = look.image.startsWith("icon:"_L1) ? QByteArray() : QImageReader::imageFormat(look.image);
+            if (format == "png" || format == "jpeg" || format == "gif") {
+                continue;
+            }
+            constexpr int Pixels = 288; // what Elgato asks for from makers of icons
+            const QString picture = directory.filePath(QString::number(seen.size()) + ".png"_L1);
+            if (ImageLoader::load(look.image, Pixels).save(picture)) {
+                pictures.push_back({text(look.image), text(picture)});
+            }
+        }
+    };
+    for (const Profile &profile : profiles()) {
+        if (profile.id != id) {
+            continue;
+        }
+        if (const QByteArray format = QImageReader::imageFormat(profile.background); !profile.background.isEmpty() && format != "png" && format != "jpeg") {
+            const QString picture = directory.filePath(u"background.png"_s);
+            if (ImageLoader::loadPhoto(profile.background, m_device->hasScreen() ? m_device->screenSize() : QSize(1024, 600)).save(picture)) {
+                pictures.push_back({text(profile.background), text(picture)});
+            }
+        }
+        for (const Page &page : profile.pages) {
+            for (const ActionInstance &instance : page.keys) {
+                convert(instance);
+                std::ranges::for_each(instance.steps, convert);
+            }
+        }
+    }
+    try {
+        for (const core::Count &count : core::controller_export_to_elgato(*m_core, text(id), text(file), plugins, pictures)) {
+            lost->insert(text(count.name), count.keys);
+        }
         return {};
     } catch (const rust::Error &problem) {
         return QString::fromUtf8(problem.what());
@@ -637,6 +914,25 @@ void DeckController::turnPage(int offset)
 {
     m_core->turn_page(offset);
     run();
+}
+
+bool DeckController::showPage(int number)
+{
+    const QString id = profile().pageOrder().value(number - 1);
+    if (!id.isEmpty()) {
+        goToPage(id);
+    }
+    return !id.isEmpty();
+}
+
+void DeckController::sleep()
+{
+    setIdle(true);
+}
+
+bool DeckController::canAssign(int key, const QString &action) const
+{
+    return m_core->can_assign(key, text(action));
 }
 
 bool DeckController::assign(int key, const QString &action)
@@ -761,6 +1057,11 @@ QList<ActionEvent> DeckController::visible()
         events.append(Convert::event(event, this));
     }
     return events;
+}
+
+int DeckController::columns() const
+{
+    return m_device->columns();
 }
 
 int DeckController::brightness() const

@@ -32,13 +32,17 @@ public:
     void disappear(const ActionEvent &event) override;
     void keyDown(const ActionEvent &event) override;
     void keyUp(const ActionEvent &event) override;
+    void dialTurned(const ActionEvent &event, int ticks, bool pressed) override;
+    void dialTouched(const ActionEvent &event, bool hold, QPoint position) override;
 
 private:
     struct Key {
         QString action;
         QJsonObject settings;
+        bool isDial = false;
         QString image; ///< as sent last
         QString title;
+        QJsonObject strip;
     };
 
     void refresh();

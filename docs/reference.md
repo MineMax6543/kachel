@@ -10,8 +10,25 @@ Everything the [README](../README.md) leaves out.
 | Multi-Action Switch | Has two lists of steps and alternates between them |
 | Random Action | Does one of its steps |
 | Key Logic | Has a list each for press, double press (within 300 ms) and hold (500 ms) |
+| Dial Actions | Only for dials. Has a list each for turning left, turning right, pressing and touching |
 
 Folders and other multi-actions cannot be steps.
+
+## Decks
+
+| `--model` | Deck | Tested |
+|---|---|---|
+| `xl` | Stream Deck XL | On the device |
+| `mk2`, `original`, `mini` | Stream Deck MK.2 and Scissor Keys, the first Stream Deck, Mini | Only simulated |
+| `plus`, `plus-xl` | Stream Deck + and + XL | Only simulated |
+| `neo` | Stream Deck Neo. The two points beside the bar turn the page | Only simulated |
+| `pedal` | Stream Deck Pedal | Only simulated |
+
+On a deck with dials, drag an action onto the strip above a dial. Actions that do not work there are refused. **Volume**, **Brightness** and **Now Playing** react to turning; for anything else, use **Dial Actions**. Swiping over the strip turns the page.
+
+## Deck on the screen
+
+**Show Deck on Screen** in the tray menu, or `kachel --screen-deck`, shows the connected deck above all windows. Keys stay pressed for as long as you hold the mouse button. Drag the empty space to move it, and use the wheel on dials. It needs Wayland.
 
 ## Task Manager
 
@@ -19,9 +36,22 @@ Folders and other multi-actions cannot be steps.
 |---|---|
 | **Task Manager** | Opens the view. The load is updated every second, the programs every two seconds. |
 | **Sort by** | Changes between processor and memory |
-| A program | Shows its processor load, memory and number of processes |
+| **CPU**, **Memory**, **GPU**, **Disk** or **Network** | Opens the page of that part, see below |
+| A program | Shows its processor load, memory, number of processes and disk use, and what it takes of the graphics card once the **GPU** page was open |
 | **Quit app** | Tells the app to end. **Force to quit** then appears in case it does not react. |
 | The key at the top left | Leads back |
+
+| Page | What it shows |
+|---|---|
+| **CPU** | Load, temperature and clock, and the load of every core |
+| **Memory** | What is used, by programs, as cache, free and swapped, and the programs that use most |
+| **GPU** | For every graphics card: load, memory (VRAM), temperature, power and clocks. Then the programs that use most of its memory; a brighter green means more load. They take a few seconds to appear. |
+| **Disk** | Read and write speed, how full each mounted volume is (red above 90%), every drive with its speed, and the programs that read and write most |
+| **Network** | Speed, amount of data since the start of the computer, and every network device |
+
+- Drives show their temperature if they are NVMe drives, and their size otherwise.
+- The disk use of programs that run as another user, such as system services, is not known. It is shown as 0 or left out.
+- What Plasma cannot measure on a graphics card is left out.
 
 - Only apps can be quit, including helpers that start with Plasma. Parts of the system and Kachel itself are shown without that key.
 - All processes of an app end together. For a terminal, that includes what runs inside it.
@@ -53,6 +83,7 @@ Plugins written for Node.js, as HTML pages or as Linux programs work. Plugins th
 | `~/.config/kachel/images/` | Copies of the pictures you chose |
 | `~/.config/kachel/plugins/` | Settings of plugins, which may include passwords |
 | `~/.local/share/kachel/plugins/` | Installed plugins |
+| `~/.local/share/kachel/iconpacks/` | Icon packs you added |
 | `~/.local/state/kachel/logs/` | One log per plugin |
 | `~/.local/state/kachel/keyboard-permission` | Remembers that Kachel may press keys |
 
@@ -76,8 +107,10 @@ Only one program can use the deck at a time, so quit OpenDeck first.
 |---|---|
 | `--background` | Starts in the system tray without a window |
 | `--virtual-deck` | Shows a simulated deck instead of a real one |
+| `--model <model>` | Which one to simulate, see [Decks](#decks). `xl` if missing |
+| `--screen-deck` | Shows the deck above all windows, or hides it |
 
-A plugin file, a profile file or a `streamdeck://` address can follow. The package opens these with Kachel by itself.
+A plugin, profile or icon pack file or a `streamdeck://` address can follow. The package opens these with Kachel by itself.
 
 ## Source code
 
@@ -91,7 +124,7 @@ A plugin file, a profile file or a `streamdeck://` address can follow. The packa
 
 C++ calls the core, never the other way round. The core answers with a list of things to do, such as drawing a key.
 
-`tools/tabler-icons.py` updates the icons in `data/icons/`.
+`tools/tabler-icons.py` updates the icons in `data/icons/` and the pack in `data/iconpacks/`.
 
 ## Test
 
@@ -104,6 +137,7 @@ CTest runs the tests of the core, too. The tests use a simulated deck, their own
 ## More
 
 - [profile-format.md](profile-format.md): Elgato's profile files, what is imported, and Kachel's own `.kachelProfile` files
+- [icon-packs.md](icon-packs.md): what icon packs look like
 - [protocol.md](protocol.md): the protocols of the deck and of plugins
 - [plan.md](plan.md): the original plan
 

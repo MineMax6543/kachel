@@ -1,3 +1,3 @@
-# Lets whoever sits at the computer use a Stream Deck XL without being root.
+# Lets whoever sits at the computer use a Stream Deck without being root.
 # The number must be below 73, where systemd acts on the tag.
-SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ATTRS{idVendor}=="0fd9", ATTRS{idProduct}=="006c", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ATTRS{idVendor}=="0fd9", ATTRS{idProduct}=="0060|0063|006c|006d|0080|0084|0086|008f|0090|009a|00a5|00b3|00b8|00b9|00ba|00c6", TAG+="uaccess"

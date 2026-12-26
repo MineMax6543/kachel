@@ -13,17 +13,18 @@ mod view;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use crate::ffi::{Effect, EffectKind, ImageTarget, Look, Overlay};
+use crate::ffi::{Effect, EffectKind, ImageTarget, Look, Overlay, PluginInfo};
 use crate::json::{self, Lenient, Object};
-use crate::model::{self, Action, Appearance, Event, Instance, Page, Profile, ProfileOptions, Style, find_action};
+use crate::model::{self, Action, Appearance, Event, Grid, Instance, Page, Profile, ProfileOptions, Style, find_action};
 use crate::store::{DeckSettings, DeletedProfile, Screensaver, Store};
-use crate::{bundle, elgato};
+use crate::{bundle, elgato, elgato_export};
 
 /// The size of a deck and the name it saves its profiles under.
 pub struct Deck {
     pub id: String,
-    pub columns: i32,
-    pub rows: i32,
+    /// Elgato's name of the model.
+    pub part: String,
+    pub grid: Grid,
 }
 
 pub struct Controller {
@@ -178,7 +179,7 @@ impl Controller {
 
     /// Something about the key on the page has changed.
     fn update(&mut self, key: i32) {
-        if self.view.is_none() {
+        if self.view.is_none() || model::is_dial(key) {
             self.effect_value(EffectKind::Draw, key);
         }
     }
@@ -209,6 +210,7 @@ impl Controller {
             pages: Vec::new(),
             apps: Vec::new(),
             options: ProfileOptions { carousel: true, resume: false, page_keys: true, last_page_key: false, brightness: -1 },
+            background: String::new(),
         };
         self.profiles.iter().find(|profile| profile.id == self.settings.profile).unwrap_or(&NONE)
     }
@@ -233,12 +235,15 @@ impl Controller {
         self.shown().map(|page| page.keys.keys().copied().collect()).unwrap_or_default()
     }
 
-    fn key_count(&self) -> i32 {
-        self.deck.columns * self.deck.rows
+    /// Whether an action can be on this key or dial. One that is not installed gets the benefit
+    /// of the doubt.
+    fn fits(&self, slot: i32, action: &str) -> bool {
+        let supported = |action: &Action| if model::is_dial(slot) { action.supports_dials } else { action.supports_keys };
+        self.deck.grid.has(slot) && self.definition(action).is_none_or(supported)
     }
 
-    fn is_key(&self, key: i32) -> bool {
-        (0..self.key_count()).contains(&key)
+    pub fn can_assign(&self, slot: i32, action: &str) -> bool {
+        self.definition(action).is_some() && self.fits(slot, action)
     }
 
     fn definition(&self, action: &str) -> Option<&Action> {
@@ -297,8 +302,9 @@ impl Controller {
             context: instance.context.clone(),
             action: instance.action.clone(),
             device: self.deck.id.clone(),
-            column: key % self.deck.columns.max(1),
-            row: key / self.deck.columns.max(1),
+            is_dial: model::is_dial(key),
+            column: if model::is_dial(key) { key - model::FIRST_DIAL } else { key % self.deck.grid.columns.max(1) },
+            row: if model::is_dial(key) { 0 } else { key / self.deck.grid.columns.max(1) },
             state: instance.state,
             settings: json::write(&instance.settings),
             resources: json::write(&instance.resources),
@@ -439,7 +445,14 @@ impl Controller {
     /// Writes the profiles with these IDs and their pictures to a file.
     pub fn export_profiles(&self, ids: &[String], file: &str) -> std::io::Result<()> {
         let profiles: Vec<&Profile> = self.profiles.iter().filter(|profile| ids.contains(&profile.id)).collect();
-        bundle::write(file, &profiles, self.deck.columns, self.deck.rows, &self.actions, &self.store)
+        bundle::write(file, &profiles, self.deck.grid, &self.actions, &self.store)
+    }
+
+    /// Writes one of them for Elgato's app. Returns the actions that it does not have.
+    pub fn export_to_elgato(&self, id: &str, file: &str, plugins: &[PluginInfo], pictures: &HashMap<String, String>) -> std::io::Result<elgato_export::Lost> {
+        let profile = self.profiles.iter().find(|profile| profile.id == id).ok_or(std::io::ErrorKind::NotFound)?;
+        let target = elgato_export::Target { model: &self.deck.part, grid: self.deck.grid, actions: &self.actions, plugins, pictures };
+        elgato_export::write(file, profile, &target)
     }
 
     pub fn rename_profile(&mut self, id: &str, name: &str) {
@@ -464,6 +477,19 @@ impl Controller {
             }
             self.effect(EffectKind::StructureChanged);
             self.brightness_was(before);
+        }
+    }
+
+    /// The picture behind all keys. Empty for none.
+    pub fn set_background(&mut self, id: &str, picture: &str) {
+        let shown = self.current().id == id;
+        if let Some(profile) = self.profiles.iter_mut().find(|profile| profile.id == id && profile.background != picture) {
+            picture.clone_into(&mut profile.background);
+            self.mark(id);
+            self.effect(EffectKind::StructureChanged);
+            if shown {
+                self.draw_all();
+            }
         }
     }
 
@@ -602,9 +628,9 @@ impl Controller {
 
     /// The key that turns the page, for the lower corners of a page.
     fn page_key(&self, action: &str) -> Option<(i32, Instance)> {
-        let column = if action == model::NEXT_PAGE { self.deck.columns - 1 } else { 0 };
+        let column = if action == model::NEXT_PAGE { self.deck.grid.columns - 1 } else { 0 };
         let definition = self.definition(action)?;
-        Some((column + (self.deck.rows - 1) * self.deck.columns, Instance::new(action, Some(definition))))
+        Some((column + (self.deck.grid.rows - 1) * self.deck.grid.columns, Instance::new(action, Some(definition))))
     }
 
     /// Fits the page keys at both ends of the profile to its pages and options: keys that lead
@@ -736,7 +762,7 @@ impl Controller {
         for key in self.shown_keys() {
             self.appear(key);
         }
-        for key in 0..self.key_count() {
+        for key in self.deck.grid.slots() {
             self.update(key);
         }
         self.effect(EffectKind::PageChanged);
@@ -761,7 +787,7 @@ impl Controller {
     }
 
     fn place(&mut self, key: i32, action: &str) -> bool {
-        let Some(definition) = self.definition(action).filter(|_| self.is_key(key)) else {
+        let Some(definition) = self.definition(action).filter(|_| self.fits(key, action)) else {
             return false;
         };
         let mut instance = Instance::new(action, Some(definition));
@@ -782,7 +808,7 @@ impl Controller {
 
     /// Places a copy with a new identity. Folders cannot be copied.
     pub fn paste(&mut self, key: i32, mut source: Instance) -> bool {
-        if !self.is_key(key) || source.is_folder() {
+        if !self.fits(key, &source.action) || source.is_folder() {
             return false;
         }
         source.renew();
@@ -808,7 +834,8 @@ impl Controller {
     }
 
     fn exchange(&mut self, from: i32, to: i32) {
-        if from == to || !self.is_key(from) || !self.is_key(to) || self.instance(from).is_none() {
+        let fits = |from: i32, to: i32| self.instance(from).is_none_or(|instance| self.fits(to, &instance.action));
+        if from == to || !self.deck.grid.has(from) || !self.deck.grid.has(to) || self.instance(from).is_none() || !fits(from, to) || !fits(to, from) {
             return;
         }
         self.disappear(from);
@@ -972,14 +999,53 @@ impl Controller {
         }
     }
 
-    pub fn press(&mut self, key: i32) {
-        if self.asleep {
-            // Only wakes the deck, because nobody can see what the key would do. A locked computer
-            // must not be controlled.
+    /// Whether the deck was asleep. Then it only wakes up, because nobody can see what a key
+    /// would do. A locked computer must not be controlled.
+    fn was_asleep(&mut self) -> bool {
+        let asleep = self.asleep;
+        if asleep {
             self.set_idle(false);
+        }
+        asleep
+    }
+
+    /// Somebody turned a dial by so many @p ticks, clockwise if above 0.
+    pub fn turn(&mut self, dial: i32, ticks: i32) {
+        if ticks == 0 || self.was_asleep() {
             return;
         }
-        if self.view.is_some() {
+        let pressed = self.pressed.contains_key(&dial);
+        self.tell_dial(EffectKind::DialTurned, dial, ticks, [i32::from(pressed), 0]);
+        self.dial_steps(dial, Some(ticks));
+    }
+
+    /// Somebody touched the strip above a dial at @p x and @p y of its part.
+    pub fn touch(&mut self, dial: i32, hold: bool, x: i32, y: i32) {
+        if !self.was_asleep() {
+            self.tell_dial(EffectKind::DialTouched, dial, i32::from(hold), [x, y]);
+            self.dial_steps(dial, None);
+        }
+    }
+
+    fn tell_dial(&mut self, kind: EffectKind, dial: i32, value: i32, [x, y]: [i32; 2]) {
+        if let Some(instance) = self.instance(dial).filter(|instance| self.definition(&instance.action).is_some()) {
+            let event = self.event(dial, instance);
+            self.effects.push(Effect { kind, value, event, x, y, ..Effect::default() });
+        }
+    }
+
+    /// Somebody swiped over the strip, or touched one of the points that turn the page.
+    pub fn swipe(&mut self, offset: i32) {
+        if !self.was_asleep() {
+            self.turn_page(offset);
+        }
+    }
+
+    pub fn press(&mut self, key: i32) {
+        if self.was_asleep() {
+            return;
+        }
+        if self.view.is_some() && !model::is_dial(key) {
             self.press_view(key);
             return;
         }
@@ -1007,7 +1073,7 @@ impl Controller {
         };
         if let Some(definition) = self.definition(&instance.action) {
             let event = self.event(location.2, instance);
-            let next = (definition.automatic_states && definition.states.len() == 2).then(|| i32::from(instance.state == 0));
+            let next = (definition.automatic_states && definition.states.len() == 2 && !event.is_dial).then(|| i32::from(instance.state == 0));
             self.effect_event(EffectKind::KeyUp, event.clone());
             if let Some(state) = next {
                 self.effects.push(Effect { kind: EffectKind::ChangeState, value: state, event, ..Effect::default() });
@@ -1057,7 +1123,7 @@ impl Controller {
     }
 
     fn draw_all(&mut self) {
-        for key in 0..self.key_count() {
+        for key in self.deck.grid.slots() {
             self.effect_value(EffectKind::Draw, key);
         }
     }
@@ -1231,7 +1297,7 @@ impl Controller {
         for state in &states {
             titles.entry(*state).or_default();
         }
-        ImageTarget { states, key: self.shown_key(context).filter(|_| self.view.is_none()).unwrap_or(-1) }
+        ImageTarget { states, key: self.shown_key(context).filter(|key| self.view.is_none() || model::is_dial(*key)).unwrap_or(-1) }
     }
 
     /// Changes the key with this context, if there is one.

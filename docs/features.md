@@ -8,11 +8,19 @@ A dynamic view fills the whole deck with keys that change by themselves. The key
 
 **Task Manager** is the first one:
 
-- The top row shows the load of the processor, its temperature, memory, graphics card, disk and network.
+- The top row shows the load of the processor, its temperature, memory, graphics card, disk and network. Press one of them for a page of its own, for example with every drive or the power and memory of the graphics card.
 - The other keys show the 24 busiest programs, sorted by processor or memory. All processes of an app count as one.
 - Press a program to see more about it, or to quit it. If an app does not react, you can force it. Kachel itself and parts of the system cannot be quit here.
 
-The view stays open when another app comes to the front.
+The view stays open when another app comes to the front. On a deck with fewer keys, **More** shows the next ones.
+
+## Deck on the screen
+
+Right-click the tray icon and choose **Show Deck on Screen** to use your keys with the mouse. The deck floats above all windows, and you can drag it anywhere, also to another screen.
+
+It never takes the keyboard away from your app, so hotkeys and text go where you were typing, and the profile of that app stays.
+
+To open it with a shortcut, set one for **Show or Hide Deck on Screen** in Plasma's **System Settings → Keyboard → Shortcuts → Add New → Application**.
 
 ## Part of your desktop
 
@@ -33,6 +41,9 @@ The view stays open when another app comes to the front.
 - **Timers keep running** on hidden pages, and notify you at the end.
 - **Carousel, own brightness, last used page:** options for each profile.
 - **Pages without a limit,** with keys to turn them added for you if you like. With the carousel, the last page can have a key that leads back to the first.
+- **One picture behind all keys,** for each profile.
+- **Almost 6,000 icons** to choose from, and room for more [icon packs](icon-packs.md).
+- **Sounds** on a key, with volume and repeat.
 - **Screensaver** with your own picture, after some minutes or while the screen is locked. The keys of a locked computer then do nothing.
 - **A picture for when Kachel is off** stays on the deck instead of its logo.
 

@@ -50,7 +50,7 @@ void ActionListModel::rebuild()
     const auto &entries = m_registry->entries();
     for (int i = 0; i < entries.size(); ++i) {
         const ActionRegistry::Entry &entry = entries[i];
-        if (!entry.definition.visible || !entry.definition.supportsKeys || !matches(entry)) {
+        if (!entry.definition.visible || !(m_forDials ? entry.definition.supportsDials : entry.definition.supportsKeys) || !matches(entry)) {
             continue;
         }
         if (m_groups.isEmpty() || m_groups.last().backend != entry.backend) {
@@ -148,6 +148,14 @@ void ActionListModel::setFilterText(const QString &text)
         m_text = text;
         rebuild();
         Q_EMIT filterTextChanged();
+    }
+}
+
+void ActionListModel::setForDials(bool dials)
+{
+    if (dials != m_forDials) {
+        m_forDials = dials;
+        rebuild();
     }
 }
 

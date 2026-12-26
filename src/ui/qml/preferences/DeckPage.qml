@@ -14,6 +14,7 @@ PreferencePage {
     FormCard.FormCard {
         FormCard.FormSliderDelegate {
             objectName: "brightnessSlider"
+            visible: App.options.hasScreen
             label: i18nc("@label:slider", "Brightness")
             valueText: i18nc("brightness in percent", "%1%", App.brightness)
             from: 5
@@ -22,7 +23,9 @@ PreferencePage {
             value: App.brightness
             onMoved: App.brightness = value
         }
-        FormCard.FormDelegateSeparator {}
+        FormCard.FormDelegateSeparator {
+            visible: App.options.hasScreen
+        }
         FormCard.FormTextDelegate {
             text: i18nc("@label", "Serial number")
             description: App.options.serial
@@ -40,14 +43,16 @@ PreferencePage {
     }
 
     FormCard.FormSectionText {
-        visible: (App.profiles.find(profile => profile.id === App.profileId)?.brightness ?? -1) >= 0
+        visible: App.options.hasScreen && (App.profiles.find(profile => profile.id === App.profileId)?.brightness ?? -1) >= 0
         text: i18n("“%1” has its own brightness. This slider changes it while the deck shows that profile.", App.profileName)
     }
 
     FormCard.FormHeader {
+        visible: App.options.hasScreen
         title: i18nc("@title:group", "Picture While Kachel Is Not Running")
     }
     PictureCard {
+        visible: App.options.hasScreen
         kind: "exitPicture"
         picture: App.options.exitPicture
         fallback: i18n("Logo of the deck")
@@ -55,6 +60,7 @@ PreferencePage {
         choose: file => App.options.chooseExitPicture(file)
     }
     FormCard.FormSectionText {
+        visible: App.options.hasScreen
         text: i18n("Kachel leaves this picture on the deck when it quits. After the deck was without power, it shows its own logo until Kachel starts. That logo is part of the deck, and Kachel does not change it.")
     }
 }

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Experiment 1: numbers every key, turns a key green while it is held, logs presses.
-#include "device/deckprotocol.h"
 #include "device/hidrawdevice.h"
 
 #include <QGuiApplication>

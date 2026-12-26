@@ -49,7 +49,7 @@ impl Controller {
 
     /// What is on @p key of the deck: 0 leads back, others count from 1, and -1 is nothing.
     pub fn view_key(&self, key: i32) -> i32 {
-        self.view.as_ref().filter(|view| self.is_key(key) && key <= view.count).map_or(-1, |_| key)
+        self.view.as_ref().filter(|view| self.deck.grid.is_key(key) && key <= view.count).map_or(-1, |_| key)
     }
 
     pub fn view_pressed(&self, key: i32) -> bool {

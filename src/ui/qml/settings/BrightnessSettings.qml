@@ -13,6 +13,7 @@ SettingsForm {
     QQC2.ComboBox {
         Layout.minimumWidth: Kirigami.Units.gridUnit * 12
         Kirigami.FormData.label: i18nc("@label:listbox", "When pressed:")
+        visible: !root.onDial
         textRole: "text"
         valueRole: "value"
         model: [
@@ -37,6 +38,7 @@ SettingsForm {
     }
 
     QQC2.SpinBox {
+        visible: !root.onDial
         from: root.mode === "set" ? 0 : 1
         to: 100
         stepSize: 5

@@ -21,7 +21,7 @@ constexpr int BatchSize = 100;
 
 core::Device describe(const DeckDevice *device)
 {
-    return {text(device->id()), text(device->name()), device->columns(), device->rows()};
+    return {text(device->id()), text(device->name()), device->columns(), device->rows(), device->dials(), device->model().kind, device->model().part};
 }
 }
 
@@ -133,6 +133,16 @@ void PluginHost::restart(const PluginBackend &plugin)
 QList<PluginBackend *> PluginHost::plugins() const
 {
     return m_plugins;
+}
+
+rust::Vec<core::PluginInfo> PluginHost::installed() const
+{
+    rust::Vec<core::PluginInfo> list;
+    for (const PluginBackend *plugin : m_plugins) {
+        const PluginManifest &manifest = plugin->manifest();
+        list.push_back({Bridge::text(manifest.uuid), Bridge::text(manifest.name), Bridge::text(manifest.version)});
+    }
+    return list;
 }
 
 PluginBackend *PluginHost::plugin(const QString &uuid) const
@@ -271,6 +281,15 @@ void PluginHost::carryOut(const core::HostEffect &effect)
     case core::HostEffectKind::Feedback:
         Q_EMIT plugin->feedbackRequested(context, effect.value != 0);
         break;
+    case core::HostEffectKind::StripValues:
+        Q_EMIT plugin->stripRequested(context, Bridge::json(effect.text));
+        break;
+    case core::HostEffectKind::StripLayout:
+        Q_EMIT plugin->stripLayoutRequested(context, text(effect.text));
+        break;
+    case core::HostEffectKind::DialHints:
+        Q_EMIT plugin->dialHintsRequested(context, text(effect.text).split(u'\n'));
+        break;
     case core::HostEffectKind::Settings:
         Q_EMIT plugin->settingsRequested(context, Bridge::json(effect.text));
         break;
@@ -320,9 +339,8 @@ void PluginHost::switchProfile(PluginBackend *plugin, const core::HostEffect &ef
 
 QString PluginHost::profileFor(PluginBackend *plugin, DeckController *deck, const QString &name)
 {
-    if (const QString file = plugin->manifest().profiles.value(name); !file.isEmpty()) {
-        const QSize size(deck->device()->columns(), deck->device()->rows());
-        const ElgatoProfile bundled = ElgatoProfile::read(plugin->dir().filePath(file), size, *m_registry, *m_decks->store());
+    if (const QString file = plugin->manifest().profiles.value({name, deck->device()->model().kind}); !file.isEmpty()) {
+        const ElgatoProfile bundled = ElgatoProfile::read(plugin->dir().filePath(file), *deck->device(), *m_registry, *m_decks->store());
         if (bundled.error == ElgatoProfile::Error::None) {
             // The ID in the file stays the same, so this is only added once.
             const Profile &profile = bundled.profiles.first();

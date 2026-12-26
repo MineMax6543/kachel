@@ -2,12 +2,14 @@
 #include "core/imageloader.h"
 #include "kde/programs.h"
 #include "kde/systemactions.h"
+#include "kde/taskmanager.h"
 #include "statistics.h"
 #include "ui/sensormodel.h"
 
 #include <QElapsedTimer>
 #include <QRegularExpression>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 
 using namespace Qt::StringLiterals;
 
@@ -149,6 +151,31 @@ private Q_SLOTS:
         QVERIFY(!programs.end(u"app:does.not.exist"_s, false));
     }
 
+    void programDisk()
+    {
+        QTemporaryDir directory(u"/var/tmp/kachel-XXXXXX"_s); // unlike /tmp, not in memory
+        QFile file(directory.filePath(u"file"_s));
+        QVERIFY(file.open(QFile::WriteOnly));
+        file.write("The first rate of a program that never wrote before is always 0.");
+        file.flush();
+        Programs programs;
+        programs.update();
+        QElapsedTimer timer;
+        timer.start();
+        file.write(QByteArray(32 * 1024 * 1024, 'x'));
+        file.flush();
+        QTest::qWait(1000 - timer.elapsed());
+        const qint64 elapsed = timer.elapsed();
+        programs.update();
+        const auto own = std::ranges::find_if(programs.all(), [](const Programs::Program &program) {
+            return program.processes.contains(QCoreApplication::applicationPid());
+        });
+        QVERIFY(own != programs.all().end());
+        qInfo() << own->disk / 1024 / 1024 << "MiB/s after" << elapsed << "ms";
+        const double expected = 32.0 * 1024 * 1024 / (double(elapsed) / 1000) * 0.4; // the first measurement counts four tenths
+        QVERIFY(own->disk > expected * 0.7 && own->disk < expected * 1.3);
+    }
+
     void taskManager()
     {
         QList<ViewKey> keys;
@@ -176,16 +203,92 @@ private Q_SLOTS:
         const QString program = keys.at(7).name;
         actions->viewKeyDown(u"tasks"_s, keys.at(7).id);
         QCOMPARE(keys.first().name, program);
-        QVERIFY(keys.size() <= 7);
+        QVERIFY(keys.size() <= 12);
         // Killing takes asking first.
         QVERIFY(std::ranges::none_of(keys, [](const ViewKey &key) { return key.id == "kill"_L1; }));
         QVERIFY(actions->viewBack(u"tasks"_s));
         QCOMPARE(texts(0).first(), u"CPU"_s);
+        int apps = 0;
+        const QList<ViewKey> all = keys;
+        for (const ViewKey &key : all) {
+            if (key.id.startsWith("program:"_L1)) {
+                actions->viewKeyDown(u"tasks"_s, key.id); // only looks
+                const qsizetype quit = std::ranges::find(keys, u"end"_s, &ViewKey::id) - keys.begin();
+                QVERIFY(quit == keys.size() || quit == 5); // the seventh key with the one that leads back
+                QCOMPARE(keys.value(9).id, u"program-disk"_s);
+                apps += quit == 5;
+                QVERIFY(actions->viewBack(u"tasks"_s));
+            }
+        }
+        qInfo() << apps << "apps could be quit";
         QVERIFY(!actions->viewBack(u"tasks"_s));
         actions->viewClosed(u"tasks"_s);
         keys.clear();
         QTest::qWait(1200);
         QVERIFY(keys.isEmpty());
+    }
+
+    void taskManagerPages()
+    {
+        // Plasma's library starts one to learn which programs use a card of NVIDIA.
+        const auto helpers = [] {
+            QProcess pgrep;
+            pgrep.start(u"pgrep"_s, {u"-P"_s, QString::number(QCoreApplication::applicationPid()), u"nvidia-smi"_s});
+            pgrep.waitForFinished();
+            return pgrep.readAllStandardOutput().split('\n').size() - 1;
+        };
+        qsizetype helped = 0;
+        QList<ViewKey> keys;
+        connect(actions.get(), &ActionBackend::viewRequested, this, [&keys](const QString &, const QList<ViewKey> &shown) {
+            keys = shown;
+        });
+        ActionEvent press = event({}, u"tasks"_s);
+        press.action = SystemActions::Tasks;
+        actions->keyDown(press);
+        QTest::qWait(500); // for the list of devices
+        const auto has = [&keys](const QString &start) {
+            return std::ranges::any_of(keys, [&start](const ViewKey &key) { return key.id.startsWith(start); });
+        };
+        QStringList firsts{keys.first().id};
+        for (const QString &page : {u"cpu"_s, u"memory"_s, u"gpu"_s, u"disk"_s, u"network"_s}) {
+            actions->viewKeyDown(u"tasks"_s, page);
+            if (page == "gpu"_L1 && keys.first().id == "cpu"_L1) {
+                qInfo("no graphics card that Plasma can measure");
+                continue;
+            }
+            QVERIFY(!firsts.contains(keys.first().id)); // or a small deck would not go back to its start
+            firsts.append(keys.first().id);
+            QTRY_VERIFY(std::ranges::none_of(keys, [this](const ViewKey &key) {
+                images[u"view"_s] = key.image;
+                return !key.id.isEmpty() && this->texts(u"view"_s).contains(u"–"_s);
+            }));
+            // Two measurements, for what programs did in between.
+            if (page == "gpu"_L1 || page == "disk"_L1) {
+                (void)QTest::qWaitFor([&has] { return has(u"program:"_s); }, 8000); // there may be none
+            }
+            helped = std::max(helped, helpers());
+            for (qsizetype i = 0; i < keys.size(); ++i) {
+                QVERIFY(keys[i].id.isEmpty() || (!keys[i].name.isEmpty() && !ImageLoader::load(keys[i].image, 96).isNull()));
+                // Nobody should quit a program by pressing it twice.
+                QVERIFY(i >= TaskManager::FirstProgram || !keys[i].id.startsWith("program:"_L1));
+            }
+            qInfo() << page << keys.size() << "keys," << std::ranges::count_if(keys, [](const ViewKey &key) { return key.id.startsWith("program:"_L1); }) << "programs";
+            if (page == "memory"_L1) {
+                const QString first = keys.first().id;
+                const auto open = std::ranges::find_if(keys, [](const ViewKey &key) { return key.id.startsWith("program:"_L1); });
+                QVERIFY(open != keys.end());
+                actions->viewKeyDown(u"tasks"_s, open->id);
+                QCOMPARE(keys.first().id, u"name"_s);
+                QVERIFY(actions->viewBack(u"tasks"_s));
+                QCOMPARE(keys.first().id, first);
+            }
+            QVERIFY(page != "cpu"_L1 || has(u"cpu/cpu0/"_s));
+            QVERIFY(actions->viewBack(u"tasks"_s));
+            QCOMPARE(keys.first().id, u"cpu"_s);
+        }
+        actions->viewClosed(u"tasks"_s);
+        qInfo() << helped << "helpers";
+        QTRY_COMPARE(helpers(), 0);
     }
 
     void drawing()

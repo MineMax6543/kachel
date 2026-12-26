@@ -31,7 +31,7 @@ Item {
         wrapMode: Text.Wrap
         font.bold: true
         opacity: 0.7
-        text: root.editor.key < 0 ? i18n("Select a key to set it up.") : i18n("Drag an action from the list onto this key.")
+        text: root.editor.key < 0 ? i18n("Select a key to set it up.") : root.editor.isDial ? i18n("Drag an action from the list onto this dial.") : i18n("Drag an action from the list onto this key.")
     }
 
     ColumnLayout {
@@ -57,7 +57,7 @@ Item {
             }
             IconButton {
                 icon.name: "tabler-trash"
-                text: root.isStep ? i18nc("@action:button", "Remove This Action") : i18nc("@action:button", "Remove from Key")
+                text: root.isStep ? i18nc("@action:button", "Remove This Action") : root.editor.isDial ? i18nc("@action:button", "Remove from Dial") : i18nc("@action:button", "Remove from Key")
                 onClicked: root.removeRequested()
             }
         }
@@ -82,10 +82,13 @@ Item {
             QQC2.AbstractButton {
                 id: preview
 
+                /** The strip above a dial. */
+                readonly property bool wide: root.editor.isDial && !root.isStep
+
                 objectName: "keyPicture"
                 Layout.alignment: Qt.AlignTop
-                implicitWidth: Kirigami.Units.gridUnit * 5
-                implicitHeight: implicitWidth
+                implicitWidth: Kirigami.Units.gridUnit * (wide ? 8 : 5)
+                implicitHeight: wide ? implicitWidth / 2 : implicitWidth
                 Accessible.name: i18nc("@action:button", "Change Picture")
                 Accessible.role: Accessible.ButtonMenu
                 enabled: !root.isStep
@@ -96,7 +99,7 @@ Item {
                 QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
 
                 background: Rectangle {
-                    radius: width * 0.18
+                    radius: height * 0.18
                     color: "black"
                     border.width: 3
                     border.color: pictureDrop.containsDrag ? Kirigami.Theme.positiveTextColor : Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, preview.hovered || preview.visualFocus ? 0.45 : 0.25)
@@ -106,7 +109,7 @@ Item {
                     KeyImage {
                         anchors.fill: parent
                         anchors.margins: 3
-                        roundness: 0.155
+                        roundness: 0.155 * height / width
                         image: root.editor.image
                     }
                     Rectangle {
@@ -143,8 +146,14 @@ Item {
                     id: pictureMenu
 
                     QQC2.MenuItem {
-                        text: i18nc("@action:inmenu", "Choose Icon…")
+                        objectName: "openIconLibrary"
+                        text: i18nc("@action:inmenu", "Icon Library…")
                         icon.name: "tabler-icons"
+                        onTriggered: libraryDialog.open()
+                    }
+                    QQC2.MenuItem {
+                        text: i18nc("@action:inmenu", "Desktop Icon…")
+                        icon.name: "tabler-device-desktop"
                         onTriggered: iconDialog.open()
                     }
                     QQC2.MenuItem {
@@ -166,6 +175,35 @@ Item {
                 Layout.fillHeight: true
                 Layout.maximumWidth: Kirigami.Units.gridUnit * 34
                 spacing: Kirigami.Units.smallSpacing
+
+                Repeater {
+                    model: root.editor.dialHints
+
+                    RowLayout {
+                        id: hint
+
+                        required property int index
+                        required property string modelData
+
+                        visible: modelData.length > 0
+                        spacing: Kirigami.Units.smallSpacing
+                        opacity: 0.8
+
+                        Kirigami.Icon {
+                            source: ["tabler-rotate-clockwise", "tabler-circle-arrow-down", "tabler-hand-finger", "tabler-hand-click"][hint.index] ?? ""
+                            isMask: true
+                            implicitWidth: Kirigami.Units.iconSizes.small
+                            implicitHeight: implicitWidth
+                            Accessible.role: Accessible.Graphic
+                            Accessible.name: [i18nc("what someone does with a dial", "Turn"), i18nc("what someone does with a dial", "Press"), i18nc("what someone does with a dial", "Touch"), i18nc("what someone does with a dial", "Touch and hold")][hint.index] ?? ""
+                        }
+                        QQC2.Label {
+                            text: hint.modelData
+                            textFormat: Text.PlainText
+                            font: Kirigami.Theme.smallFont
+                        }
+                    }
+                }
 
                 Kirigami.FormLayout {
                     id: lookForm
@@ -296,6 +334,17 @@ Item {
 
             Item {
                 Layout.fillWidth: true
+            }
+        }
+    }
+
+    IconLibraryDialog {
+        id: libraryDialog
+
+        parent: root.QQC2.Overlay.overlay
+        onPicked: (pack, icon) => {
+            if (!App.useLibraryIcon(pack, icon)) {
+                applicationWindow().showPassiveNotification(i18n("This icon is damaged and cannot be used."));
             }
         }
     }

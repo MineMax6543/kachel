@@ -8,14 +8,15 @@
 use std::io;
 use std::path::Path;
 
-use crate::archive::Problem;
+use crate::archive::{self, Problem};
 use crate::controller::Controller;
 use crate::hidraw::Deck;
 use crate::host::Host;
+use crate::iconpack::{self, IconPack};
 use crate::json;
 use crate::manifest;
 use crate::messages::{self, Desktop};
-use crate::model::{Instance, Page, Profile};
+use crate::model::{Grid, Instance, Page, Profile};
 use crate::server::{Happening, Inbox, Server};
 use crate::store::Store;
 use crate::{bundle, controller, deck, elgato, files, hidraw, installer, process, server};
@@ -49,11 +50,20 @@ pub mod ffi {
         property_inspector: String,
         states: Vec<State>,
         supports_keys: bool,
+        supports_dials: bool,
+        /// What the strip shows above a dial: the name of a layout, or a file of the plugin.
+        dial_layout: String,
+        /// Shown on the strip as a symbol and as background.
+        dial_icon: String,
+        dial_background: String,
+        /// What it does when the dial is turned or pressed, and the strip touched or held.
+        dial_hints: Vec<String>,
         user_title_enabled: bool,
         automatic_states: bool,
         visible: bool,
         /// Whether it can be a step of a multi-action.
         in_multi_actions: bool,
+        in_key_logic: bool,
     }
 
     #[derive(Debug)]
@@ -137,6 +147,8 @@ pub mod ffi {
         pages: Vec<PageData>,
         apps: Vec<String>,
         options: ProfileOptions,
+        /// File with a picture behind all keys, or empty.
+        background: String,
     }
 
     /// A key as its action gets to see it. Not valid if there is no such key.
@@ -146,6 +158,8 @@ pub mod ffi {
         context: String,
         action: String,
         device: String,
+        /// It is on a dial, which is number `column`.
+        is_dial: bool,
         column: i32,
         row: i32,
         state: i32,
@@ -163,6 +177,10 @@ pub mod ffi {
         name: String,
         columns: i32,
         rows: i32,
+        dials: i32,
+        /// The number that Elgato gave to this type, and its name in profiles.
+        kind: i32,
+        part: String,
     }
 
     // Decks
@@ -176,9 +194,36 @@ pub mod ffi {
         picture: String,
     }
 
+    /// What a model of the Stream Deck is like. Sizes are 0 for what it does not have.
+    #[derive(Clone, Debug, Default)]
+    struct DeckModel {
+        id: String,
+        name: String,
+        /// The number that plugins know the type by.
+        kind: i32,
+        /// Elgato's name of it in profiles.
+        part: String,
+        columns: i32,
+        rows: i32,
+        dials: i32,
+        key_pixels: i32,
+        /// The one screen behind all keys, or their pictures side by side.
+        screen_width: i32,
+        screen_height: i32,
+        info_width: i32,
+        info_height: i32,
+    }
+
     enum DeckEventKind {
         None,
+        /// A key or dial was pressed or let go.
         Key,
+        /// Dial `key` was turned by `value` ticks.
+        Turned,
+        /// The strip was touched at `x` and `y` of the part of dial `key`, and held if `pressed`.
+        Touched,
+        /// Somebody wants to turn the page by `value`.
+        Swiped,
         /// Unplugged. Nothing follows.
         Gone,
     }
@@ -187,6 +232,9 @@ pub mod ffi {
         kind: DeckEventKind,
         key: i32,
         pressed: bool,
+        value: i32,
+        x: i32,
+        y: i32,
     }
 
     #[derive(Debug)]
@@ -204,6 +252,10 @@ pub mod ffi {
         Disappear,
         KeyDown,
         KeyUp,
+        /// The dial was turned by `value` ticks. `x` is 1 if it was pressed at the same time.
+        DialTurned,
+        /// The strip was touched at `x` and `y`, and held if `value` is 1.
+        DialTouched,
         TitleEdited,
         SettingsEdited,
         /// Let the action in `event` ask for state `value`.
@@ -246,6 +298,8 @@ pub mod ffi {
         value: i32,
         context: String,
         event: Event,
+        x: i32,
+        y: i32,
     }
 
     #[derive(Debug)]
@@ -302,6 +356,8 @@ pub mod ffi {
     #[derive(Clone, Debug)]
     struct BundledProfile {
         name: String,
+        /// The type of deck it is meant for.
+        device: i32,
         /// Relative to the plugin.
         file: String,
     }
@@ -393,7 +449,12 @@ pub mod ffi {
         State,
         /// `value` is 1 for OK and 0 for a warning.
         Feedback,
+        /// What a dial does, with a line for each way to use it.
+        DialHints,
+        /// The strip above a dial is laid out as `text` says.
+        StripLayout,
         // With JSON in `text`.
+        StripValues,
         Settings,
         Resources,
         /// Show profile `text` on the deck with the ID in `context`, and there page `value`.
@@ -409,6 +470,34 @@ pub mod ffi {
         context: String,
         text: String,
         value: i32,
+    }
+
+    /// A plugin as profiles for Elgato's app mention it.
+    #[derive(Clone, Debug)]
+    struct IconPackInfo {
+        id: String,
+        name: String,
+        author: String,
+        version: String,
+        icons: i32,
+    }
+
+    struct IconPackResult {
+        /// Empty if it did not work.
+        id: String,
+        encrypted: bool,
+        detail: String,
+    }
+
+    struct PluginInfo {
+        uuid: String,
+        name: String,
+        version: String,
+    }
+
+    struct Picture {
+        reference: String,
+        file: String,
     }
 
     enum ServerEventKind {
@@ -471,7 +560,19 @@ pub mod ffi {
         fn store_load_all(store: &Store, device: &str) -> Vec<ProfileData>;
         fn import_image(self: &Store, data: &[u8], suffix: &str) -> String;
 
-        fn import_profiles(file: &str, columns: i32, rows: i32, actions: &Vec<Action>, store_root: &str) -> ImportData;
+        // Icon packs
+        type IconPack;
+        fn open_icon_pack(file: &str) -> Result<Box<IconPack>>;
+        #[cxx_name = "info"]
+        fn icon_pack_info(self: &IconPack) -> IconPackInfo;
+        fn icon_name(self: &IconPack, icon: usize) -> String;
+        /// Numbers of the icons that have all words of the text.
+        fn search(self: &IconPack, text: &str) -> Vec<usize>;
+        fn data(self: &mut IconPack, icon: usize) -> Vec<u8>;
+        fn install_icon_pack(file: &str, folder: &str) -> IconPackResult;
+        fn remove_icon_pack(folder: &str, id: &str) -> bool;
+
+        fn import_profiles(file: &str, columns: i32, rows: i32, dials: i32, actions: &Vec<Action>, store_root: &str) -> ImportData;
         fn translate_action(uuid: &str, settings: &str) -> Translation;
         #[cxx_name = "elgato_folder_name"]
         fn folder_name(page: &str) -> String;
@@ -499,6 +600,7 @@ pub mod ffi {
         fn controller_add_profile(controller: &mut Controller, profile: &ProfileData) -> bool;
         fn rename_profile(self: &mut Controller, id: &str, name: &str);
         fn set_profile_options(self: &mut Controller, id: &str, options: ProfileOptions);
+        fn set_background(self: &mut Controller, id: &str, picture: &str);
         fn remove_profile(self: &mut Controller, id: &str) -> bool;
         fn switch_profile(self: &mut Controller, id: &str) -> bool;
         fn controller_import(controller: &mut Controller, profiles: &Vec<ProfileData>) -> Vec<String>;
@@ -508,6 +610,8 @@ pub mod ffi {
         fn restore_profile(self: &mut Controller, id: &str) -> String;
         fn forget_deleted(self: &mut Controller, id: &str);
         fn controller_export(controller: &Controller, ids: &Vec<String>, file: &str) -> Result<()>;
+        /// The actions that Elgato's app does not have, with the number of keys.
+        fn controller_export_to_elgato(controller: &Controller, id: &str, file: &str, plugins: &Vec<PluginInfo>, pictures: &Vec<Picture>) -> Result<Vec<Count>>;
         fn add_app(self: &mut Controller, id: &str, app: &str);
         fn remove_app(self: &mut Controller, id: &str, app: &str);
         fn follow_app(self: &mut Controller, ids: &Vec<String>);
@@ -539,6 +643,10 @@ pub mod ffi {
         fn take_appearance(self: &mut Controller, context: &str) -> Event;
         fn press(self: &mut Controller, key: i32);
         fn release(self: &mut Controller, key: i32);
+        fn turn(self: &mut Controller, dial: i32, ticks: i32);
+        fn touch(self: &mut Controller, dial: i32, hold: bool, x: i32, y: i32);
+        fn swipe(self: &mut Controller, offset: i32);
+        fn can_assign(self: &Controller, slot: i32, action: &str) -> bool;
         fn set_brightness(self: &mut Controller, percent: i32);
         fn refresh(self: &mut Controller);
         fn screensaver(self: &Controller) -> Screensaver;
@@ -560,13 +668,6 @@ pub mod ffi {
         fn end_feedback(self: &mut Controller, context: &str);
 
         // The device
-        fn encode_key_image(rgb: &[u8]) -> Vec<u8>;
-        /// All reports in a row.
-        fn key_image_reports(key: i32, jpeg: &[u8]) -> Vec<u8>;
-        fn brightness_report(percent: i32) -> Vec<u8>;
-        /// Empty if this is not a key report.
-        fn parse_key_report(report: &[u8]) -> Vec<bool>;
-        fn parse_serial(report: &[u8]) -> String;
         fn find_nodes() -> Vec<String>;
         fn user_of(node: &str) -> String;
 
@@ -576,6 +677,11 @@ pub mod ffi {
         fn firmware(self: &Deck) -> String;
         fn descriptor(self: &Deck) -> i32;
         fn next_event(self: &mut Deck) -> DeckEvent;
+        fn deck_model(deck: &Deck) -> DeckModel;
+        /// A model by its short name, or one without a name if there is none.
+        fn model_of(id: &str) -> DeckModel;
+        fn model_ids() -> Vec<String>;
+        /// Also for dials and the info bar, by their number.
         fn set_key_image(self: &Deck, key: i32, rgb: &[u8]);
         fn set_screen_image(self: &Deck, rgb: &[u8]);
         fn set_exit_image(self: &mut Deck, rgb: &[u8]);
@@ -621,6 +727,10 @@ pub mod ffi {
         fn woke_up(self: &Host);
         fn key_event(self: &Host, uuid: &str, name: &str, event: &Event);
         fn title_event(self: &Host, uuid: &str, event: &Event);
+        fn dial_turned(self: &Host, uuid: &str, event: &Event, ticks: i32, pressed: bool);
+        fn dial_touched(self: &Host, uuid: &str, event: &Event, hold: bool, x: i32, y: i32);
+        /// The layout in a file of the plugin as JSON, or nothing.
+        fn layout(self: &Host, uuid: &str, file: &str) -> String;
         fn open_deep_link(self: &Host, url: &str) -> bool;
         fn open_page(self: &mut Host, event: &Event) -> SettingsPage;
         fn close_page(self: &mut Host, event: &Event);
@@ -716,19 +826,45 @@ fn profile_data(profile: &Profile) -> ffi::ProfileData {
         pages: profile.pages.iter().map(page_data).collect(),
         apps: profile.apps.clone(),
         options: profile.options,
+        background: profile.background.clone(),
     }
 }
 
 fn profile(data: &ffi::ProfileData) -> Profile {
     let pages =
         data.pages.iter().map(|page| Page { id: page.id.clone(), parent: page.parent.clone(), keys: page.keys.iter().map(|key| (key.key, instance(key))).collect() });
-    Profile { id: data.id.clone(), name: data.name.clone(), pages: pages.collect(), apps: data.apps.clone(), options: data.options }
+    Profile { id: data.id.clone(), name: data.name.clone(), pages: pages.collect(), apps: data.apps.clone(), options: data.options, background: data.background.clone() }
 }
 
 // Profiles
 
 fn create_id() -> String {
     crate::model::create_id()
+}
+
+fn open_icon_pack(file: &str) -> Result<Box<IconPack>, String> {
+    IconPack::open(Path::new(file)).map(Box::new).map_err(archive::Problem::detail)
+}
+
+impl IconPack {
+    fn icon_pack_info(&self) -> ffi::IconPackInfo {
+        ffi::IconPackInfo { id: self.id.clone(), name: self.name.clone(), author: self.author.clone(), version: self.version.clone(), icons: self.icons.len() as i32 }
+    }
+
+    fn icon_name(&self, icon: usize) -> String {
+        self.icons.get(icon).map(|icon| icon.name.clone()).unwrap_or_default()
+    }
+}
+
+fn install_icon_pack(file: &str, folder: &str) -> ffi::IconPackResult {
+    match iconpack::install(Path::new(file), Path::new(folder)) {
+        Ok(id) => ffi::IconPackResult { id, encrypted: false, detail: String::new() },
+        Err(problem) => ffi::IconPackResult { id: String::new(), encrypted: matches!(problem, archive::Problem::Stopped(_)), detail: problem.detail() },
+    }
+}
+
+fn remove_icon_pack(folder: &str, id: &str) -> bool {
+    iconpack::remove(Path::new(folder), id)
 }
 
 fn new_store(root: &str) -> Box<Store> {
@@ -739,10 +875,10 @@ fn store_load_all(store: &Store, device: &str) -> Vec<ffi::ProfileData> {
     store.load_all(device).iter().map(profile_data).collect()
 }
 
-fn import_profiles(file: &str, columns: i32, rows: i32, actions: &Vec<ffi::Action>, store_root: &str) -> ffi::ImportData {
+fn import_profiles(file: &str, columns: i32, rows: i32, dials: i32, actions: &Vec<ffi::Action>, store_root: &str) -> ffi::ImportData {
     let counts = |list: std::collections::BTreeMap<String, i32>| list.into_iter().map(|(name, keys)| ffi::Count { name, keys }).collect();
     let read = if files::has_suffix(file, &[bundle::SUFFIX]) { bundle::read } else { elgato::read };
-    match read(file, columns, rows, actions, &Store::new(store_root)) {
+    match read(file, Grid { columns, rows, dials }, actions, &Store::new(store_root)) {
         Ok(import) => ffi::ImportData {
             ok: true,
             is_unsafe: false,
@@ -776,7 +912,7 @@ fn folder_name(page: &str) -> String {
 // The state of one deck
 
 fn new_controller(device: &ffi::Device, store_root: &str, profiles: &Vec<ffi::ProfileData>, actions: Vec<ffi::Action>, default_name: &str) -> Box<Controller> {
-    let deck = controller::Deck { id: device.id.clone(), columns: device.columns, rows: device.rows };
+    let deck = controller::Deck { id: device.id.clone(), part: device.part.clone(), grid: Grid { columns: device.columns, rows: device.rows, dials: device.dials } };
     Box::new(Controller::new(deck, Store::new(store_root), profiles.iter().map(profile).collect(), actions, default_name))
 }
 
@@ -794,6 +930,18 @@ fn controller_import(controller: &mut Controller, profiles: &Vec<ffi::ProfileDat
 
 fn controller_export(controller: &Controller, ids: &Vec<String>, file: &str) -> io::Result<()> {
     controller.export_profiles(ids, file)
+}
+
+fn controller_export_to_elgato(
+    controller: &Controller,
+    id: &str,
+    file: &str,
+    plugins: &Vec<ffi::PluginInfo>,
+    pictures: &Vec<ffi::Picture>,
+) -> io::Result<Vec<ffi::Count>> {
+    let pictures = pictures.iter().map(|picture| (picture.reference.clone(), picture.file.clone())).collect();
+    let lost = controller.export_to_elgato(id, file, plugins, &pictures)?;
+    Ok(lost.into_iter().map(|(name, keys)| ffi::Count { name, keys }).collect())
 }
 
 fn controller_paste(controller: &mut Controller, key: i32, source: &ffi::KeyData) -> bool {
@@ -814,24 +962,34 @@ fn controller_resources_requested(controller: &mut Controller, context: &str, re
 
 // The device
 
-fn encode_key_image(rgb: &[u8]) -> Vec<u8> {
-    deck::encode_key_image(rgb)
+fn describe_model(model: &deck::Model) -> ffi::DeckModel {
+    let ((screen_width, screen_height), (info_width, info_height)) = (model.screen, model.info_bar);
+    ffi::DeckModel {
+        id: model.id.to_owned(),
+        name: model.name.to_owned(),
+        kind: model.kind,
+        part: model.part.to_owned(),
+        columns: model.columns,
+        rows: model.rows,
+        dials: model.dials,
+        key_pixels: model.key_pixels as i32,
+        screen_width: screen_width as i32,
+        screen_height: screen_height as i32,
+        info_width: info_width as i32,
+        info_height: info_height as i32,
+    }
 }
 
-fn key_image_reports(key: i32, jpeg: &[u8]) -> Vec<u8> {
-    usize::try_from(key).map(|key| deck::key_image_reports(key, jpeg).concat()).unwrap_or_default()
+fn deck_model(deck: &Deck) -> ffi::DeckModel {
+    describe_model(deck.model())
 }
 
-fn brightness_report(percent: i32) -> Vec<u8> {
-    deck::brightness_report(percent).to_vec()
+fn model_of(id: &str) -> ffi::DeckModel {
+    deck::by_id(id).map(describe_model).unwrap_or_default()
 }
 
-fn parse_key_report(report: &[u8]) -> Vec<bool> {
-    deck::parse_key_report(report).unwrap_or_default()
-}
-
-fn parse_serial(report: &[u8]) -> String {
-    deck::parse_serial(report)
+fn model_ids() -> Vec<String> {
+    deck::models().iter().map(|model| model.id.to_owned()).collect()
 }
 
 fn find_nodes() -> Vec<String> {

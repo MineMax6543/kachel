@@ -14,6 +14,9 @@ fn action(uuid: &str, states: usize) -> Action {
         states: vec![State::default(); states],
         automatic_states: states == 2 && uuid != model::MULTI_SWITCH,
         in_multi_actions: uuid != "alone",
+        in_key_logic: true,
+        supports_keys: !uuid.starts_with("dial") && uuid != model::DIAL,
+        supports_dials: uuid.starts_with("dial") || uuid == model::DIAL,
         ..Action::default()
     }
 }
@@ -23,10 +26,11 @@ fn controller(root: &Path) -> Controller {
         [model::FOLDER, model::BACK, model::NEXT_PAGE, model::PREVIOUS_PAGE, model::MULTI, model::RANDOM, model::KEY_LOGIC, model::DELAY, "a", "b", "c", "alone"]
             .map(|uuid| action(uuid, 1))
             .into();
+    actions.extend(["dial", model::DIAL].map(|uuid| action(uuid, 1)));
     actions.extend([model::MULTI_SWITCH, "two"].map(|uuid| action(uuid, 2)));
     let store = Store::new(&files::text(root));
     let profiles = store.load_all("D");
-    let mut deck = Controller::new(Deck { id: "D".into(), columns: 8, rows: 4 }, store, profiles, actions, "Default");
+    let mut deck = Controller::new(Deck { id: "D".into(), part: String::new(), grid: Grid { columns: 8, rows: 4, dials: 2 } }, store, profiles, actions, "Default");
     log(&mut deck);
     deck
 }
@@ -59,6 +63,14 @@ fn log(deck: &mut Controller) -> (Vec<String>, Vec<(String, i32)>) {
                 EffectKind::Disappear => "-",
                 EffectKind::KeyDown => "v",
                 EffectKind::KeyUp => "^",
+                EffectKind::DialTurned => {
+                    told.push(format!("{}{}{:+}", effect.event.action, if effect.x == 1 { "v" } else { "" }, effect.value));
+                    continue;
+                }
+                EffectKind::DialTouched => {
+                    told.push(format!("{}@{},{},{}", effect.event.action, effect.x, effect.y, effect.value));
+                    continue;
+                }
                 EffectKind::SettingsEdited => "s",
                 _ => continue,
             };
@@ -408,7 +420,7 @@ fn upgrades_old_imports() {
     let mut key = Instance::new("com.elgato.streamdeck.multiactions.routine2", None);
     key.appearance[0].title = "Mine".into();
     key.settings = json!({"Actions": [
-        {"Actions": [step("two", json!({"x": 1})), step("com.elgato.streamdeck.multiactions.delay", json!({"duration": 1500}))]},
+        {"Actions": [step("two", json!({"x": 1})), step("com.elgato.streamdeck.multiactions.delay", json!({"delay": 1500}))]},
         {"Actions": [step("com.elgato.streamdeck.profile.openchild", json!({})), step("unknown", json!({}))]},
     ]})
     .as_object()
@@ -469,7 +481,7 @@ fn views() {
     let page = deck.page_id();
     deck.go_to_page(&page);
     assert_eq!(deck.view_owner(), "");
-    assert_eq!(kinds(&mut deck, EffectKind::Draw).len(), 32);
+    assert_eq!(kinds(&mut deck, EffectKind::Draw).len(), 34); // with two dials
 
     // It goes with its key and with its action.
     deck.switch_profile(&first);
@@ -486,4 +498,82 @@ fn views() {
     assert!(deck.open_view(&steps[0], 1));
     deck.clear(6);
     assert_eq!(kinds(&mut deck, EffectKind::ViewClosed).len(), 1);
+}
+
+#[test]
+fn dials() {
+    const FIRST: i32 = model::FIRST_DIAL;
+    let dir = tempfile::tempdir().unwrap();
+    let mut deck = controller(dir.path());
+    // What is made for keys does not fit on dials, and the other way round.
+    assert!(!deck.assign(FIRST, "a") && !deck.assign(0, "dial") && !deck.assign(FIRST + 2, "dial"));
+    assert!(deck.assign(FIRST, "dial") && deck.assign(0, "a"));
+    let source = deck.instance(0).unwrap().clone();
+    assert!(!deck.paste(FIRST + 1, source));
+    deck.swap(0, FIRST);
+    assert_eq!((deck.instance(0).unwrap().action.as_str(), deck.instance(FIRST).unwrap().action.as_str()), ("a", "dial"));
+    deck.swap(FIRST, FIRST + 1);
+    let event = deck.find(&context(&deck, FIRST + 1));
+    assert!(event.is_dial && (event.column, event.row) == (1, 0));
+    log(&mut deck);
+
+    deck.turn(FIRST + 1, -2);
+    deck.press(FIRST + 1);
+    deck.turn(FIRST + 1, 1);
+    deck.release(FIRST + 1);
+    deck.touch(FIRST + 1, true, 5, 6);
+    deck.turn(FIRST, 1); // nothing there
+    deck.turn(FIRST + 1, 0);
+    assert_eq!(told(&mut deck), "dial-2 vdial dialv+1 ^dial dial@5,6,1");
+
+    // A dark or locked deck is not controlled by dials either; the first turn wakes it.
+    deck.set_idle(true);
+    log(&mut deck);
+    deck.turn(FIRST + 1, 1);
+    assert_eq!((told(&mut deck).as_str(), deck.is_asleep()), ("", false));
+    deck.set_screensaver(Screensaver { when_locked: true, ..Screensaver::default() });
+    deck.set_locked(true);
+    log(&mut deck);
+    deck.turn(FIRST + 1, 1);
+    deck.touch(FIRST + 1, false, 1, 1);
+    deck.swipe(1);
+    deck.press(FIRST + 1);
+    assert_eq!((told(&mut deck).as_str(), deck.is_asleep()), ("", true));
+    deck.set_locked(false);
+
+    // They go on working while a view covers the keys.
+    let owner = context(&deck, 0);
+    assert!(deck.open_view(&owner, 3));
+    log(&mut deck);
+    deck.turn(FIRST + 1, 3);
+    deck.press(FIRST + 1);
+    deck.release(FIRST + 1);
+    assert_eq!(told(&mut deck), "dial+3 vdial ^dial");
+    deck.close_view();
+
+    let steps = with_steps(&mut deck, FIRST, model::DIAL, &[(0, "a"), (1, "b"), (2, "c"), (3, "a"), (4, "a")]);
+    assert!(steps[4].is_empty());
+    let mut does = |act: fn(&mut Controller)| {
+        act(&mut deck);
+        finish(&mut deck).0.replace(model::DIAL, "D")
+    };
+    assert_eq!(does(|deck| deck.turn(FIRST, -4)), "D-4 va ^a");
+    assert_eq!(does(|deck| deck.turn(FIRST, 1)), "D+1 vb ^b");
+    assert_eq!(does(|deck| deck.touch(FIRST, false, 0, 0)), "D@0,0,0 va ^a");
+    assert_eq!(does(|deck| deck.press(FIRST)), "vD vc ^c");
+    deck.release(FIRST);
+
+    let page = deck.page_id();
+    deck.add_page();
+    deck.swipe(-1);
+    assert_eq!(deck.page_id(), page);
+
+    // They have a list of their own in the file, so that older versions still read the keys.
+    deck.save();
+    let json = deck.current().to_json();
+    let saved = &json["pages"][0];
+    assert_eq!((saved["dials"].as_object().unwrap().len(), saved["dials"]["1"]["action"].as_str()), (2, Some("dial")));
+    assert!(saved["keys"].as_object().unwrap().keys().all(|key| key.parse::<i32>().unwrap() < 32));
+    assert!(json["pages"][1].get("dials").is_none());
+    assert_eq!(controller(dir.path()).instance(FIRST + 1), deck.instance(FIRST + 1));
 }

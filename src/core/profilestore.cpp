@@ -36,5 +36,10 @@ QString ProfileStore::importImage(const QString &path)
     if (!source.open(QIODevice::ReadOnly)) {
         return {};
     }
-    return Bridge::text(core::new_store(Bridge::text(m_directory))->import_image(Bridge::bytes(source.readAll()), Bridge::text(QFileInfo(path).suffix())));
+    return importImage(source.readAll(), QFileInfo(path).suffix());
+}
+
+QString ProfileStore::importImage(const QByteArray &data, const QString &suffix)
+{
+    return Bridge::text(core::new_store(Bridge::text(m_directory))->import_image(Bridge::bytes(data), Bridge::text(suffix)));
 }

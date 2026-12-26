@@ -14,6 +14,8 @@ public:
 
     /** Copies a picture chosen by the user, so the key survives if the original is moved. */
     QString importImage(const QString &path);
+    /** The same for the content of a file whose name ends in @p suffix. */
+    QString importImage(const QByteArray &data, const QString &suffix);
     const QString &directory() const;
 
 private:

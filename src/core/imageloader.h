@@ -35,6 +35,10 @@ namespace ImageLoader
 {
 /** Returns a square image of @p pixels, or a null image. */
 QImage load(const QString &reference, int pixels);
+/** Draws the content of a picture file. Can be used in any thread. */
+QImage decode(const QByteArray &data, const QSize &size);
+/** The same for any shape, with the picture whole and in the middle. Icons stay square. */
+QImage load(const QString &reference, const QSize &size);
 /** All pictures of an animated GIF or WebP, or the only one of anything else. */
 Animation loadAnimation(const QString &reference, int pixels);
 /** The picture in a file, turned the right way up and cut to fill @p size. Null if it is no picture. */

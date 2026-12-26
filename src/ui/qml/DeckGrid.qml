@@ -14,18 +14,51 @@ Item {
 
     /** An action shows its own keys, which can be pressed but not changed. */
     readonly property bool inView: App.viewName.length > 0
+    readonly property int firstDial: 1000
     readonly property bool dark: Kirigami.ColorUtils.brightnessForColor(Kirigami.Theme.backgroundColor) === Kirigami.ColorUtils.Dark
     readonly property int columns: Math.max(App.keys.columns, 1)
     readonly property int rows: Math.max(App.keys.rows, 1)
+    /** Dials are wider than high, and have a knob below their picture. */
+    readonly property int dialWidth: dials.count > 0 ? Math.floor(cellSize * columns / dials.count) : 0
+    readonly property int dialHeight: Math.round(dialWidth * 0.86)
     /** From the left edge of the window to the outline of the first key. */
     readonly property int margin: x + grid.x + Math.round(cellSize * 0.08)
-    readonly property int cellSize: Math.floor(Math.min(width / columns, height / rows, Kirigami.Units.gridUnit * 7))
+    readonly property int cellSize: Math.floor(Math.min(width / columns, height / (rows + (App.dials.columns > 0 ? 0.86 * columns / App.dials.columns : 0)), Kirigami.Units.gridUnit * 7))
+
+    function handleKey(event: var): void {
+        if (root.inView) {
+            if (event.key === Qt.Key_Backspace || event.key === Qt.Key_Escape) {
+                App.closeView();
+                event.accepted = true;
+            }
+            return;
+        }
+        const occupied = App.editor.occupied;
+        if (event.key === Qt.Key_Delete && occupied) {
+            root.removeRequested(App.editor.key);
+        } else if (event.matches(StandardKey.Copy) && occupied) {
+            App.copyKey(App.editor.key);
+        } else if (event.matches(StandardKey.Paste) && App.canPaste && App.editor.key >= 0 && App.canPasteOn(App.editor.key)) {
+            App.pasteKey(App.editor.key);
+        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+            App.openKey(App.editor.key);
+        } else if (event.key === Qt.Key_Backspace && App.inFolder) {
+            App.leaveFolder();
+        } else {
+            return;
+        }
+        event.accepted = true;
+    }
 
     GridView {
         id: grid
 
         objectName: "grid"
-        anchors.centerIn: parent
+        anchors {
+            horizontalCenter: parent.horizontalCenter
+            verticalCenter: parent.verticalCenter
+            verticalCenterOffset: -dials.height / 2
+        }
         width: root.cellSize * root.columns
         height: root.cellSize * root.rows
         cellWidth: root.cellSize
@@ -36,44 +69,67 @@ Item {
         model: App.keys
 
         // Not a binding: the view changes its index by itself, for example with the arrow keys.
-        Component.onCompleted: currentIndex = App.editor.key
-        onCurrentIndexChanged: App.editor.key = currentIndex
+        Component.onCompleted: currentIndex = App.editor.isDial ? -1 : App.editor.key
+        onCurrentIndexChanged: {
+            if (currentIndex >= 0 || !App.editor.isDial) {
+                App.editor.key = currentIndex;
+            }
+        }
 
         Connections {
             target: App.editor
 
             function onKeyChanged(): void {
-                grid.currentIndex = App.editor.key;
+                grid.currentIndex = App.editor.isDial ? -1 : App.editor.key;
+                dials.currentIndex = App.editor.isDial ? App.editor.key - root.firstDial : -1;
             }
         }
 
-        Keys.onPressed: event => {
-            if (root.inView) {
-                if (event.key === Qt.Key_Backspace || event.key === Qt.Key_Escape) {
-                    App.closeView();
-                    event.accepted = true;
-                }
-                return;
-            }
-            const occupied = App.editor.occupied;
-            if (event.key === Qt.Key_Delete && occupied) {
-                root.removeRequested(App.editor.key);
-            } else if (event.matches(StandardKey.Copy) && occupied) {
-                App.copyKey(App.editor.key);
-            } else if (event.matches(StandardKey.Paste) && App.canPaste && App.editor.key >= 0) {
-                App.pasteKey(App.editor.key);
-            } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                App.openKey(App.editor.key);
-            } else if (event.key === Qt.Key_Backspace && App.inFolder) {
-                App.leaveFolder();
-            } else {
-                return;
-            }
-            event.accepted = true;
+        Keys.onPressed: event => root.handleKey(event)
+
+        delegate: DeckCell {
+            objectName: "key" + index
+            width: grid.cellWidth
+            height: grid.cellHeight
+            dragItem: root.dragItem
+            slot: index
+            inView: root.inView
+            selected: GridView.isCurrentItem && !root.inView
+            place: i18nc("@info:whatsthis place of a key", "Column %1, row %2", index % root.columns + 1, Math.floor(index / root.columns) + 1)
+            onChosen: grid.forceActiveFocus(Qt.MouseFocusReason)
+            onRemoveRequested: root.removeRequested(slot)
         }
+    }
+
+    ListView {
+        id: dials
+
+        objectName: "dials"
+        anchors {
+            top: grid.bottom
+            horizontalCenter: parent.horizontalCenter
+        }
+        width: root.dialWidth * count
+        height: count > 0 ? root.dialHeight : 0
+        visible: count > 0
+        orientation: ListView.Horizontal
+        interactive: false
+        activeFocusOnTab: visible
+        keyNavigationEnabled: true
+        model: App.dials
+        currentIndex: -1
+
+        Component.onCompleted: currentIndex = App.editor.isDial ? App.editor.key - root.firstDial : -1
+        onCurrentIndexChanged: {
+            if (currentIndex >= 0) {
+                App.editor.key = root.firstDial + currentIndex;
+            }
+        }
+
+        Keys.onPressed: event => root.handleKey(event)
 
         delegate: Item {
-            id: cell
+            id: dial
 
             required property int index
             required property var image
@@ -82,128 +138,53 @@ Item {
             required property bool isFolder
             required property bool hasSteps
             required property bool opensView
+            readonly property bool selected: ListView.isCurrentItem
 
-            readonly property bool selected: GridView.isCurrentItem && !root.inView
+            width: root.dialWidth
+            height: root.dialHeight
 
-            objectName: "key" + index
-            width: grid.cellWidth
-            height: grid.cellHeight
+            DeckCell {
+                id: strip
 
-            Accessible.role: Accessible.Button
-            Accessible.name: i18nc("@info:whatsthis column, row, content", "Column %1, row %2: %3", index % root.columns + 1, Math.floor(index / root.columns) + 1, name)
-            Accessible.selected: selected
+                objectName: "dial" + dial.index
+                width: parent.width
+                height: Math.round((width - 2 * gap) / 2) + 2 * gap
+                gap: Math.round(root.cellSize * 0.08)
+                dragItem: root.dragItem
+                slot: root.firstDial + dial.index
+                inView: false // dials go on
+                wide: true
+                selected: dial.selected
+                place: i18nc("@info:whatsthis place of a dial, counted from the left", "Dial %1", dial.index + 1)
+                index: dial.index
+                image: dial.image
+                occupied: dial.occupied
+                name: dial.name
+                isFolder: dial.isFolder
+                hasSteps: dial.hasSteps
+                opensView: dial.opensView
+                onChosen: dials.forceActiveFocus(Qt.MouseFocusReason)
+                onRemoveRequested: root.removeRequested(slot)
+            }
 
+            // The knob itself. Only the strip above it can show something.
             Rectangle {
-                id: frame
-
-                readonly property color neutral: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, hover.hovered ? 0.4 : 0.2)
-
-                anchors.fill: parent
-                anchors.margins: Math.round(cell.width * 0.08)
-                radius: width * 0.18
+                anchors {
+                    top: strip.bottom
+                    horizontalCenter: parent.horizontalCenter
+                }
+                height: Math.round(parent.height - strip.height - strip.gap)
+                width: height
+                radius: width / 2
                 color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, "black", root.dark ? 0.25 : 0.06)
-                border.width: Math.max(2, Math.round(width * 0.035))
-                border.color: dropArea.containsDrag ? Kirigami.Theme.positiveTextColor : cell.selected ? Kirigami.Theme.highlightColor : neutral
+                border.width: 2
+                border.color: dial.selected ? Kirigami.Theme.highlightColor : Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.2)
 
-                KeyImage {
-                    anchors.fill: parent
-                    anchors.margins: frame.border.width
-                    visible: cell.occupied
-                    roundness: 0.155
-                    image: cell.image
-                    opacity: dragHandler.active ? 0.4 : 1
-                }
-            }
-
-            HoverHandler {
-                id: hover
-            }
-
-            TapHandler {
-                acceptedButtons: Qt.LeftButton | Qt.RightButton
-                onTapped: (point, button) => {
-                    if (root.inView) {
-                        if (button === Qt.LeftButton) {
-                            App.pressKey(cell.index);
-                        }
-                        return;
+                TapHandler {
+                    onTapped: {
+                        App.editor.key = strip.slot;
+                        dials.forceActiveFocus(Qt.MouseFocusReason);
                     }
-                    App.editor.key = cell.index;
-                    grid.forceActiveFocus(Qt.MouseFocusReason);
-                    if (button === Qt.RightButton) {
-                        menu.popup();
-                    }
-                }
-                onDoubleTapped: (point, button) => {
-                    if (button === Qt.LeftButton && !root.inView) {
-                        App.openKey(cell.index);
-                    }
-                }
-            }
-
-            DragHandler {
-                id: dragHandler
-
-                target: null
-                enabled: cell.occupied && !root.inView
-                onActiveChanged: active ? root.dragItem.begin(cell.image, "", cell.index) : root.dragItem.finish()
-                onCentroidChanged: {
-                    if (active) {
-                        root.dragItem.moveTo(centroid.scenePosition);
-                    }
-                }
-            }
-
-            DropArea {
-                id: dropArea
-
-                anchors.fill: parent
-                enabled: !root.inView
-                onEntered: drag => {
-                    // Besides actions and keys, picture files can be dropped on keys in use.
-                    drag.accepted = drag.keys.includes("kachel") || (drag.hasUrls && cell.occupied && !/\.streamDeckPlugin$/i.test(drag.urls[0]));
-                }
-                onDropped: drop => {
-                    App.editor.key = cell.index;
-                    if (drop.hasUrls) {
-                        App.editor.setImageFile(drop.urls[0]);
-                    } else if (root.dragItem.fromKey >= 0) {
-                        App.move(root.dragItem.fromKey, cell.index);
-                    } else {
-                        App.assign(cell.index, root.dragItem.action);
-                    }
-                    drop.accept();
-                }
-            }
-
-            QQC2.Menu {
-                id: menu
-
-                QQC2.MenuItem {
-                    text: cell.isFolder ? i18nc("@action:inmenu", "Open Folder") : cell.opensView ? i18nc("@action:inmenu", "Show on Deck") : i18nc("@action:inmenu", "Edit Actions")
-                    icon.name: cell.isFolder ? "tabler-folder-open" : cell.opensView ? "tabler-device-desktop-analytics" : "tabler-list-check"
-                    visible: cell.isFolder || cell.hasSteps || cell.opensView
-                    height: visible ? implicitHeight : 0
-                    onTriggered: App.openKey(cell.index)
-                }
-                QQC2.MenuItem {
-                    text: i18nc("@action:inmenu", "Copy")
-                    icon.name: "tabler-copy"
-                    enabled: cell.occupied && !cell.isFolder
-                    onTriggered: App.copyKey(cell.index)
-                }
-                QQC2.MenuItem {
-                    text: i18nc("@action:inmenu", "Paste")
-                    icon.name: "tabler-clipboard"
-                    enabled: App.canPaste
-                    onTriggered: App.pasteKey(cell.index)
-                }
-                QQC2.MenuSeparator {}
-                QQC2.MenuItem {
-                    text: i18nc("@action:inmenu", "Delete")
-                    icon.name: "tabler-trash"
-                    enabled: cell.occupied
-                    onTriggered: root.removeRequested(cell.index)
                 }
             }
         }

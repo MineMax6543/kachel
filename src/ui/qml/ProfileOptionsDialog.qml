@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.kirigamiaddons.formcard as FormCard
 import org.kachel.ui
+import "preferences"
 
 /** How a profile behaves while the deck shows it. Changes apply at once. */
 Kirigami.Dialog {
@@ -108,6 +109,20 @@ Kirigami.Dialog {
             to: 100
             stepSize: 1
             onMoved: root.apply()
+        }
+        FormCard.FormDelegateSeparator {
+            visible: background.visible
+        }
+        PictureCard {
+            id: background
+
+            visible: App.options.hasScreen
+            title: i18nc("@title:group", "Picture behind the keys")
+            kind: "background"
+            picture: root.profile?.background ?? ""
+            fallback: i18n("Black")
+            fallbackIcon: "tabler-photo"
+            choose: file => App.setProfileBackground(root.profileId, file)
         }
     }
 }

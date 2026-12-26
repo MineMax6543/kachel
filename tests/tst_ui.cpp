@@ -8,6 +8,7 @@
 #include "fakemixer.h"
 #include "kde/desktopactions.h"
 #include "kde/mediaactions.h"
+#include "kde/soundactions.h"
 #include "kde/systemactions.h"
 #include "kde/timeractions.h"
 #include "statistics.h"
@@ -227,6 +228,7 @@ private Q_SLOTS:
         registry->add(std::make_unique<MultiActions>());
         registry->add(std::make_unique<DesktopActions>(dir->filePath(u"token"_s)));
         registry->add(std::make_unique<MediaActions>(&mixer));
+        registry->add(std::make_unique<SoundActions>());
         registry->add(std::make_unique<SystemActions>());
         registry->add(std::make_unique<TimerActions>());
         Desktop::setMixer(&mixer);
@@ -390,6 +392,24 @@ private Q_SLOTS:
         shot(u"profile-options-changed"_s);
         QTest::keyClick(window, Qt::Key_Escape);
         QTest::qWait(300);
+
+        // A picture behind the keys
+        QImage wall(1024, 600, QImage::Format_RGB32);
+        QPainter painter(&wall);
+        QLinearGradient sky(0, 0, 1024, 600);
+        sky.setColorAt(0, QColor(20, 40, 120));
+        sky.setColorAt(0.6, QColor(200, 80, 120));
+        sky.setColorAt(1, QColor(250, 190, 90));
+        painter.fillRect(wall.rect(), sky);
+        painter.setPen(QPen(Qt::white, 12));
+        painter.drawLine(0, 600, 1024, 0);
+        painter.end();
+        const QString path = dir->filePath(u"wall.png"_s);
+        QVERIFY(wall.save(path));
+        controller->assign(9, u"kachel.website"_s);
+        QVERIFY(!controller->setProfileBackground(id, QUrl::fromLocalFile(dir->path())));
+        QVERIFY(controller->setProfileBackground(id, QUrl::fromLocalFile(path)));
+        shot(u"background"_s);
 
         // Opens with what is set, also for another profile.
         controller->createProfile(u"Other"_s);
@@ -716,11 +736,15 @@ private Q_SLOTS:
         QVERIFY(!deck()->viewKeyName(1).isEmpty() && deck()->viewKeyName(20).isEmpty());
         QCOMPARE(controller->editor()->image(), before);
         shot(u"task-manager-program"_s);
+        QCOMPARE(deck()->viewKeyName(2), u"CPU"_s);
+        QCOMPARE(deck()->viewKeyName(10), u"Disk"_s); // right below
+        QVERIFY(deck()->viewKeyName(6).isEmpty() && deck()->viewKeyName(8).isEmpty());
+        QVERIFY(QStringList({QString(), u"Quit App"_s}).contains(deck()->viewKeyName(7))); // parts of the system stay
         click(u"key0"_s);
         QVERIFY(deck()->hasView() && !deck()->viewKeyName(20).isEmpty());
         click(u"key0"_s);
         QVERIFY(!deck()->hasView());
-        QCOMPARE(device->keyImage(1), deck()->render(1, device->keyPixels()));
+        QCOMPARE(device->keyImage(1), deck()->render(1, device->pictureSize(1).width()));
         QCOMPARE(deck()->render(1, 96), page);
         controller->openKey(9);
         QVERIFY(deck()->hasView());
@@ -729,6 +753,235 @@ private Q_SLOTS:
         controller->openKey(9);
         controller->clearKey(9);
         QVERIFY(!deck()->hasView());
+    }
+
+    void taskManagerPages()
+    {
+        Statistics statistics;
+        if (!statistics.start()) {
+            QSKIP("ksystemstats is not installed");
+        }
+        decks->addVirtualDeck();
+        controller->assign(9, u"kachel.taskmanager"_s);
+        controller->openKey(9);
+        QVERIFY(deck()->hasView());
+        QTest::qWait(500);
+        for (const auto &[key, name] : {std::pair(1, u"cpu"_s), std::pair(3, u"memory"_s), std::pair(4, u"gpu"_s), std::pair(5, u"disk"_s), std::pair(6, u"network"_s)}) {
+            const QString first = deck()->viewKeyName(7);
+            click(u"key%1"_s.arg(key));
+            QTest::qWait(name == "gpu"_L1 ? 6000 : name == "disk"_L1 ? 4000 : 2000);
+            shot(u"task-manager-"_s + name);
+            if (deck()->viewKeyName(7) != first) { // or there is no graphics card to measure
+                click(u"key0"_s);
+            }
+        }
+        QVERIFY(deck()->hasView());
+        QCOMPARE(deck()->viewKeyName(7), u"Sorted by CPU"_s);
+    }
+
+    void taskManagerOnSmallDeck()
+    {
+        Statistics statistics;
+        if (!statistics.start()) {
+            QSKIP("ksystemstats is not installed");
+        }
+        decks->addVirtualDeck(u"mk2"_s);
+        controller->assign(9, u"kachel.taskmanager"_s);
+        controller->openKey(9);
+        QTest::qWait(500);
+        QCOMPARE(deck()->viewKeyName(14), u"More"_s);
+        click(u"key14"_s);
+        QVERIFY(deck()->viewKeyName(1) != "CPU"_L1);
+        for (int i = 0; i < 5 && !deck()->viewKeyName(1).startsWith("CPU"_L1); ++i) {
+            click(u"key14"_s); // back to the start in the end
+        }
+        QVERIFY(deck()->viewKeyName(1).startsWith("CPU"_L1));
+        click(u"key8"_s); // a program
+        QCOMPARE(deck()->viewKeyName(2), u"CPU"_s);
+        QCOMPARE(deck()->viewKeyName(7), u"Disk"_s);
+        QVERIFY(deck()->viewKeyName(14).isEmpty()); // all fits
+        click(u"key0"_s);
+        click(u"key5"_s);
+        QTRY_VERIFY(deck()->viewKeyName(1).startsWith("Read"_L1));
+        QTest::qWait(2500);
+        shot(u"task-manager-small"_s);
+    }
+
+    void dials()
+    {
+        decks->addVirtualDeck(u"plus"_s);
+        QVERIFY(item(u"key7"_s));
+        const auto lists = [this](const QString &uuid) {
+            const ActionListModel *actions = controller->actions();
+            for (int row = 0; row < actions->rowCount(); ++row) {
+                if (actions->index(row).data(ActionListModel::UuidRole) == uuid) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        QVERIFY(lists(u"kachel.website"_s) && !lists(CoreActions::Dial));
+        drag(u"action:kachel.website"_s, u"dial1"_s); // made for keys
+        QVERIFY(!deck()->instance(DeckSlot::FirstDial + 1));
+        click(u"dial1"_s);
+        QCOMPARE(controller->editor()->key(), DeckSlot::FirstDial + 1);
+        QVERIFY(!lists(u"kachel.website"_s) && lists(CoreActions::Dial));
+        drag(u"action:kachel.volume"_s, u"dial0"_s);
+        QCOMPARE(deck()->instance(DeckSlot::FirstDial)->action, u"kachel.volume"_s);
+        QTest::qWait(500);
+        shot(u"dial-volume"_s);
+        drag(u"action:kachel.brightness"_s, u"dial2"_s);
+        drag(u"dial2"_s, u"dial3"_s);
+        QVERIFY(!deck()->instance(DeckSlot::FirstDial + 2) && deck()->instance(DeckSlot::FirstDial + 3));
+        drag(u"dial3"_s, u"key2"_s); // this one works on both
+        QCOMPARE(deck()->instance(2)->action, u"kachel.brightness"_s);
+        controller->move(2, DeckSlot::FirstDial + 3);
+
+        click(u"dial1"_s);
+        drag(u"action:kachel.dial"_s, u"dial1"_s);
+        controller->openKey(DeckSlot::FirstDial + 1);
+        QVERIFY(controller->editor()->stepsOpen());
+        QCOMPARE(controller->editor()->lanes().size(), 4);
+        QVERIFY(lists(u"kachel.website"_s));
+        drag(u"action:kachel.website"_s, u"laneDrop2"_s);
+        QCOMPARE(deck()->instance(DeckSlot::FirstDial + 1)->steps.first().lane, 2);
+        shot(u"dial-actions"_s);
+        click(u"closeSteps"_s);
+        QTest::keyClick(window, Qt::Key_Escape);
+        click(u"key3"_s);
+        QCOMPARE(controller->editor()->key(), 3);
+        QVERIFY(lists(u"kachel.website"_s));
+        shot(u"dials"_s);
+    }
+
+    void otherDecks()
+    {
+        for (const QString &model : FakeDevice::models()) {
+            decks->addVirtualDeck(model);
+            controller->setDeckIndex(int(decks->decks().size()) - 1);
+            controller->assign(0, u"kachel.website"_s);
+            QTest::qWait(100);
+            shot(u"deck-"_s + model);
+        }
+        controller->setDeckIndex(int(FakeDevice::models().indexOf(u"pedal"_s)));
+        QCOMPARE(controller->keys()->rowCount(), 3);
+        controller->showSettings(u"deck"_s);
+        QTRY_VERIFY(settingsWindow() && settingsWindow()->isVisible());
+        QTest::qWait(200);
+        shot(u"deck-pedal-settings"_s, settingsWindow());
+    }
+
+    void iconLibrary()
+    {
+        controller->icons()->library()->setFolders(dir->filePath(u"packs"_s), {QStringLiteral(TEST_PACKS)});
+        decks->addVirtualDeck();
+        controller->assign(0, u"kachel.website"_s);
+        click(u"key0"_s);
+        click(u"keyPicture"_s);
+        QTest::qWait(300);
+        click(u"openIconLibrary"_s);
+        QTest::qWait(700);
+        const IconModel *icons = controller->icons();
+        QVERIFY(icons->rowCount() > 5000);
+        QCOMPARE(item(u"iconPack"_s)->property("displayText").toString(), u"Tabler Icons"_s);
+        shot(u"icon-library"_s);
+        type(u"rocket"_s);
+        QTRY_VERIFY(icons->rowCount() > 0 && icons->rowCount() < 50);
+        QCOMPARE(icons->index(0).data(IconModel::NameRole).toString(), u"Rocket"_s);
+        QTest::qWait(300);
+        shot(u"icon-library-search"_s);
+        const QImage before = deck()->render(0, 96);
+        click(u"icon0"_s);
+        QTRY_VERIFY(deck()->render(0, 96) != before);
+        const QString used = deck()->instance(0)->appearance.first().image;
+        QVERIFY(used.startsWith(store->directory()) && used.endsWith(".svg"_L1));
+        QTest::qWait(300);
+        shot(u"icon-library-used"_s);
+        controller->undo();
+        QCOMPARE(deck()->render(0, 96), before);
+
+        // One of the user, with the same content under another name
+        QVERIFY(!controller->addIconPack(QUrl::fromLocalFile(scriptedPlugin())));
+        QVERIFY(!controller->importReport().isEmpty());
+        controller->dismissImportReport();
+        QVERIFY(controller->icons()->packs().first().toMap()[u"own"_s] == false);
+        QVERIFY(controller->addIconPack(QUrl::fromLocalFile(QStringLiteral(TEST_PACKS "/io.tabler.icons.streamDeckIconPack"))));
+        QCOMPARE(controller->icons()->packs().size(), 1);
+        QVERIFY(controller->icons()->packs().first().toMap()[u"own"_s].toBool());
+        QTest::qWait(300);
+        controller->dismissImportReport();
+        controller->icons()->remove(u"io.tabler.icons"_s);
+        QVERIFY(controller->icons()->packs().first().toMap()[u"own"_s] == false);
+        // Others, for looking at them
+        const QString sample = qEnvironmentVariable("KACHEL_SAMPLE_PACK");
+        if (!sample.isEmpty()) {
+            QVERIFY(controller->addIconPack(QUrl::fromLocalFile(sample)));
+            controller->dismissImportReport();
+            QTest::qWait(300);
+            click(u"keyPicture"_s);
+            QTest::qWait(300);
+            click(u"openIconLibrary"_s);
+            QTest::qWait(900);
+            shot(u"icon-library-sample"_s);
+        }
+    }
+
+    /** Only what is in the window. That it never gets the keyboard is up to the compositor. */
+    void screenDeck()
+    {
+        decks->addVirtualDeck(u"plus"_s);
+        controller->assign(0, u"kachel.page.next"_s);
+        controller->addPage();
+        controller->goToPage(controller->pages().first());
+        controller->assign(1000, u"kachel.brightness"_s);
+        window->hide();
+        engine->setInitialProperties({{u"place"_s, QVariant::fromValue(static_cast<QObject *>(this))}});
+        engine->loadFromModule("org.kachel.ui", "ScreenDeck");
+        auto *screen = qobject_cast<QQuickWindow *>(engine->rootObjects().last());
+        QVERIFY(screen && screen != window);
+        screen->show();
+        QTest::qWait(300);
+        QVERIFY(controller->onScreen());
+        screen->grabWindow().save(qEnvironmentVariable("KACHEL_SHOTS") + "/screen-deck.png"_L1);
+
+        QTest::mousePress(screen, Qt::LeftButton, {}, center(u"screenKey0"_s));
+        QTest::mouseRelease(screen, Qt::LeftButton, {}, center(u"screenKey0"_s));
+        QTRY_COMPARE(controller->pageId(), controller->pages().last());
+        controller->goToPage(controller->pages().first());
+        const int before = controller->brightness();
+        const QPoint dial = center(u"screenDial0"_s);
+        QWheelEvent wheel(dial, screen->mapToGlobal(dial), {}, {0, -240}, {}, {}, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(screen, &wheel);
+        QTRY_VERIFY(controller->brightness() < before);
+        delete screen;
+    }
+
+    void exportForElgato()
+    {
+        decks->addVirtualDeck(u"plus"_s);
+        controller->assign(0, u"kachel.website"_s);
+        controller->editor()->setKey(0);
+        controller->editor()->setSettings({{u"url"_s, u"https://kde.org"_s}});
+        controller->editor()->setImageIcon(u"tabler-music"_s);
+        controller->assign(1, u"kachel.taskmanager"_s);
+        controller->assign(DeckSlot::FirstDial, u"kachel.volume"_s);
+        const QString id = controller->profileId();
+        QVERIFY(controller->exportName(id, true).endsWith(".streamDeckProfile"_L1));
+        const QUrl file = QUrl::fromLocalFile(dir->filePath(u"out.streamDeckProfile"_s));
+        QVERIFY(controller->exportForElgato(id, file));
+        const QStringList notes = controller->importReport()[u"notes"_s].toStringList();
+        QCOMPARE(notes.size(), 2);
+        QTest::qWait(300);
+        shot(u"export-elgato"_s);
+        controller->dismissImportReport();
+        controller->importProfiles(file);
+        QVERIFY(controller->profileId() != id);
+        QCOMPARE(deck()->instance(0)->settings["url"_L1].toString(), u"https://kde.org"_s);
+        const QImage picture(deck()->instance(0)->appearance.first().image);
+        QCOMPARE(picture.size(), QSize(288, 288));
+        QVERIFY(!deck()->instance(1));
+        controller->dismissImportReport();
+        QVERIFY(!controller->exportForElgato(id, QUrl(u"file:///proc/nowhere/a.streamDeckProfile"_s)));
     }
 
     void autostart()

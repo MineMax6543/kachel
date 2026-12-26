@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use crate::color;
 use crate::json::Object;
-use crate::manifest::{DEVICE_TYPE_XL, Manifest};
+use crate::manifest::Manifest;
 use crate::model::{self, Device, Event, Style};
 
 /// Plugins switch features on and off by the version of Elgato's app they think they talk to.
@@ -39,7 +39,7 @@ pub fn language(wanted: &[String]) -> &'static str {
 }
 
 fn device_info(device: &Device) -> Value {
-    json!({"name": device.name, "size": {"columns": device.columns, "rows": device.rows}, "type": DEVICE_TYPE_XL})
+    json!({"name": device.name, "size": {"columns": device.columns, "rows": device.rows}, "type": device.kind})
 }
 
 /// The -info argument of plugins and settings pages.
@@ -104,7 +104,7 @@ pub fn forward(name: &str, event: &Event, payload: Option<&Value>) -> Value {
 fn key_payload(event: &Event, multi_state: bool) -> Object {
     let object = |text: &str| crate::json::parse_object(text.as_bytes());
     let payload = json!({
-        "controller": "Keypad",
+        "controller": if event.is_dial { "Encoder" } else { "Keypad" },
         "isInMultiAction": event.in_multi,
         "resources": object(&event.resources),
         "settings": object(&event.settings),
@@ -122,6 +122,31 @@ fn key_payload(event: &Event, multi_state: bool) -> Object {
     payload
 }
 
+/// Pressing a dial has a name of its own.
+fn event_name<'a>(name: &'a str, event: &Event) -> &'a str {
+    match name {
+        "keyDown" if event.is_dial => "dialDown",
+        "keyUp" if event.is_dial => "dialUp",
+        _ => name,
+    }
+}
+
+/// @p event is on a dial that was turned.
+pub fn dial_rotate(event: &Event, multi_state: bool, ticks: i32, pressed: bool) -> Value {
+    let mut payload = key_payload(event, multi_state);
+    payload.insert("ticks".to_owned(), ticks.into());
+    payload.insert("pressed".to_owned(), pressed.into());
+    forward("dialRotate", event, Some(&Value::Object(payload)))
+}
+
+/// The strip above the dial of @p event was touched.
+pub fn touch_tap(event: &Event, multi_state: bool, hold: bool, x: i32, y: i32) -> Value {
+    let mut payload = key_payload(event, multi_state);
+    payload.insert("hold".to_owned(), hold.into());
+    payload.insert("tapPos".to_owned(), json!([x, y]));
+    forward("touchTap", event, Some(&Value::Object(payload)))
+}
+
 /// An event about a key. @p multi_state: whether the action has more than one state. A request
 /// of the plugin gets its @p id back.
 pub fn key_event(name: &str, event: &Event, multi_state: bool, id: &str) -> Value {
@@ -129,7 +154,7 @@ pub fn key_event(name: &str, event: &Event, multi_state: bool, id: &str) -> Valu
     if event.in_multi && matches!(name, "keyDown" | "keyUp") {
         payload.insert("userDesiredState".to_owned(), json!(event.state));
     }
-    let mut message = forward(name, event, Some(&Value::Object(payload)));
+    let mut message = forward(event_name(name, event), event, Some(&Value::Object(payload)));
     with_id(&mut message, id);
     message
 }

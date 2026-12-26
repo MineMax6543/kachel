@@ -11,9 +11,6 @@ use crate::files;
 use crate::json::{self, Lenient, Object};
 use crate::model::{Action, State, find_action};
 
-/// The number Elgato gave to the Stream Deck XL.
-pub const DEVICE_TYPE_XL: i32 = 2;
-
 /// Why a manifest cannot be used, with a technical detail for the log.
 #[derive(Debug)]
 pub struct Problem {
@@ -43,7 +40,17 @@ fn parse_state(json: &Value) -> State {
     }
 }
 
+/// What a dial does, in the order of `dial_hints`.
+pub fn dial_hints(description: &Object) -> Vec<String> {
+    // Manifests write them with a capital letter, messages without.
+    let names = [("Rotate", "rotate"), ("Push", "push"), ("Touch", "touch"), ("LongTouch", "longTouch")];
+    names.map(|(first, second)| description.text(first).or_else(|| description.text(second)).unwrap_or_default().to_owned()).into()
+}
+
 fn parse_action(json: &Value, default_inspector: &str) -> Action {
+    let controllers = json.member("Controllers").and_then(Value::as_array);
+    let supports = |wanted: &str| controllers.is_some_and(|all| all.iter().any(|controller| controller == wanted));
+    let encoder = json.object("Encoder").cloned().unwrap_or_default();
     Action {
         backend: String::new(),
         uuid: json.string("UUID"),
@@ -52,16 +59,22 @@ fn parse_action(json: &Value, default_inspector: &str) -> Action {
         tooltip: json.string("Tooltip"),
         property_inspector: json.text("PropertyInspectorPath").unwrap_or(default_inspector).to_owned(),
         states: json.list("States").iter().map(parse_state).collect(),
-        supports_keys: json.member("Controllers").and_then(Value::as_array).is_none_or(|all| all.iter().any(|controller| controller == "Keypad")),
+        supports_keys: controllers.is_none() || supports("Keypad"),
+        supports_dials: supports("Encoder"),
+        dial_layout: encoder.string("layout"),
+        dial_icon: encoder.string("Icon"),
+        dial_background: encoder.string("background"),
+        dial_hints: encoder.object("TriggerDescription").map(dial_hints).unwrap_or_default(),
         user_title_enabled: json.flag("UserTitleEnabled").unwrap_or(true),
         automatic_states: !json.flag("DisableAutomaticStates").unwrap_or(false),
         visible: json.flag("VisibleInActionsList").unwrap_or(true),
         in_multi_actions: json.flag("SupportedInMultiActions").unwrap_or(true),
+        in_key_logic: json.flag("SupportedInKeyLogicActions").unwrap_or(true),
     }
 }
 
 /// Whether @p path, already cleaned, lies outside of the folder it is relative to.
-fn leads_out(path: &str) -> bool {
+pub fn leads_out(path: &str) -> bool {
     path.starts_with('/') || path.starts_with("..")
 }
 
@@ -113,8 +126,11 @@ pub fn parse(text: &[u8], fallback_uuid: &str) -> Result<Manifest, Problem> {
         profiles: root
             .list("Profiles")
             .iter()
-            .filter(|profile| profile.int("DeviceType") == Some(DEVICE_TYPE_XL))
-            .map(|profile| BundledProfile { name: profile.string("Name"), file: files::clean(&format!("{}.streamDeckProfile", profile.string("Name"))) })
+            .map(|profile| BundledProfile {
+                name: profile.string("Name"),
+                device: profile.int("DeviceType").unwrap_or(0),
+                file: files::clean(&format!("{}.streamDeckProfile", profile.string("Name"))),
+            })
             .filter(|profile| !leads_out(&profile.file))
             .collect(),
         apps: apps(&root),

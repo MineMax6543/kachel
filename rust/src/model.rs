@@ -34,8 +34,52 @@ pub const KEY_LOGIC: &str = "kachel.keylogic";
 /// Only a step: waits for as many milliseconds as its setting says.
 pub const DELAY: &str = "kachel.multi.delay";
 pub const DELAY_TIME: &str = "duration";
+/// Of a dial: a list of steps each for turning it left, right, pressing it and touching the strip.
+pub const DIAL: &str = "kachel.dial";
 
 const FORMAT_VERSION: i32 = 1;
+
+/// Dials take the places from here on, far behind the last key of any deck.
+pub const FIRST_DIAL: i32 = 1000;
+
+/// Stands for the small screen of the Neo wherever keys and dials have a number.
+pub const INFO_BAR: i32 = 2000;
+
+pub fn is_dial(slot: i32) -> bool {
+    (FIRST_DIAL..INFO_BAR).contains(&slot)
+}
+
+/// The size of a deck.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Grid {
+    pub columns: i32,
+    pub rows: i32,
+    pub dials: i32,
+}
+
+impl Grid {
+    pub fn key(self, column: i32, row: i32) -> Option<i32> {
+        ((0..self.columns).contains(&column) && (0..self.rows).contains(&row)).then_some(row * self.columns + column)
+    }
+
+    pub fn dial(self, index: i32) -> Option<i32> {
+        (0..self.dials).contains(&index).then_some(FIRST_DIAL + index)
+    }
+
+    pub fn is_key(self, slot: i32) -> bool {
+        (0..self.columns * self.rows).contains(&slot)
+    }
+
+    /// Whether there is a key or dial of this number.
+    pub fn has(self, slot: i32) -> bool {
+        self.is_key(slot) || self.dial(slot - FIRST_DIAL).is_some()
+    }
+
+    /// All keys, then all dials.
+    pub fn slots(self) -> impl Iterator<Item = i32> {
+        (0..self.columns * self.rows).chain(FIRST_DIAL..FIRST_DIAL + self.dials)
+    }
+}
 
 /// How many lists of steps an action has.
 pub fn lanes(action: &str) -> i32 {
@@ -43,6 +87,7 @@ pub fn lanes(action: &str) -> i32 {
         MULTI | RANDOM => 1,
         MULTI_SWITCH => 2,
         KEY_LOGIC => 3,
+        DIAL => 4,
         _ => 0,
     }
 }
@@ -273,6 +318,7 @@ pub struct Page {
     pub id: String,
     /// The page a folder was created on; empty for normal pages.
     pub parent: String,
+    /// Dials are in here as well, see `FIRST_DIAL`.
     pub keys: BTreeMap<i32, Instance>,
 }
 
@@ -324,11 +370,13 @@ pub struct Profile {
     /// IDs of the apps that bring this profile up.
     pub apps: Vec<String>,
     pub options: ProfileOptions,
+    /// File with a picture behind all keys, or empty.
+    pub background: String,
 }
 
 impl Profile {
     pub fn new(name: &str) -> Self {
-        Self { id: create_id(), name: name.to_owned(), pages: vec![Page::new("")], apps: Vec::new(), options: ProfileOptions::default() }
+        Self { id: create_id(), name: name.to_owned(), pages: vec![Page::new("")], ..Self::default() }
     }
 
     pub fn from_json(json: &Object) -> Option<Self> {
@@ -348,6 +396,7 @@ impl Profile {
                 _ => Vec::new(),
             },
             options: json.object("options").map(ProfileOptions::from_json).unwrap_or_default(),
+            background: json.string("background"),
         };
         if profile.id.is_empty() || json.int("version") != Some(FORMAT_VERSION) {
             return None;
@@ -357,9 +406,12 @@ impl Profile {
             if read.id.is_empty() {
                 continue;
             }
-            for (key, value) in page.object("keys").into_iter().flatten() {
-                if let (Ok(key), Some(instance)) = (key.parse(), value.as_object().and_then(Instance::from_json)) {
-                    read.keys.insert(key, instance);
+            for (list, first) in [("keys", 0), ("dials", FIRST_DIAL)] {
+                for (key, value) in page.object(list).into_iter().flatten() {
+                    let number = key.parse::<i32>().ok().filter(|number| *number < FIRST_DIAL && (first == 0 || *number >= 0));
+                    if let (Some(number), Some(instance)) = (number, value.as_object().and_then(Instance::from_json)) {
+                        read.keys.insert(first + number, instance);
+                    }
                 }
             }
             profile.pages.push(read);
@@ -373,12 +425,25 @@ impl Profile {
             .pages
             .iter()
             .map(|page| {
-                let keys: Object = page.keys.iter().map(|(key, instance)| (key.to_string(), instance.to_json())).collect();
-                json!({"id": page.id, "parent": page.parent, "keys": keys})
+                let list = |dials: bool| -> Object {
+                    let first = if dials { FIRST_DIAL } else { 0 };
+                    page.keys.iter().filter(|(slot, _)| is_dial(**slot) == dials).map(|(slot, instance)| ((slot - first).to_string(), instance.to_json())).collect()
+                };
+                let mut json = json!({"id": page.id, "parent": page.parent, "keys": list(false)});
+                let dials = list(true);
+                if let (Some(json), false) = (json.as_object_mut(), dials.is_empty()) {
+                    json.insert("dials".to_owned(), Value::Object(dials));
+                }
+                json
             })
             .collect();
         match json!({"version": FORMAT_VERSION, "id": self.id, "name": self.name, "pages": pages, "apps": self.apps, "options": self.options.to_json()}) {
-            Value::Object(object) => object,
+            Value::Object(mut object) => {
+                if !self.background.is_empty() {
+                    object.insert("background".to_owned(), self.background.clone().into());
+                }
+                object
+            }
             _ => Object::new(),
         }
     }

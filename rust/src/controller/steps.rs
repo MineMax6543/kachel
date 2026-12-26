@@ -25,6 +25,11 @@ const PRESS_LANE: i32 = 0;
 const DOUBLE_LANE: i32 = 1;
 const HOLD_LANE: i32 = 2;
 
+const LEFT_LANE: i32 = 0;
+const RIGHT_LANE: i32 = 1;
+const DIAL_PRESS_LANE: i32 = 2;
+const TOUCH_LANE: i32 = 3;
+
 struct Run {
     /// Contexts of the steps to come.
     next: VecDeque<String>,
@@ -95,7 +100,16 @@ impl Controller {
                 self.start(&context, steps.into_iter().skip(chance as usize).take(1).collect());
             }
             model::KEY_LOGIC => self.press_logic(&context),
+            model::DIAL => self.start_lane(&context, DIAL_PRESS_LANE),
             _ => {}
+        }
+    }
+
+    /// Does the steps for turning a dial or touching the strip above it. While they are being
+    /// done, turning further does nothing.
+    pub(super) fn dial_steps(&mut self, dial: i32, ticks: Option<i32>) {
+        if let Some(context) = self.instance(dial).filter(|instance| instance.action == model::DIAL).map(|instance| instance.context.clone()) {
+            self.start_lane(&context, ticks.map_or(TOUCH_LANE, |ticks| if ticks < 0 { LEFT_LANE } else { RIGHT_LANE }));
         }
     }
 
@@ -259,7 +273,9 @@ impl Controller {
         let Some((key, own)) = self.shown_key(parent).and_then(|key| Some((key, self.instance(key).filter(|own| own.context == parent)?.action.clone()))) else {
             return String::new();
         };
-        let fits = |definition: &&model::Action| model::can_be_step(action) && (definition.in_multi_actions || own == model::KEY_LOGIC);
+        let fits = |definition: &&model::Action| {
+            model::can_be_step(action) && (if matches!(own.as_str(), model::KEY_LOGIC | model::DIAL) { definition.in_key_logic } else { definition.in_multi_actions })
+        };
         let Some(definition) = self.definition(action).filter(fits).filter(|_| (0..model::lanes(&own)).contains(&lane)) else {
             return String::new();
         };

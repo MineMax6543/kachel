@@ -2,15 +2,16 @@
 # Builds the package from the files around it: run "makepkg -si" in this folder.
 pkgname=kachel
 pkgver=0.1.0
-pkgrel=9
-pkgdesc="Native KDE Plasma app for the Stream Deck XL that runs Stream Deck plugins"
+pkgrel=12
+pkgdesc="Native KDE Plasma app for the Stream Deck that runs Stream Deck plugins"
 arch=(x86_64 aarch64)
 license=(GPL-3.0-or-later)
 depends=(
     cairo glib2 glibc hicolor-icon-theme kconfig kcoreaddons kcrash kdbusaddons kdeclarative
     ki18n kiconthemes kio kirigami kirigami-addons kservice kstatusnotifieritem ksystemstats kwindowsystem
+    layer-shell-qt
     libgcc libksysguard librsvg libstdc++ libxkbcommon pulseaudio-qt qqc2-desktop-style qt6-base
-    qt6-declarative qt6-webengine systemd-libs wayland
+    qt6-declarative qt6-multimedia qt6-webengine systemd-libs wayland
 )
 makedepends=(cargo cmake extra-cmake-modules libarchive ninja qt6-websockets wayland-protocols)
 checkdepends=(breeze breeze-icons dbus nodejs)

@@ -11,6 +11,13 @@ Terminal=false
 Categories=Qt;KDE;Utility;
 Keywords=stream deck;streamdeck;macro;keys;elgato;
 Keywords[de]=stream deck;streamdeck;makro;tasten;elgato;
-MimeType=application/x-streamdeck-plugin;application/x-streamdeck-profile;application/x-kachel-profile;x-scheme-handler/streamdeck;
+MimeType=application/x-streamdeck-plugin;application/x-streamdeck-profile;application/x-kachel-profile;application/x-streamdeck-iconpack;x-scheme-handler/streamdeck;
 StartupNotify=true
 SingleMainWindow=true
+Actions=screen-deck;
+
+[Desktop Action screen-deck]
+Name=Show or Hide Deck on Screen
+Name[de]=Deck auf dem Bildschirm ein- oder ausblenden
+Icon=kachel
+Exec=kachel --screen-deck

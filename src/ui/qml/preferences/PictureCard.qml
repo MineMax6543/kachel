@@ -17,6 +17,8 @@ FormCard.FormCard {
     required property string fallbackIcon
     /** Takes the address of a file and returns whether it is a picture. */
     required property var choose
+    /** Shown above the picture, if there is no header for it. */
+    property string title
     /** Starts the names of the objects inside, for tests. */
     required property string kind
 
@@ -31,6 +33,10 @@ FormCard.FormCard {
         contentItem: ColumnLayout {
             spacing: Kirigami.Units.largeSpacing
 
+            QQC2.Label {
+                visible: root.title.length > 0
+                text: root.title
+            }
             Rectangle {
                 Layout.alignment: Qt.AlignHCenter
                 Layout.preferredWidth: Math.min(Kirigami.Units.gridUnit * 18, parent.width)

@@ -19,12 +19,14 @@ inline constexpr QLatin1StringView Multi{"kachel.multi"};
 inline constexpr QLatin1StringView MultiSwitch{"kachel.multi.switch"};
 inline constexpr QLatin1StringView Random{"kachel.multi.random"};
 inline constexpr QLatin1StringView KeyLogic{"kachel.keylogic"};
+/** Of a dial, which does different things when it is turned left or right, pressed or touched. */
+inline constexpr QLatin1StringView Dial{"kachel.dial"};
 /** Only a step. */
 inline constexpr QLatin1StringView Delay{"kachel.multi.delay"};
 
 /** How many lists of steps an action has. */
 inline int lanes(QStringView action)
 {
-    return action == Multi || action == Random ? 1 : action == MultiSwitch ? 2 : action == KeyLogic ? 3 : 0;
+    return action == Multi || action == Random ? 1 : action == MultiSwitch ? 2 : action == KeyLogic ? 3 : action == Dial ? 4 : 0;
 }
 }

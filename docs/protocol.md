@@ -15,6 +15,27 @@ Sources: `docs.elgato.com/streamdeck/hid/{general,stream-deck-xl}` and `docs.elg
 - **Feature reports**, max 32 bytes, zero-padded: brightness `03 08 <0-100>`; show logo `03 02` (use on exit); fill key `03 06 <key> <r> <g> <b>`; sleep duration `03 0D`.
 - **Read:** serial `06` (length at +1, ASCII from +2); firmware `05` (ASCII, 8 bytes from +6); unit info `08`.
 
+## Other models
+
+From `docs.elgato.com/streamdeck/hid/`, and for the first Stream Deck and the Mini from their older protocol there. **None of this was tried on a device.** `rust/src/deck.rs` has the table of models.
+
+| Model | Product IDs | Keys | Picture | Screen |
+|---|---|---|---|---|
+| XL | 006c 008f 00ba | 8 × 4 | 96, JPEG, turned by 180° | 1024 × 600 |
+| MK.2, Scissor Keys, V2 | 0080 006d 00a5 00b9 | 5 × 3 | 72, JPEG, turned by 180° | 480 × 272 |
+| First Stream Deck | 0060 | 5 × 3, counted from the right | 72, BMP, turned by 180° | keys side by side |
+| Mini | 0063 0090 00b3 00b8 | 3 × 2 | 80, BMP, rows become columns | keys side by side |
+| + | 0084 | 4 × 2, 4 dials | 120, JPEG | 800 × 480 |
+| + XL | 00c6 | 9 × 4, 6 dials | 112, JPEG, turned left | 1280 × 800 |
+| Neo | 009a | 4 × 2, 2 points | 96, JPEG, turned by 180° | 480 × 320 |
+| Pedal | 0086 | 3 × 1 | none | none |
+
+- **BMP models:** key picture `02 01`, brightness `05 55 aa d1 01 <0-100>`, logo `0b 63`. They have no command to fill the screen, so Kachel sends black pictures.
+- **Strip:** `02 0c`, x u16, y u16, width u16, height u16, last-chunk flag u8, chunk index u16, chunk size u16, 0, data. The + XL takes only the whole strip.
+- **Info bar of the Neo:** `02 0b`, 248 × 58, layout of a key picture. The two points follow the keys in the input report.
+- **Dials:** input `01 03`, u16 size, then 0 and the state of each, or 1 and the ticks of each (i8).
+- **Touch:** input `01 02`, u16 size, then 1 (tap), 2 (hold) or 3 (swipe), 0, x u16, y u16, and for a swipe where it ended.
+
 ## Plugin launch
 
 - Arguments: `-port`, `-pluginUUID`, `-registerEvent`, `-info <json>`. The plugin connects to `ws://127.0.0.1:<port>` and sends `{event: <registerEvent>, uuid: <pluginUUID>}`.
@@ -40,14 +61,14 @@ Action events carry `action, context, device, payload`.
 - `deviceDidConnect`, `deviceDidChange` (`deviceInfo{name,size,type}`), `deviceDidDisconnect`
 - `didReceiveDeepLink` (`payload.url`), `systemDidWakeUp`
 - `applicationDidLaunch`, `applicationDidTerminate` (`payload.application`), for the names in `ApplicationsToMonitor`
-- Later: `dialDown/Up/Rotate`, `touchTap`
+- `dialDown`, `dialUp`, `dialRotate` (`ticks, pressed`), `touchTap` (`tapPos, hold`)
 
 ## Plugin to app
 
 - `setSettings`, `getSettings`, `setGlobalSettings`, `getGlobalSettings`, `setResources`, `getResources`. The getters take an optional `id`, returned in the reply.
 - `setImage{image?,state?,target?}`, `setTitle{title?,state?,target?}`, `setState{state}`, `showAlert`, `showOk`
 - `sendToPropertyInspector`, `switchToProfile{profile?,page?}`, `openUrl{url}`, `logMessage{message}`
-- Later: `setFeedback`, `setFeedbackLayout`, `setTriggerDescription`
+- `setFeedback{<item>: value}`, `setFeedbackLayout{layout}`, `setTriggerDescription{rotate?,push?,touch?,longTouch?}`
 
 ## Settings page
 

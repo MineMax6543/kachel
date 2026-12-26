@@ -24,8 +24,8 @@ public:
 
     /** Starts looking for real decks. */
     void start();
-    /** Adds a simulated deck. */
-    void addVirtualDeck();
+    /** Adds a simulated deck, see FakeDevice::models(). */
+    void addVirtualDeck(const QString &model = QStringLiteral("xl"));
     /** Runs @p device until it disconnects. @p node is its device file, if it has one. */
     void add(std::unique_ptr<DeckDevice> device, const QString &node = {});
 

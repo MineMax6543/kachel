@@ -66,10 +66,18 @@ QString MediaActions::categoryIcon() const
 
 QList<ActionDefinition> MediaActions::actions() const
 {
+    ActionDefinition playing = define(NowPlaying, i18n("Now Playing"), u"tabler-music"_s, i18n("Shows the cover and title of what is playing. Press to play or pause."));
+    playing.supportsDials = true;
+    playing.dialLayout = u"$A1"_s;
+    playing.dialHints = {i18nc("what turning a dial does", "Next or previous title"), i18nc("what pressing a dial does", "Play or pause"), i18nc("what touching the strip above a dial does", "Play or pause")};
+    ActionDefinition volume = define(Volume, i18n("Volume"), u"tabler-volume"_s, i18n("Changes or mutes the speakers, the microphone or a single app"));
+    volume.supportsDials = true;
+    volume.dialLayout = u"$B1"_s;
+    volume.dialHints = {i18nc("what turning a dial does", "Change the volume"), i18nc("what pressing a dial does", "Mute or unmute"), i18nc("what touching the strip above a dial does", "Mute or unmute")};
     return {
         define(Media, i18n("Media Control"), u"tabler-player-play"_s, i18n("Plays, pauses or skips what the current player plays")),
-        define(NowPlaying, i18n("Now Playing"), u"tabler-music"_s, i18n("Shows the cover and title of what is playing. Press to play or pause.")),
-        define(Volume, i18n("Volume"), u"tabler-volume"_s, i18n("Changes or mutes the speakers, the microphone or a single app")),
+        playing,
+        volume,
     };
 }
 
@@ -83,7 +91,7 @@ void MediaActions::appear(const ActionEvent &event)
 {
     // Not before they are needed.
     event.action == Volume ? m_mixer->start() : m_players.start();
-    refresh(event.context, m_keys[event.context] = {event.action, event.settings, {}, {}});
+    refresh(event.context, m_keys[event.context] = {.action = event.action, .settings = event.settings, .isDial = event.isDial});
 }
 
 void MediaActions::settingsEdited(const ActionEvent &event)
@@ -111,6 +119,7 @@ void MediaActions::refresh(const QString &context, Key &key)
 {
     QString image;
     QString title;
+    QJsonObject strip;
     const QString command = key.settings["command"_L1].toString();
     if (key.action == Volume) {
         const QString target = targetOf(key.settings);
@@ -122,8 +131,10 @@ void MediaActions::refresh(const QString &context, Key &key)
         } else if (target != AudioMixer::Output && level && !level->icon.isEmpty()) {
             image = "icon:"_L1 + level->icon;
         } else {
-            image = muted ? u"icon:tabler-volume-off"_s : command == "down"_L1 ? u"icon:tabler-volume-2"_s : u"icon:tabler-volume"_s;
+            image = muted ? u"icon:tabler-volume-off"_s : command == "down"_L1 && !key.isDial ? u"icon:tabler-volume-2"_s : u"icon:tabler-volume"_s;
         }
+        const QString name = target == AudioMixer::Output ? i18n("Speakers") : target == AudioMixer::Input ? i18n("Microphone") : target;
+        strip = {{u"title"_s, name}, {u"value"_s, title}, {u"indicator"_s, level && !muted ? level->percent : 0}, {u"icon"_s, image}};
     } else {
         const auto track = m_players.current();
         if (key.action == NowPlaying) {
@@ -132,6 +143,7 @@ void MediaActions::refresh(const QString &context, Key &key)
                 image = track->cover == m_coverUrl ? m_cover : QString();
                 title = key.settings["showTitle"_L1].toBool(true) ? track->title : QString();
             }
+            strip = {{u"title"_s, track ? track->title : i18n("Nothing is playing")}, {u"value"_s, !track ? QString() : track->playing ? u"▶"_s : u"⏸"_s}, {u"icon"_s, image}};
         } else if (command == "next"_L1) {
             image = u"icon:tabler-player-skip-forward"_s;
         } else if (command == "previous"_L1) {
@@ -141,6 +153,13 @@ void MediaActions::refresh(const QString &context, Key &key)
         } else {
             image = track && track->playing ? u"icon:tabler-player-pause"_s : u"icon:tabler-player-play"_s;
         }
+    }
+    if (key.isDial) {
+        if (strip != key.strip) {
+            key.strip = strip;
+            Q_EMIT stripRequested(context, strip);
+        }
+        return;
     }
     if (image != key.image) {
         key.image = image;
@@ -216,7 +235,11 @@ void MediaActions::keyDown(const ActionEvent &event)
 {
     bool ok = false;
     const QString command = event.settings["command"_L1].toString();
-    if (event.action == Volume) {
+    if (event.action == Volume && event.isDial) {
+        QJsonObject mute = event.settings;
+        mute["command"_L1] = u"mute"_s;
+        ok = changeVolume(mute);
+    } else if (event.action == Volume) {
         ok = changeVolume(event.settings);
         if (ok && (command.isEmpty() || command == "up"_L1 || command == "down"_L1)) {
             m_repeated = event.settings;
@@ -231,6 +254,29 @@ void MediaActions::keyDown(const ActionEvent &event)
     if (!ok) {
         Q_EMIT feedbackRequested(event.context, false);
     }
+}
+
+void MediaActions::dialTurned(const ActionEvent &event, int ticks, bool pressed)
+{
+    Q_UNUSED(pressed)
+    if (event.action == NowPlaying) {
+        m_players.send(ticks > 0 ? u"Next"_s : u"Previous"_s);
+        return;
+    }
+    QJsonObject change = event.settings;
+    change["command"_L1] = ticks > 0 ? u"up"_s : u"down"_s;
+    const int step = std::clamp(event.settings["step"_L1].toInt(2), 1, 20);
+    change["value"_L1] = step * std::abs(ticks);
+    if (!changeVolume(change)) {
+        Q_EMIT feedbackRequested(event.context, false);
+    }
+}
+
+void MediaActions::dialTouched(const ActionEvent &event, bool hold, QPoint position)
+{
+    Q_UNUSED(hold)
+    Q_UNUSED(position)
+    keyDown(event);
 }
 
 void MediaActions::keyUp(const ActionEvent &event)

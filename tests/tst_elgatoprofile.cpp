@@ -6,6 +6,7 @@
 #include "core/coreactions.h"
 #include "core/profilestore.h"
 #include "import/elgatoprofile.h"
+#include "device/fakedevice.h"
 #include "fakemixer.h"
 #include "kde/desktopactions.h"
 #include "kde/mediaactions.h"
@@ -96,9 +97,9 @@ class TestElgatoProfile : public QObject
         archive_write_free(zip);
         return path;
     }
-    ElgatoProfile read(const QString &file, QSize size = {8, 4}) const
+    ElgatoProfile read(const QString &file, const QString &model = u"xl"_s) const
     {
-        return ElgatoProfile::read(file, size, registry, *store);
+        return ElgatoProfile::read(file, FakeDevice(model), registry, *store);
     }
 
 private Q_SLOTS:
@@ -168,7 +169,7 @@ private Q_SLOTS:
         second[u"OverrideState"_s] = 3; // more than it has
         QJsonObject multi = builtIn(u"multiactions.routine2"_s);
         multi[u"Actions"_s] = QJsonArray{
-            QJsonObject{{u"Actions"_s, QJsonArray{action(u"org.example.thing"_s, {}), builtIn(u"multiactions.delay"_s, {{u"duration"_s, 250}}), builtIn(u"profile.openchild"_s)}}},
+            QJsonObject{{u"Actions"_s, QJsonArray{action(u"org.example.thing"_s, {}), builtIn(u"multiactions.delay"_s, {{u"delay"_s, 250}}), builtIn(u"profile.openchild"_s)}}},
             QJsonObject{{u"Actions"_s, QJsonArray{second}}},
         };
         const ElgatoProfile result = read(pack({
@@ -194,7 +195,7 @@ private Q_SLOTS:
         QCOMPARE(profile.pageOrder().size(), 2);
         QCOMPARE(profile.pages.size(), 3);
         QCOMPARE(result.keys, 9);
-        QCOMPARE(result.outside, 1);
+        QCOMPARE(result.outside, 4); // a key, and the dial of every page
         QCOMPARE(result.unsupported, (QMap<QString, int>{{u"logic"_s, 1}}));
         QCOMPARE(result.plugins, (QMap<QString, int>{{u"thing"_s, 2}}));
 

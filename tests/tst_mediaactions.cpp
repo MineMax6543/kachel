@@ -58,6 +58,10 @@ public Q_SLOTS:
     {
         log << u"Next"_s;
     }
+    Q_SCRIPTABLE void Previous()
+    {
+        log << u"Previous"_s;
+    }
 };
 
 class TestMediaActions : public QObject
@@ -131,6 +135,40 @@ private Q_SLOTS:
         QCOMPARE(feedback.size(), 1);
         actions->settingsEdited(event(MediaActions::Volume, {{u"target"_s, u"Silent"_s}}));
         QCOMPARE(titles[u"key"_s], u"–"_s);
+    }
+
+    void dials()
+    {
+        QJsonObject strip;
+        connect(actions.get(), &ActionBackend::stripRequested, this, [&strip](const QString &, const QJsonObject &values) {
+            strip = values;
+        });
+        ActionEvent dial = event(MediaActions::Volume, {});
+        dial.isDial = true;
+        actions->appear(dial);
+        QCOMPARE(strip["indicator"_L1].toInt(), 40);
+        actions->dialTurned(dial, 3, false);
+        QCOMPARE(mixer->levels[AudioMixer::Output].percent, 46);
+        actions->dialTurned(dial, -1, false);
+        QCOMPARE(strip["value"_L1].toString(), u"44%"_s);
+        actions->keyDown(dial);
+        actions->keyUp(dial);
+        QVERIFY(mixer->levels[AudioMixer::Output].muted);
+        QCOMPARE(strip["indicator"_L1].toInt(), 0);
+        actions->dialTouched(dial, false, {});
+        QVERIFY(!mixer->levels[AudioMixer::Output].muted);
+        QVERIFY(titles.isEmpty()); // the title above a dial belongs to the user
+
+        FakePlayer player(u"dial"_s);
+        player.set(u"Playing"_s, u"Song"_s);
+        ActionEvent now = event(MediaActions::NowPlaying, {}, u"now"_s);
+        now.isDial = true;
+        actions->appear(now);
+        QTRY_COMPARE(strip["title"_L1].toString(), u"Song"_s);
+        actions->dialTurned(now, 1, false);
+        actions->dialTurned(now, -2, false);
+        actions->keyDown(now);
+        QTRY_COMPARE(player.log, (QStringList{u"Next"_s, u"Previous"_s, u"PlayPause"_s}));
     }
 
     void holdToRepeat()

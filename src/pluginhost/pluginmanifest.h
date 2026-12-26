@@ -34,8 +34,8 @@ struct PluginManifest {
     QString codePath; ///< relative to the plugin and inside it
     QString nodeVersion;
     QList<ActionDefinition> actions;
-    /** Files with a profile for this kind of deck, relative to the plugin, by the name it uses. */
-    QHash<QString, QString> profiles;
+    /** Files with profiles, relative to the plugin, by the name it uses and the type of deck. */
+    QHash<std::pair<QString, int>, QString> profiles;
 
     const ActionDefinition *action(const QString &uuid) const;
 

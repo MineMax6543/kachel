@@ -8,7 +8,7 @@
 class ActionRegistry;
 class DeckController;
 
-/** The keys of the page that is shown on the deck, one row per key. */
+/** The keys or the dials of the page that is shown on the deck, one row for each. */
 class KeyGridModel : public QAbstractListModel
 {
     Q_OBJECT
@@ -19,7 +19,9 @@ class KeyGridModel : public QAbstractListModel
 public:
     enum Role { ImageRole = Qt::UserRole, OccupiedRole, NameRole, FolderRole, StepsRole, ViewRole };
 
-    explicit KeyGridModel(ActionRegistry *registry, QObject *parent = nullptr);
+    enum class Part { Keys, Dials };
+
+    KeyGridModel(ActionRegistry *registry, Part part, QObject *parent = nullptr);
 
     void setDeck(DeckController *deck);
     int columns() const;
@@ -33,6 +35,11 @@ Q_SIGNALS:
     void layoutSizeChanged();
 
 private:
+    /** What the deck calls the thing in this row, see DeckSlot. */
+    int slot(int row) const;
+    void update(int slot, const QList<int> &roles = {});
+
     ActionRegistry *const m_registry;
+    const Part m_part;
     QPointer<DeckController> m_deck;
 };

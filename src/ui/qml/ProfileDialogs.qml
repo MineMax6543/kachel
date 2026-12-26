@@ -25,12 +25,13 @@ Item {
     function importFile(): void {
         importDialog.open();
     }
-    /** All profiles for an empty ID. */
-    function exportFile(id: string): void {
+    /** All profiles for an empty ID. Only a single one can be written for Elgato's app. */
+    function exportFile(id: string, forElgato = false): void {
         exportDialog.profileId = id;
+        exportDialog.forElgato = forElgato;
         const folder = StandardPaths.writableLocation(StandardPaths.DocumentsLocation);
         exportDialog.currentFolder = folder;
-        exportDialog.selectedFile = folder + "/" + encodeURIComponent(App.exportName(id));
+        exportDialog.selectedFile = folder + "/" + encodeURIComponent(App.exportName(id, forElgato));
         exportDialog.open();
     }
     function remove(id: string, name: string): void {
@@ -68,13 +69,16 @@ Item {
         id: exportDialog
 
         property string profileId
+        property bool forElgato: false
 
-        title: profileId.length > 0 ? i18nc("@title:window", "Export Profile") : i18nc("@title:window", "Back Up All Profiles")
+        title: forElgato ? i18nc("@title:window", "Export for Elgato's App") : profileId.length > 0 ? i18nc("@title:window", "Export Profile") : i18nc("@title:window", "Back Up All Profiles")
         fileMode: Dialogs.FileDialog.SaveFile
-        defaultSuffix: "kachelProfile"
-        nameFilters: [i18n("Kachel profiles (%1)", "*.kachelProfile")]
+        defaultSuffix: forElgato ? "streamDeckProfile" : "kachelProfile"
+        nameFilters: [forElgato ? i18n("Stream Deck profiles (%1)", "*.streamDeckProfile") : i18n("Kachel profiles (%1)", "*.kachelProfile")]
         onAccepted: {
-            if (App.exportProfiles(profileId, selectedFile)) {
+            if (forElgato) {
+                App.exportForElgato(profileId, selectedFile); // tells what is missing by itself
+            } else if (App.exportProfiles(profileId, selectedFile)) {
                 applicationWindow().showPassiveNotification(profileId.length > 0 ? i18n("Profile exported") : i18n("All profiles backed up"));
             }
         }

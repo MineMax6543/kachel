@@ -2,12 +2,15 @@
 #include "actions/deckactions.h"
 #include "actions/multiactions.h"
 #include "app/mainwindow.h"
+#include "app/screendeck.h"
 #include "core/deckmanager.h"
+#include "device/fakedevice.h"
 #include "kde/activewindow.h"
 #include "kde/desktopactions.h"
 #include "kde/idlewatch.h"
 #include "kde/mediaactions.h"
 #include "kde/pulsemixer.h"
+#include "kde/soundactions.h"
 #include "kde/systemactions.h"
 #include "kde/timeractions.h"
 #include "pluginhost/pluginhost.h"
@@ -91,10 +94,16 @@ int main(int argc, char **argv)
     QCommandLineParser parser;
     const QCommandLineOption background(u"background"_s, i18n("Start in the system tray without opening the window."));
     const QCommandLineOption virtualDeck(u"virtual-deck"_s, i18n("Use a simulated deck instead of a real one."));
-    parser.addOptions({background, virtualDeck});
-    parser.addPositionalArgument(u"address"_s, i18n("A plugin or profile to install, or a streamdeck:// address for a plugin."), u"[address]"_s);
+    const QCommandLineOption deckModel(u"model"_s, i18n("Which deck to simulate: %1.", FakeDevice::models().join(u", "_s)), i18nc("kind of deck", "model"), u"xl"_s);
+    const QCommandLineOption screenDeck(u"screen-deck"_s, i18n("Show the deck above all windows, or hide it again."));
+    parser.addOptions({background, virtualDeck, deckModel, screenDeck});
+    parser.addPositionalArgument(u"address"_s, i18n("A plugin, profile or icon pack to install, or a streamdeck:// address for a plugin."), u"[address]"_s);
     about.setupCommandLine(&parser);
     parser.process(app);
+    if (!FakeDevice::models().contains(parser.value(deckModel))) {
+        qCritical().noquote() << i18n("There is no model “%1”. Choose one of: %2", parser.value(deckModel), FakeDevice::models().join(u", "_s));
+        return 1;
+    }
     about.processCommandLine(&parser);
 
     // A second start only brings up the window of the first.
@@ -109,6 +118,7 @@ int main(int argc, char **argv)
     registry.add(std::make_unique<MultiActions>());
     registry.add(std::make_unique<DesktopActions>(QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + "/kachel/keyboard-permission"_L1));
     registry.add(std::make_unique<MediaActions>(&mixer));
+    registry.add(std::make_unique<SoundActions>());
     registry.add(std::make_unique<SystemActions>());
     registry.add(std::move(timers));
     ProfileStore store(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + u"/kachel"_s);
@@ -124,7 +134,7 @@ int main(int argc, char **argv)
         }
     });
     if (parser.isSet(virtualDeck)) {
-        decks.addVirtualDeck();
+        decks.addVirtualDeck(parser.value(deckModel));
     } else {
         decks.start();
     }
@@ -132,6 +142,9 @@ int main(int argc, char **argv)
     plugins.start();
 
     App controller(&decks, &registry, &store, &plugins);
+    // Next to the app when it runs from its build folder.
+    controller.icons()->library()->setFolders(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/kachel/iconpacks"_L1,
+                                              {QCoreApplication::applicationDirPath() + "/iconpacks"_L1, QStringLiteral(KACHEL_DATA_DIR "/iconpacks")});
     ActiveWindow activeWindow;
     QObject::connect(&activeWindow, &ActiveWindow::changed, &controller, &App::setActiveApp);
     activeWindow.start();
@@ -140,6 +153,12 @@ int main(int argc, char **argv)
     QObject::connect(&idleWatch, &IdleWatch::lockedChanged, &decks, &DeckManager::setLocked);
     idleWatch.start();
     MainWindow window;
+    ScreenDeck deckOnScreen;
+    QObject::connect(&deckOnScreen, &ScreenDeck::visibleChanged, &controller, [&controller](bool visible) {
+        if (!visible) {
+            controller.setOnScreen(false);
+        }
+    });
     // Returns whether there was an address that needs no window.
     const auto openAddress = [&](const QStringList &addresses, const QString &folder) {
         const QUrl url = addresses.isEmpty() ? QUrl() : QUrl::fromUserInput(addresses.first(), folder, QUrl::AssumeLocalFile);
@@ -151,15 +170,19 @@ int main(int argc, char **argv)
             controller.plugins()->open(url);
         } else if (App::isProfileFile(url)) {
             controller.importProfiles(url);
+        } else if (IconModel::isIconPackFile(url)) {
+            controller.addIconPack(url);
         }
         return false;
     };
     QObject::connect(&service, &KDBusService::activateRequested, &window, [&](const QStringList &arguments, const QString &folder) {
         QCommandLineParser again;
-        again.addOptions({background, virtualDeck});
+        again.addOptions({background, virtualDeck, deckModel, screenDeck});
         again.addPositionalArgument(u"address"_s, {});
         again.parse(arguments);
-        if (!openAddress(again.positionalArguments(), folder)) {
+        if (again.isSet(screenDeck)) {
+            deckOnScreen.setVisible(!deckOnScreen.isVisible());
+        } else if (!openAddress(again.positionalArguments(), folder)) {
             window.show();
         }
     });
@@ -175,6 +198,11 @@ int main(int argc, char **argv)
         window.show();
         controller.showSettings();
     });
+    if (ScreenDeck::isSupported()) {
+        QAction *onScreen = menu->addAction(i18nc("@option:check", "Show Deck on Screen"), &deckOnScreen, &ScreenDeck::setVisible);
+        onScreen->setCheckable(true);
+        QObject::connect(&deckOnScreen, &ScreenDeck::visibleChanged, onScreen, &QAction::setChecked);
+    }
     QAction *autostart = menu->addAction(i18nc("@option:check", "Start at Login"), &controller, &App::setAutostart);
     autostart->setCheckable(true);
     QObject::connect(menu, &QMenu::aboutToShow, autostart, [autostart] {
@@ -192,7 +220,9 @@ int main(int argc, char **argv)
     QObject::connect(&tray, &KStatusNotifierItem::activateRequested, &window, &MainWindow::toggle);
 
     const bool handled = openAddress(parser.positionalArguments(), QDir::currentPath());
-    if (!parser.isSet(background) && !handled) {
+    if (parser.isSet(screenDeck)) {
+        deckOnScreen.setVisible(true);
+    } else if (!parser.isSet(background) && !handled) {
         window.show();
     }
     return app.exec();

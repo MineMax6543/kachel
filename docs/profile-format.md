@@ -1,6 +1,6 @@
 # The `.streamDeckProfile` format
 
-Elgato does not document this format. These notes come from 26 public profiles with format versions 1.0, 2.0 and 3.0. `rust/src/elgato.rs` follows them.
+Elgato does not document this format. These notes come from 26 public profiles with format versions 1.0, 2.0 and 3.0. `rust/src/elgato.rs` reads the format, and `rust/src/elgato_export.rs` writes version 3.0. The files Kachel writes were only read back by Kachel, never by Elgato's app.
 
 ## Container
 
@@ -16,7 +16,9 @@ The encoded page ID of version 2.0 is the UUID in Base32hex with `V` written as 
 
 ## Pages
 
-**2.0 and 3.0:** the profile manifest has `Pages{Current, Default, Pages[]}` with page IDs in order. Each page folder has a manifest with `Controllers[{Type, Actions}]`. `Type` is `Keypad` for keys; others are dials.
+**2.0 and 3.0:** the profile manifest has `Pages{Current, Default, Pages[]}` with page IDs in order. Each page folder has a manifest with `Controllers[{Type, Actions}]`. `Type` is `Keypad` for keys; `Encoder` is for dials. None of the 26 profiles has an action on a dial, so that part is a guess: positions `"<dial>,0"`, and actions as on keys.
+
+The profile manifest can have `Backgrounds.Keypad`, a picture behind all keys. Its path is relative to the profile folder.
 
 **1.0:** the profile manifest has `Actions` itself. Further pages and folders are complete profiles in `Profiles/<UUID>.sdProfile`. A page leads to the next one through its `page.next` key (`Settings.ProfileUUID`).
 
@@ -46,16 +48,27 @@ A state has `Image` (a path relative to the page folder), `Title`, `TitleAlignme
 | `system.keybrightness` | `actionIdx`: 0 brighter, 1 darker, 2 maximum, 3 high, 4 medium, 5 low, 6 minimum |
 | `profile.openchild` | `ProfileUUID`: page of the folder |
 | `profile.backtoparent` | none |
-| `profile.rotate` | `ProfileUUID`: profile to switch to |
+| `profile.rotate` | `ProfileUUID`: profile to switch to, `PageIndex`: its page, 0 for none in particular |
 | `page.next`, `page.previous` | none, apart from version 1.0 |
+| `page.goto` | `PageIndex`, counted from 1 |
+| `system.sleep` | none |
+| `soundboard.playaudio` | `path`, `volume` in percent |
+| `soundboard.stopaudioplay` | none |
 | `system.hotkeyswitch` | `Hotkeys[]` as above, for both states |
 | `system.timer` | `duration` in seconds |
 | `multiactions.routine`, `routine2`, `random` | none; the steps are in `Actions` |
-| `multiactions.delay` | `duration` in milliseconds; only as a step |
+| `multiactions.delay` | `delay` in milliseconds; only as a step |
 
 ## Not imported
 
-Key Logic, dials and other actions without a counterpart keep their look and settings, but do nothing. The import names them. Backups of all profiles (`.streamDeckProfilesBackup`) are read the same way; this is untested, because no sample was available.
+Key Logic and other actions without a counterpart keep their look and settings, but do nothing. The import names them. Backups of all profiles (`.streamDeckProfilesBackup`) are read the same way; this is untested, because no sample was available.
+
+## Export
+
+- Kachel's own actions become the ones in the table above. Those without a counterpart are left out, and Kachel lists them. On dials, that is all of its own actions.
+- Of Key Logic, only what a normal press does is left, as a multi-action.
+- Icons of the desktop become PNG files.
+- `Device.Model` is the part number of the deck. `20GAT9901` (XL), `20GBA9901` (MK.2) and `20GAA9901` (the first Stream Deck) appear in the samples; `20GAI9901`, `20GBD9901`, `20GBJ9901` and `20GBF9901` for Mini, +, Neo and Pedal do not. The number of the + XL is not known, so it stays empty.
 
 # The `.kachelProfile` format
 
@@ -66,6 +79,8 @@ Made by Kachel for one or more profiles, for example as a backup. `rust/src/bund
 | `kachel.json` | `format` (1), `columns` and `rows` of the deck, `actions`: names of the used actions by UUID |
 | `profiles/0.json`, `1.json`, … | The profiles in order, as in `~/.config/kachel/decks/` |
 | `images/` | Their pictures. A profile refers to them as `images/<name>`. |
+
+A page has `keys` by number, counted from 0 at the top left, and `dials` in the same way if there are any. `background` of a profile is the picture behind all keys.
 
 `options` of a profile, all optional:
 

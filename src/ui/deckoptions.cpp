@@ -33,9 +33,14 @@ QString DeckOptions::firmware() const
     return m_deck ? m_deck->device()->firmware() : QString();
 }
 
+bool DeckOptions::hasScreen() const
+{
+    return !m_deck || m_deck->device()->hasScreen();
+}
+
 double DeckOptions::screenRatio() const
 {
-    const QSize size = m_deck ? m_deck->device()->screenSize() : QSize(16, 9);
+    const QSize size = m_deck && hasScreen() ? m_deck->device()->screenSize() : QSize(16, 9);
     return double(size.width()) / size.height();
 }
 

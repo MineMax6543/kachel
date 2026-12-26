@@ -43,6 +43,7 @@ SettingsForm {
     ChoiceBox {
         Kirigami.FormData.label: i18nc("@label:listbox", "When pressed:")
         objectName: "volumeCommand"
+        visible: !root.onDial
         model: [
             {
                 "value": "up",
@@ -69,7 +70,7 @@ SettingsForm {
     }
 
     QQC2.SpinBox {
-        visible: root.command !== "mute"
+        visible: root.command !== "mute" && !root.onDial
         from: root.command === "set" ? 0 : 1
         to: root.command === "set" ? 100 : 50
         stepSize: root.command === "set" ? 5 : 1
@@ -78,6 +79,18 @@ SettingsForm {
         valueFromText: text => parseInt(text)
         Accessible.name: i18n("Percent")
         onValueModified: root.set("value", value)
+    }
+
+    QQC2.SpinBox {
+        objectName: "volumeStep"
+        Kirigami.FormData.label: i18nc("@label:spinbox how much one notch of a dial changes", "Each notch:")
+        visible: root.onDial
+        from: 1
+        to: 20
+        value: root.settings.step ?? 2
+        textFromValue: value => i18nc("percentage", "%1%", value)
+        valueFromText: text => parseInt(text)
+        onValueModified: root.set("step", value)
     }
 
     QQC2.Label {

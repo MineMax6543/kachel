@@ -1,36 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "device/fakedevice.h"
 
-#include "device/deckprotocol.h"
+FakeDevice::FakeDevice(const QString &model)
+    : DeckDevice(core::model_of(Bridge::text(model)))
+{
+    Q_ASSERT(keyCount() > 0);
+}
+
+QStringList FakeDevice::models()
+{
+    return Bridge::list(core::model_ids());
+}
 
 QString FakeDevice::id() const
 {
-    return QStringLiteral("fake-xl");
+    return QStringLiteral("fake-") + Bridge::text(model().id);
 }
 
 QString FakeDevice::name() const
 {
-    return QStringLiteral("Virtual Deck XL");
-}
-
-int FakeDevice::columns() const
-{
-    return DeckProtocol::Columns;
-}
-
-int FakeDevice::rows() const
-{
-    return DeckProtocol::Rows;
-}
-
-int FakeDevice::keyPixels() const
-{
-    return DeckProtocol::KeyPixels;
-}
-
-QSize FakeDevice::screenSize() const
-{
-    return QSize(DeckProtocol::ScreenWidth, DeckProtocol::ScreenHeight);
+    return DeckDevice::name().replace(QLatin1String("Stream Deck"), QLatin1String("Virtual Deck"));
 }
 
 QString FakeDevice::firmware() const
@@ -38,9 +27,9 @@ QString FakeDevice::firmware() const
     return {};
 }
 
-void FakeDevice::setKeyImage(int key, const QImage &image)
+void FakeDevice::setKeyImage(int slot, const QImage &image)
 {
-    m_images.insert(key, image);
+    m_images.insert(slot, image);
 }
 
 void FakeDevice::setScreenImage(const QImage &image)
@@ -59,19 +48,24 @@ void FakeDevice::setBrightness(int percent)
     m_brightness = percent;
 }
 
-void FakeDevice::press(int key)
+void FakeDevice::press(int slot)
 {
-    Q_EMIT keyChanged(key, true);
+    Q_EMIT keyChanged(slot, true);
 }
 
-void FakeDevice::release(int key)
+void FakeDevice::release(int slot)
 {
-    Q_EMIT keyChanged(key, false);
+    Q_EMIT keyChanged(slot, false);
 }
 
-QImage FakeDevice::keyImage(int key) const
+void FakeDevice::turn(int slot, int ticks)
 {
-    return m_images.value(key);
+    Q_EMIT dialTurned(slot, ticks);
+}
+
+QImage FakeDevice::keyImage(int slot) const
+{
+    return m_images.value(slot);
 }
 
 QImage FakeDevice::screenImage() const

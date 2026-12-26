@@ -157,6 +157,11 @@ QVariantList KeyEditor::readLanes() const
         names = {{i18nc("@title what a key does", "Press"), i18n("When you press the key once")},
                  {i18nc("@title what a key does", "Double Press"), i18n("When you press the key twice")},
                  {i18nc("@title what a key does", "Hold"), i18n("When you hold the key")}};
+    } else if (key->action == CoreActions::Dial) {
+        names = {{i18nc("@title what a dial does", "Turn Left"), i18n("With every notch")},
+                 {i18nc("@title what a dial does", "Turn Right"), i18n("With every notch")},
+                 {i18nc("@title what a dial does", "Press"), i18n("When you press the dial")},
+                 {i18nc("@title what a dial does", "Touch"), i18n("When you touch the strip above it")}};
     } else if (key->action == CoreActions::MultiSwitch) {
         names = {{i18nc("@title what a key does", "First Press"), i18n("With every other press")}, {i18nc("@title what a key does", "Second Press"), i18n("With the presses in between")}};
     } else if (key->action == CoreActions::Random) {
@@ -254,6 +259,16 @@ void KeyEditor::setKey(int key)
         Q_EMIT keyChanged();
         Q_EMIT changed();
     }
+}
+
+bool KeyEditor::isDial() const
+{
+    return DeckSlot::isDial(m_key);
+}
+
+QStringList KeyEditor::dialHints() const
+{
+    return isDial() && keyInstance() && m_step.isEmpty() ? m_deck->dialHints(m_key) : QStringList();
 }
 
 bool KeyEditor::occupied() const
@@ -425,7 +440,7 @@ void KeyEditor::setTitleUnderline(bool underline)
 QImage KeyEditor::image() const
 {
     const ActionInstance *current = instance();
-    return !current ? QImage() : m_step.isEmpty() ? m_deck->renderPage(m_key, 192) : picture(*current, 192);
+    return !current ? QImage() : m_step.isEmpty() ? (isDial() ? m_deck->render(m_key, 192) : m_deck->renderPage(m_key, 192)) : picture(*current, 192);
 }
 
 bool KeyEditor::hasOwnImage() const
@@ -464,6 +479,23 @@ bool KeyEditor::setImageFile(const QUrl &file)
         return false;
     }
     const QString stored = m_store->importImage(file.toLocalFile());
+    if (stored.isEmpty()) {
+        return false;
+    }
+    modify([&](KeyAppearance &look) {
+        look.image = stored;
+    });
+    return true;
+}
+
+bool KeyEditor::setImageData(const QByteArray &data)
+{
+    if (!instance() || !m_step.isEmpty() || ImageLoader::decode(data, QSize(16, 16)).isNull()) {
+        return false;
+    }
+    // Only so that people recognize the file; the content decides how it is read.
+    const QString suffix = data.startsWith("\x89PNG") ? u"png"_s : data.startsWith("GIF8") ? u"gif"_s : data.startsWith("RIFF") ? u"webp"_s : data.startsWith("\xff\xd8") ? u"jpg"_s : u"svg"_s;
+    const QString stored = m_store->importImage(data, suffix);
     if (stored.isEmpty()) {
         return false;
     }

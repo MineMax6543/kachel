@@ -45,6 +45,9 @@ public:
     void disappear(const ActionEvent &event) override;
     void keyDown(const ActionEvent &event) override;
     void keyUp(const ActionEvent &event) override;
+    void dialTurned(const ActionEvent &event, int ticks, bool pressed) override;
+    void dialTouched(const ActionEvent &event, bool hold, QPoint position) override;
+    QJsonObject dialLayout(const QString &file) const override;
     void settingsEdited(const ActionEvent &event) override;
     void titleEdited(const ActionEvent &event) override;
 

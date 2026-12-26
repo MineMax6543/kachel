@@ -3,6 +3,8 @@
 
 #include <KService>
 
+#include <formatter/Unit.h>
+#include <processcore/process_data_model.h>
 #include <processcore/processes.h>
 
 #include <QCoreApplication>
@@ -32,9 +34,33 @@ QString Programs::appOf(const QString &controlGroup)
     return id.replace("\\x2d"_L1, "-"_L1);
 }
 
+void Programs::measureGpu()
+{
+    if (m_gpu) {
+        return;
+    }
+    m_gpu = std::make_unique<KSysGuard::ProcessDataModel>(); // measures by itself every two seconds
+    m_gpu->setFlatList(true);
+    m_gpu->setEnabledAttributes({u"pid"_s, u"gpu_usage"_s, u"gpu_memory"_s});
+}
+
 void Programs::update()
 {
-    m_processes->updateAllProcesses();
+    struct Gpu {
+        double usage = 0;
+        double memory = 0;
+    };
+    QHash<qint64, Gpu> gpu;
+    if (m_gpu && m_gpu->columnCount() == 3) {
+        const bool inKilobytes = m_gpu->headerData(2, Qt::Horizontal, KSysGuard::ProcessDataModel::Unit).toInt() == KSysGuard::UnitKiloByte;
+        for (int row = 0; row < m_gpu->rowCount(); ++row) {
+            const auto value = [this, row](int column) {
+                return m_gpu->index(row, column).data(KSysGuard::ProcessDataModel::Value);
+            };
+            gpu.insert(value(0).toLongLong(), {std::max(value(1).toDouble(), 0.0) / 100, std::max(value(2).toDouble(), 0.0) * (inKilobytes ? 1024 : 1)});
+        }
+    }
+    m_processes->updateAllProcesses(0, KSysGuard::Processes::IOStatistics);
     const double processors = std::max(m_processes->numberProcessorCores(), 1L);
     QHash<QString, Program> found;
     QHash<qint64, QString> owners;
@@ -64,6 +90,10 @@ void Programs::update()
         }
         program.cpu += std::max(process->userUsage() + process->sysUsage(), 0) / 100.0 / processors;
         program.memory += double(std::max<qint64>(process->memory(), 0)) * 1024;
+        program.disk += double(std::max(process->ioCharactersActuallyReadRate(), 0L) + std::max(process->ioCharactersActuallyWrittenRate(), 0L));
+        const Gpu used = gpu.value(process->pid());
+        program.gpu = std::min(program.gpu + used.usage, 1.0);
+        program.gpuMemory += used.memory;
         program.processes.append(process->pid());
         owners.insert(process->pid(), id);
         usable.append(process);
@@ -74,6 +104,17 @@ void Programs::update()
             found[id].roots.append(process->pid());
         }
     }
+    // Programs write in bursts. Without looking back, they would come and go all the time.
+    QHash<QString, double> disk;
+    for (Program &program : found) {
+        program.disk = program.disk * 0.4 + m_disk.value(program.id) * 0.6;
+        if (program.disk < 1024) {
+            program.disk = 0;
+        } else {
+            disk.insert(program.id, program.disk);
+        }
+    }
+    m_disk = disk;
     m_programs = found.values();
 }
 

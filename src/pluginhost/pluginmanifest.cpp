@@ -28,7 +28,7 @@ core::Manifest PluginManifest::toCore() const
         manifest.actions.push_back(Convert::action(action));
     }
     for (auto it = profiles.begin(); it != profiles.end(); ++it) {
-        manifest.profiles.push_back({text(it.key()), text(it.value())});
+        manifest.profiles.push_back({text(it.key().first), it.key().second, text(it.value())});
     }
     return manifest;
 }
@@ -52,7 +52,7 @@ PluginManifest PluginManifest::fromCore(const core::Manifest &manifest)
         converted.actions.append(Convert::action(action));
     }
     for (const core::BundledProfile &profile : manifest.profiles) {
-        converted.profiles.insert(text(profile.name), text(profile.file));
+        converted.profiles.insert({text(profile.name), profile.device}, text(profile.file));
     }
     return converted;
 }

@@ -43,7 +43,11 @@ QList<ActionDefinition> MultiActions::actions() const
     alternate.automaticStates = false; // the core knows when it is time
     ActionDefinition delay = define(CoreActions::Delay, i18n("Delay"), u"icon:tabler-clock-pause"_s, i18n("Waits before the next action"));
     delay.visible = false; // makes no sense on a key
+    ActionDefinition dial = define(CoreActions::Dial, i18n("Dial Actions"), u"icon:tabler-adjustments"_s, i18n("Does different things when you turn the dial left or right, press it, or touch the strip above it"));
+    dial.supportsKeys = false;
+    dial.supportsDials = true;
     return {
+        dial,
         define(CoreActions::Multi, i18n("Multi-Action"), u"icon:tabler-list-check"_s, i18n("Does several actions one after the other")),
         alternate,
         define(CoreActions::Random, i18n("Random Action"), u"icon:tabler-arrows-shuffle"_s, i18n("Does one of several actions")),

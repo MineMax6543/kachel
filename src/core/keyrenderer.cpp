@@ -68,12 +68,15 @@ void drawTitle(QPainter &painter, const QString &title, const TitleStyle &style)
     painter.strokePath(path, QPen(outline, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     painter.fillPath(path, style.color);
 }
+}
 
-void drawOverlay(QPainter &painter, KeyRenderer::Overlay overlay)
+void KeyRenderer::drawOverlay(QPainter &painter, Overlay overlay, const QRectF &area)
 {
+    painter.fillRect(area, QColor(0, 0, 0, 120));
+    painter.save();
+    painter.translate(area.center() - QPointF(Units / 2, Units / 2));
     const QPointF center(Units / 2, Units / 2);
-    painter.fillRect(QRectF(0, 0, Units, Units), QColor(0, 0, 0, 120));
-    if (overlay == KeyRenderer::Overlay::Ok) {
+    if (overlay == Overlay::Ok) {
         painter.setPen(Qt::NoPen);
         painter.setBrush(QColor(0x27, 0xae, 0x60));
         painter.drawEllipse(center, 18, 18);
@@ -87,7 +90,7 @@ void drawOverlay(QPainter &painter, KeyRenderer::Overlay overlay)
         painter.drawLine(QPointF(36, 29), QPointF(36, 39));
         painter.drawPoint(QPointF(36, 47));
     }
-}
+    painter.restore();
 }
 
 QImage KeyRenderer::render(const Key &key, int pixels)
@@ -97,6 +100,9 @@ QImage KeyRenderer::render(const Key &key, int pixels)
     QPainter painter(&canvas);
     painter.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform | QPainter::TextAntialiasing);
     painter.scale(pixels / Units, pixels / Units);
+    if (!key.background.isNull()) {
+        painter.drawImage(QRectF(0, 0, Units, Units), key.background);
+    }
     painter.save();
     if (key.pressed) {
         painter.translate(Units / 2, Units / 2);
@@ -111,7 +117,7 @@ QImage KeyRenderer::render(const Key &key, int pixels)
     }
     painter.restore();
     if (key.overlay != Overlay::None) {
-        drawOverlay(painter, key.overlay);
+        drawOverlay(painter, key.overlay, QRectF(0, 0, Units, Units));
     }
     return canvas;
 }

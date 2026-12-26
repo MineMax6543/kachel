@@ -12,7 +12,7 @@ use crate::archive::{self, Problem};
 use crate::color;
 use crate::json::{self, Lenient, Object};
 use crate::keys;
-use crate::model::{self, Action, Appearance, Instance, Page, Profile, Style, find_action};
+use crate::model::{self, Action, Appearance, Grid, Instance, Page, Profile, Style, find_action};
 use crate::store::Store;
 
 const MAX_TOTAL_SIZE: u64 = 512 * 1024 * 1024;
@@ -103,8 +103,7 @@ fn is_foreign_path(path: &str) -> bool {
 struct Reader<'a> {
     result: &'a mut Import,
     files: &'a Files,
-    columns: i32,
-    rows: i32,
+    grid: Grid,
     actions: &'a [Action],
     store: &'a Store,
     profile: Profile,
@@ -124,6 +123,8 @@ impl Reader<'_> {
         let id = normal_id(folder.rsplit('/').next().and_then(|name| name.strip_suffix(".sdprofile")).unwrap_or_default());
         self.profile.id = if id.is_empty() { model::create_id() } else { id };
         self.profile.name = manifest.string("Name").trim().to_owned();
+        let background = manifest.object("Backgrounds").and_then(|pictures| pictures.text("Keypad")).unwrap_or_default();
+        self.profile.background = self.image(background, folder, "");
         for file in self.files.keys() {
             let Some(page) = file.strip_prefix(folder).and_then(|rest| rest.strip_prefix('/')?.strip_suffix("/manifest.json")) else {
                 continue;
@@ -166,22 +167,29 @@ impl Reader<'_> {
         self.known.insert(folder.to_owned(), id.clone());
         // Other pages follow below, so this one can only be found again by its ID.
         self.profile.pages.push(page);
-        let mut actions = manifest.object("Actions");
+        let (mut keys, mut dials) = (manifest.object("Actions"), None);
         for controller in manifest.list("Controllers") {
-            if controller.text("Type") == Some("Keypad") {
-                actions = controller.object("Actions");
+            match controller.text("Type") {
+                Some("Keypad") => keys = controller.object("Actions"),
+                Some("Encoder") => dials = controller.object("Actions"),
+                _ => {}
             }
         }
+        let keys = keys.into_iter().flatten().map(|(position, action)| (position, action, false));
+        let dials = dials.into_iter().flatten().map(|(position, action)| (position, action, true));
         let mut next = String::new();
-        for (position, action) in actions.into_iter().flatten() {
+        for (position, action, is_dial) in keys.chain(dials) {
             let mut parts = position.split(',').map(|part| part.trim().parse::<i32>().unwrap_or(0));
             let (column, row) = (parts.next().unwrap_or(0), parts.next().unwrap_or(0));
-            if !(0..self.columns).contains(&column) || !(0..self.rows).contains(&row) {
+            let Some(slot) = (if is_dial { self.grid.dial(column) } else { self.grid.key(column, row) }) else {
                 self.result.outside += 1;
                 continue;
-            }
+            };
             let instance = self.translate_key(action, folder, position, &id);
-            self.insert(&id, row * self.columns + column, instance);
+            if let Some(definition) = find_action(self.actions, &instance.action).filter(|action| is_dial && !action.supports_dials) {
+                *self.result.unsupported.entry(definition.name.clone()).or_default() += 1; // turning it does nothing
+            }
+            self.insert(&id, slot, instance);
             self.result.keys += 1;
             if action.text("UUID") == Some("com.elgato.streamdeck.page.next") {
                 next = action.member("Settings").map(|settings| settings.string("ProfileUUID")).unwrap_or_default();
@@ -314,7 +322,8 @@ pub fn translate(uuid: &str, settings: &Object) -> Option<(&'static str, Object)
     }
     let media = |action, command| with(action, json!({"command": command}));
     let brightness = |mode, value| with("kachel.brightness", json!({"mode": mode, "value": value}));
-    let choice = |last: i32| settings.int("actionIdx").unwrap_or(0).clamp(0, last);
+    let choice = || settings.int("actionIdx").unwrap_or(0);
+    let page = settings.int("PageIndex").filter(|page| *page > 0); // counted from 1
 
     Some(match uuid.strip_prefix(BUILT_IN)? {
         "system.hotkey" => with("kachel.hotkey", json!({"keys": shortcut(settings.list("Hotkeys"))})),
@@ -325,28 +334,35 @@ pub fn translate(uuid: &str, settings: &Object) -> Option<(&'static str, Object)
             let bare = path.strip_prefix('"').and_then(|path| path.strip_suffix('"')).unwrap_or(path);
             with("kachel.open", json!({"path": bare}))
         }
-        "system.multimedia" => match choice(6) {
+        "system.multimedia" => match choice() {
             0 => media("kachel.media", "previous"),
             1 => media("kachel.media", "playpause"),
             2 => media("kachel.media", "next"),
             3 => media("kachel.media", "stop"),
             4 => media("kachel.volume", "mute"),
             5 => media("kachel.volume", "up"),
-            _ => media("kachel.volume", "down"),
+            6 => media("kachel.volume", "down"),
+            _ => return None, // there are more, but nobody knows which
         },
-        "system.keybrightness" => match choice(6) {
+        "system.keybrightness" => match choice() {
             0 => brightness("increase", 10),
             1 => brightness("decrease", 10),
             2 => brightness("set", 100),
             3 => brightness("set", 75),
             4 => brightness("set", 50),
             5 => brightness("set", 25),
-            _ => brightness("set", 5),
+            6 => brightness("set", 5),
+            _ => return None,
         },
         "page.next" => with("kachel.page.next", json!({})),
         "page.previous" => with("kachel.page.previous", json!({})),
+        "page.goto" => with("kachel.page.goto", json!({"page": page.unwrap_or(1)})),
+        "system.sleep" => with("kachel.sleep", json!({})),
+        // How it plays (actionType) is only known by number, and all samples have the same one.
+        "soundboard.playaudio" => with("kachel.sound", json!({"path": settings.get("path"), "volume": settings.int("volume").unwrap_or(100).clamp(0, 100)})),
+        "soundboard.stopaudioplay" => with("kachel.sound.stop", json!({})),
         // Imported profiles keep their ID, so this works once the other profile is there as well.
-        "profile.rotate" => with("kachel.profile.switch", json!({"profile": normal_id(settings.text("ProfileUUID").unwrap_or_default())})),
+        "profile.rotate" => with("kachel.profile.switch", json!({"profile": normal_id(settings.text("ProfileUUID").unwrap_or_default()), "page": page})),
         "profile.openchild" => with(model::FOLDER, json!({})),
         "system.hotkeyswitch" => {
             let one = |index| settings.list("Hotkeys").get(index).map(|hotkey| shortcut(std::slice::from_ref(hotkey))).unwrap_or_default();
@@ -356,7 +372,7 @@ pub fn translate(uuid: &str, settings: &Object) -> Option<(&'static str, Object)
         "multiactions.routine" => with(model::MULTI, json!({})),
         "multiactions.routine2" => with(model::MULTI_SWITCH, json!({})),
         "multiactions.random" => with(model::RANDOM, json!({})),
-        "multiactions.delay" => with(model::DELAY, json!({"duration": settings.int("duration").unwrap_or(1000).clamp(0, 60 * 60 * 1000)})),
+        "multiactions.delay" => with(model::DELAY, json!({"duration": settings.int("delay").unwrap_or(1000).clamp(0, 60 * 60 * 1000)})),
         "profile.backtoparent" => with(model::BACK, json!({})),
         _ => return None,
     })
@@ -420,7 +436,7 @@ pub fn upgrade(key: &mut Instance, actions: &[Action]) -> bool {
 
 /// Reads @p file for a deck of this size. Pictures are put into @p store. Keys without a
 /// counterpart among @p actions keep their look and settings, but do nothing.
-pub fn read(file: &str, columns: i32, rows: i32, actions: &[Action], store: &Store) -> Result<Import, Problem> {
+pub fn read(file: &str, grid: Grid, actions: &[Action], store: &Store) -> Result<Import, Problem> {
     let mut files = Files::new();
     archive::read(file, MAX_TOTAL_SIZE, |entry, content| {
         files.insert(entry.path.join("/").to_lowercase(), archive::read_up_to(content, u64::MAX)?);
@@ -434,8 +450,7 @@ pub fn read(file: &str, columns: i32, rows: i32, actions: &[Action], store: &Sto
         .filter_map(|file| file.strip_suffix("/manifest.json"))
         .filter(|folder| folder.ends_with(".sdprofile"))
     {
-        let reader =
-            Reader { result: &mut result, files: &files, columns, rows, actions, store, profile: Profile::default(), pages: HashMap::new(), known: HashMap::new() };
+        let reader = Reader { result: &mut result, files: &files, grid, actions, store, profile: Profile::default(), pages: HashMap::new(), known: HashMap::new() };
         if !reader.read(folder) {
             result.detail = format!("Not understood: {folder}");
         }

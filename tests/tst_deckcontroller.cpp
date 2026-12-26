@@ -33,7 +33,13 @@ public:
         ActionDefinition toggle = plain;
         toggle.uuid = u"t.toggle"_s;
         toggle.states = {StateDefinition{.title = u"off"_s}, StateDefinition{.title = u"on"_s}};
-        return {plain, toggle};
+        ActionDefinition dial = plain;
+        dial.uuid = u"t.dial"_s;
+        dial.supportsKeys = false;
+        dial.supportsDials = true;
+        dial.dialLayout = u"$B1"_s;
+        dial.dialHints = {u"Turn it"_s};
+        return {plain, toggle, dial};
     }
     void appear(const ActionEvent &e) override
     {
@@ -50,6 +56,14 @@ public:
     void keyUp(const ActionEvent &e) override
     {
         log << u"up %1"_s.arg(e.state);
+    }
+    void dialTurned(const ActionEvent &e, int ticks, bool pressed) override
+    {
+        log << u"turn %1 %2 %3"_s.arg(e.column).arg(ticks).arg(pressed);
+    }
+    void dialTouched(const ActionEvent &e, bool hold, QPoint position) override
+    {
+        log << u"touch %1 %2 %3,%4"_s.arg(e.column).arg(hold).arg(position.x()).arg(position.y());
     }
     void settingsEdited(const ActionEvent &e) override
     {
@@ -68,10 +82,10 @@ class TestDeckController : public QObject
     std::unique_ptr<DeckController> deck;
     FakeDevice *device = nullptr;
 
-    void open()
+    void open(const QString &model = u"xl"_s)
     {
         deck.reset();
-        auto fake = std::make_unique<FakeDevice>();
+        auto fake = std::make_unique<FakeDevice>(model);
         device = fake.get();
         deck = std::make_unique<DeckController>(std::move(fake), store.get(), registry.get());
     }
@@ -114,6 +128,177 @@ private Q_SLOTS:
         QCOMPARE(backend->log, (QStringList{u"appear 1,1"_s, u"down 0"_s, u"up 0"_s}));
         QVERIFY(!deck->assign(9, u"unknown"_s));
         QVERIFY(!deck->assign(32, u"t.plain"_s));
+    }
+
+    void dials()
+    {
+        constexpr int Second = DeckSlot::FirstDial + 1;
+        QVERIFY(!deck->assign(Second, u"t.dial"_s)); // none on this deck
+        open(u"plus"_s);
+        backend->log.clear();
+        const QImage empty = device->keyImage(Second);
+        QCOMPARE(empty.size(), DeckSlot::DialSize);
+        QVERIFY(!deck->assign(0, u"t.dial"_s));
+        QVERIFY(!deck->assign(Second, u"t.plain"_s));
+        QVERIFY(!deck->assign(DeckSlot::FirstDial + 4, u"t.dial"_s));
+        QVERIFY(deck->assign(Second, u"t.dial"_s));
+        QCOMPARE(deck->dialHints(Second), QStringList{u"Turn it"_s});
+
+        device->turn(Second, -3);
+        device->press(Second);
+        device->turn(Second, 1);
+        device->release(Second);
+        Q_EMIT device->stripTouched(Second, true, QPoint(20, 30));
+        device->turn(DeckSlot::FirstDial, 1); // nothing there
+        QCOMPARE(backend->log, (QStringList{u"appear 1,0"_s, u"turn 1 -3 0"_s, u"down 0"_s, u"turn 1 1 1"_s, u"up 0"_s, u"touch 1 1 20,30"_s}));
+
+        const QString context = deck->instance(Second)->context;
+        const auto show = [&](const QJsonObject &values) {
+            Q_EMIT backend->stripRequested(context, values);
+            return device->keyImage(Second);
+        };
+        const QImage low = show({{u"title"_s, u"Level"_s}, {u"indicator"_s, 0}});
+        const QImage high = show({{u"indicator"_s, 100}});
+        QVERIFY(low != empty && high != low);
+        QCOMPARE(show({{u"indicator"_s, 0}}), low); // the title stayed
+        Q_EMIT backend->dialHintsRequested(context, {u"Zoom"_s, {}, u"Reset"_s});
+        QCOMPARE(deck->dialHints(Second).value(2), u"Reset"_s);
+
+        // Pages keep their dials, also in the file.
+        const QString first = deck->page().id;
+        deck->addPage();
+        QVERIFY(!deck->instance(Second));
+        Q_EMIT device->swiped(-1);
+        QCOMPARE(deck->page().id, first);
+        open(u"plus"_s);
+        QCOMPARE(deck->instance(Second)->context, context);
+    }
+
+    void dialActions()
+    {
+        open(u"plus"_s);
+        QVERIFY(deck->assign(DeckSlot::FirstDial, CoreActions::Dial));
+        const QString dial = deck->instance(DeckSlot::FirstDial)->context;
+        QVERIFY(!deck->addStep(dial, 1, u"t.plain"_s).isEmpty());
+        backend->log.clear();
+        device->turn(DeckSlot::FirstDial, -1);
+        QTest::qWait(20);
+        QVERIFY(!backend->log.contains(u"down 0"_s));
+        device->turn(DeckSlot::FirstDial, 1);
+        QTRY_VERIFY(backend->log.contains(u"up 0"_s));
+        QCOMPARE(backend->log.count(u"down 0"_s), 1);
+
+        // The brightness has a dial of its own.
+        QVERIFY(deck->assign(DeckSlot::FirstDial + 1, DeckActions::Brightness));
+        deck->setBrightness(50);
+        const QImage half = device->keyImage(DeckSlot::FirstDial + 1);
+        device->turn(DeckSlot::FirstDial + 1, 5);
+        QCOMPARE(deck->brightness(), 60);
+        QVERIFY(device->keyImage(DeckSlot::FirstDial + 1) != half);
+    }
+
+    void otherDecks()
+    {
+        for (const QString &model : FakeDevice::models()) {
+            open(model);
+            QVERIFY(deck->assign(0, u"t.plain"_s));
+            QVERIFY(!deck->assign(device->keyCount(), u"t.plain"_s));
+            QCOMPARE(device->keyImage(0).size(), device->pictureSize(0));
+            backend->log.clear();
+            tap(0);
+            QCOMPARE(backend->log, (QStringList{u"down 0"_s, u"up 0"_s}));
+        }
+        open(u"neo"_s);
+        const QImage bar = device->keyImage(DeckSlot::InfoBar);
+        QCOMPARE(bar.size(), QSize(248, 58));
+        const QString first = deck->page().id;
+        deck->addPage();
+        QVERIFY(device->keyImage(DeckSlot::InfoBar) != bar); // tells the page
+        Q_EMIT device->swiped(-1); // its touch points
+        QCOMPARE(deck->page().id, first);
+    }
+
+    void largeViewOnSmallDeck()
+    {
+        open(u"mini"_s);
+        QVERIFY(deck->assign(0, u"t.plain"_s));
+        const QString context = deck->instance(0)->context;
+        QList<ViewKey> keys;
+        for (int i = 0; i < 7; ++i) {
+            keys.append(ViewKey{.id = QString::number(i), .name = QString::number(i)});
+        }
+        const auto names = [this] {
+            QStringList names;
+            for (int key = 1; key < 6; ++key) {
+                names.append(deck->viewKeyName(key));
+            }
+            return names;
+        };
+        Q_EMIT backend->viewRequested(context, keys.first(5));
+        QCOMPARE(names(), (QStringList{u"0"_s, u"1"_s, u"2"_s, u"3"_s, u"4"_s}));
+        Q_EMIT backend->viewRequested(context, keys);
+        const QString more = names().last();
+        QCOMPARE(names(), (QStringList{u"0"_s, u"1"_s, u"2"_s, u"3"_s, more}));
+        QVERIFY(more != u"4"_s);
+        tap(5);
+        QCOMPARE(names(), (QStringList{u"4"_s, u"5"_s, u"6"_s, QString(), more}));
+        Q_EMIT backend->viewRequested(context, keys); // an update does not turn the page
+        QCOMPARE(names().first(), u"4"_s);
+        tap(5);
+        QCOMPARE(names().first(), u"0"_s);
+        tap(5);
+        Q_EMIT backend->viewRequested(context, {ViewKey{.id = u"x"_s, .name = u"x"_s}});
+        QCOMPARE(names(), (QStringList{u"x"_s, QString(), QString(), QString(), QString()}));
+        tap(0);
+        QVERIFY(!deck->hasView());
+    }
+
+    void pictureBehindTheKeys()
+    {
+        QImage picture(80, 40, QImage::Format_RGB32);
+        picture.fill(Qt::blue);
+        for (int x = 0; x < 40; ++x) {
+            for (int y = 0; y < 40; ++y) {
+                picture.setPixelColor(x, y, Qt::red);
+            }
+        }
+        const QString path = dir->filePath(u"wall.png"_s);
+        QVERIFY(picture.save(path));
+        deck->assign(0, u"t.plain"_s);
+        const QImage plain = device->keyImage(0);
+        deck->setBackground(deck->profile().id, path);
+        QCOMPARE(device->keyImage(8).pixelColor(48, 48), QColor(Qt::red)); // without an action
+        QCOMPARE(device->keyImage(0).pixelColor(2, 2), QColor(Qt::red));
+        QCOMPARE(device->keyImage(31).pixelColor(48, 48), QColor(Qt::blue));
+        deck->setProfileOptions(deck->profile().id, {.carousel = false});
+        QCOMPARE(deck->profile().background, path);
+        const QString other = deck->createProfile(u"Other"_s);
+        deck->switchProfile(other);
+        QCOMPARE(device->keyImage(31).pixelColor(48, 48), QColor(Qt::black));
+        open();
+        deck->switchProfile(deck->profiles().first().id);
+        QCOMPARE(device->keyImage(31).pixelColor(48, 48), QColor(Qt::blue));
+        deck->setBackground(deck->profile().id, {});
+        QCOMPARE(device->keyImage(0), plain);
+    }
+
+    void pageAndSleepKeys()
+    {
+        QVERIFY(deck->assign(0, DeckActions::GoToPage));
+        deck->setSettings(0, {{u"page"_s, 2}});
+        const QString first = deck->page().id;
+        tap(0); // there is none
+        QCOMPARE(deck->page().id, first);
+        deck->addPage();
+        const QString second = deck->page().id;
+        QVERIFY(deck->assign(1, DeckActions::Sleep));
+        deck->goToPage(first);
+        tap(0);
+        QCOMPARE(deck->page().id, second);
+        tap(1);
+        QVERIFY(deck->isAsleep());
+        tap(1); // only wakes it
+        QVERIFY(!deck->isAsleep());
     }
 
     void twoStatesToggle()

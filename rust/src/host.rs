@@ -484,6 +484,24 @@ impl Host {
         }
     }
 
+    pub fn layout(&self, uuid: &str, file: &str) -> String {
+        let file = files::clean(file);
+        let path = self.plugin(uuid).filter(|_| !manifest::leads_out(&file)).map(|plugin| Path::new(&plugin.folder).join(file));
+        path.and_then(|path| fs::read_to_string(path).ok()).unwrap_or_default()
+    }
+
+    pub fn dial_turned(&self, uuid: &str, event: &Event, ticks: i32, pressed: bool) {
+        if let Some(plugin) = self.plugin(uuid) {
+            send(&self.server, plugin, &messages::dial_rotate(event, plugin.manifest.is_multi_state(&event.action), ticks, pressed));
+        }
+    }
+
+    pub fn dial_touched(&self, uuid: &str, event: &Event, hold: bool, x: i32, y: i32) {
+        if let Some(plugin) = self.plugin(uuid) {
+            send(&self.server, plugin, &messages::touch_tap(event, plugin.manifest.is_multi_state(&event.action), hold, x, y));
+        }
+    }
+
     pub fn title_event(&self, uuid: &str, event: &Event) {
         if let Some(plugin) = self.plugin(uuid) {
             send(&self.server, plugin, &messages::title_parameters_did_change(event, plugin.manifest.is_multi_state(&event.action)));
@@ -699,6 +717,11 @@ impl Host {
             "setState" => self.key_effect(HostEffectKind::State, uuid, context, String::new(), state),
             "showOk" => self.key_effect(HostEffectKind::Feedback, uuid, context, String::new(), 1),
             "showAlert" => self.key_effect(HostEffectKind::Feedback, uuid, context, String::new(), 0),
+            "setFeedback" if event.is_dial => self.key_effect(HostEffectKind::StripValues, uuid, context, json::write(payload), 0),
+            "setFeedbackLayout" if event.is_dial => self.key_effect(HostEffectKind::StripLayout, uuid, context, payload.string("layout"), 0),
+            "setTriggerDescription" if event.is_dial => {
+                self.key_effect(HostEffectKind::DialHints, uuid, context, manifest::dial_hints(payload).join("\n"), 0);
+            }
             "sendToPropertyInspector" => self.server.send(context, &messages::forward("sendToPropertyInspector", event, message.get("payload"))),
             _ => {} // meant for other kinds of decks, or newer than this
         }

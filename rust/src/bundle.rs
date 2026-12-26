@@ -14,7 +14,7 @@ use crate::archive::{self, Problem};
 use crate::elgato::{Import, normal_id};
 use crate::files;
 use crate::json::{self, Lenient, Object};
-use crate::model::{self, Action, Page, Profile, find_action};
+use crate::model::{self, Action, Grid, Page, Profile, find_action};
 use crate::store::Store;
 
 pub const SUFFIX: &str = ".kachelProfile";
@@ -24,7 +24,7 @@ const MANIFEST: &str = "kachel.json";
 const IMAGES: &str = "images/";
 const MAX_TOTAL_SIZE: u64 = 512 * 1024 * 1024;
 
-pub fn write(file: &str, profiles: &[&Profile], columns: i32, rows: i32, actions: &[Action], store: &Store) -> io::Result<()> {
+pub fn write(file: &str, profiles: &[&Profile], grid: Grid, actions: &[Action], store: &Store) -> io::Result<()> {
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let options = SimpleFileOptions::default();
     let mut names = Object::new(); // to tell which plugins are missing on the other side
@@ -43,6 +43,11 @@ pub fn write(file: &str, profiles: &[&Profile], columns: i32, rows: i32, actions
                 }
             }
         });
+        if let Some(name) = store.image_name(&profile.background).filter(|_| Path::new(&profile.background).is_file()) {
+            let inside = format!("{IMAGES}{name}");
+            images.insert(inside.clone(), profile.background.clone());
+            profile.background = inside;
+        }
         zip.start_file(format!("profiles/{index}.json"), options)?;
         zip.write_all(&json::write_pretty(&profile.to_json()))?;
     }
@@ -50,7 +55,7 @@ pub fn write(file: &str, profiles: &[&Profile], columns: i32, rows: i32, actions
         zip.start_file(inside, options)?;
         zip.write_all(&fs::read(path)?)?;
     }
-    let manifest = json!({"format": FORMAT_VERSION, "columns": columns, "rows": rows, "actions": names});
+    let manifest = json!({"format": FORMAT_VERSION, "columns": grid.columns, "rows": grid.rows, "actions": names});
     zip.start_file(MANIFEST, options)?;
     zip.write_all(&json::write_pretty(manifest.as_object().unwrap_or(&Object::new())))?;
     // Keys can contain passwords, so nobody else gets to read it.
@@ -59,7 +64,7 @@ pub fn write(file: &str, profiles: &[&Profile], columns: i32, rows: i32, actions
 
 /// Reads what the function above wrote, for a deck of this size. The file may come from a
 /// stranger, so nothing in it can refer to files on this computer or choose their names.
-pub fn read(file: &str, columns: i32, rows: i32, actions: &[Action], store: &Store) -> Result<Import, Problem> {
+pub fn read(file: &str, grid: Grid, actions: &[Action], store: &Store) -> Result<Import, Problem> {
     let mut contents = BTreeMap::new();
     archive::read(file, MAX_TOTAL_SIZE, |entry, content| {
         contents.insert(entry.path.join("/"), archive::read_up_to(content, u64::MAX)?);
@@ -71,7 +76,7 @@ pub fn read(file: &str, columns: i32, rows: i32, actions: &[Action], store: &Sto
         Some(newer @ FORMAT_VERSION..) => return Err(Problem::Stopped(format!("Format version {newer}"))),
         _ => return Err(Problem::Unreadable("Not a file of this app".to_owned())),
     }
-    let source_columns = manifest.int("columns").filter(|count| *count > 0).unwrap_or(columns);
+    let source_columns = manifest.int("columns").filter(|count| *count > 0).unwrap_or(grid.columns);
     let names = manifest.object("actions").cloned().unwrap_or_default();
 
     let mut result = Import::default();
@@ -81,30 +86,34 @@ pub fn read(file: &str, columns: i32, rows: i32, actions: &[Action], store: &Sto
             return Err(Problem::Unreadable(format!("Profile {} is damaged", result.profiles.len())));
         };
         profile.id = Some(normal_id(&profile.id)).filter(|id| !id.is_empty()).unwrap_or_else(model::create_id); // becomes a file name
+        let picture = |reference: &str| {
+            let name = reference.strip_prefix(IMAGES)?;
+            contents.get(reference).map(|data| store.import_image(data, picture_suffix(name)))
+        };
+        profile.background = picture(&profile.background).unwrap_or_default();
         let all_keys = profile.key_count();
         let mut lost_folders = Vec::new();
         for page in &mut profile.pages {
             for (key, mut instance) in std::mem::take(&mut page.keys) {
-                let (column, row) = (key.rem_euclid(source_columns), key.div_euclid(source_columns));
-                if !(0..columns).contains(&column) || !(0..rows).contains(&row) {
+                let slot =
+                    if model::is_dial(key) { grid.dial(key - model::FIRST_DIAL) } else { grid.key(key.rem_euclid(source_columns), key.div_euclid(source_columns)) };
+                let Some(slot) = slot else {
                     if instance.is_folder() {
                         lost_folders.push(instance.settings.string(model::FOLDER_PAGE));
                     }
                     continue;
-                }
+                };
                 instance.change_all(&mut |instance| {
                     if normal_id(&instance.context).is_empty() || !contexts.insert(instance.context.clone()) {
                         instance.context = model::create_id();
                     }
                     for look in &mut instance.appearance {
-                        look.image = match look.image.strip_prefix(IMAGES) {
-                            Some(name) => contents.get(&look.image).map(|data| store.import_image(data, picture_suffix(name))).unwrap_or_default(),
-                            None if look.image.starts_with("icon:") || look.image.starts_with("data:") => std::mem::take(&mut look.image),
-                            None => String::new(),
-                        };
+                        if !look.image.starts_with("icon:") && !look.image.starts_with("data:") {
+                            look.image = picture(&look.image).unwrap_or_default();
+                        }
                     }
                 });
-                page.keys.insert(row * columns + column, instance);
+                page.keys.insert(slot, instance);
             }
         }
         for folder in lost_folders {
@@ -144,12 +153,14 @@ mod tests {
     use serde_json::Value;
     use std::os::unix::fs::PermissionsExt;
 
+    const GRID: Grid = Grid { columns: 8, rows: 4, dials: 0 };
+
     fn controller(root: &Path) -> Controller {
         let store = Store::new(&files::text(root));
         let profiles = store.load_all("D");
         let action = |uuid: &str| Action { uuid: uuid.into(), name: format!("Name of {uuid}"), ..Action::default() };
         let actions = [model::FOLDER, model::BACK, model::SWITCH_PROFILE, "plugin.a"].map(action).to_vec();
-        Controller::new(Deck { id: "D".into(), columns: 8, rows: 4 }, store, profiles, actions, "Default")
+        Controller::new(Deck { id: "D".into(), part: String::new(), grid: GRID }, store, profiles, actions, "Default")
     }
 
     fn key(action: &str, setting: &str, value: &str) -> Instance {
@@ -178,6 +189,7 @@ mod tests {
         two.pages[0].keys.insert(4, key(model::SWITCH_PROFILE, model::TARGET_PROFILE, &one.id));
         one.apps = vec!["app".into()];
         one.options = ProfileOptions { carousel: false, resume: true, page_keys: false, last_page_key: true, brightness: 30 };
+        one.background = store.import_image(b"a landscape", "jpg");
         vec![one, two]
     }
 
@@ -207,17 +219,19 @@ mod tests {
         assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
 
         let store = Store::new(&files::text(there.path()));
-        let none = read(&file, 8, 4, &[], &store).unwrap();
+        let none = read(&file, GRID, &[], &store).unwrap();
         assert_eq!((none.keys, none.outside), (6, 0));
         assert_eq!(none.plugins["Name of plugin.a"], 2);
         let mut to = controller(there.path());
-        let read_again = || read(&file, 8, 4, &[], &store).unwrap().profiles;
+        let read_again = || read(&file, GRID, &[], &store).unwrap().profiles;
         assert_eq!(to.import_profiles(read_again()), ids);
         let mut expected = original[0].clone();
         expected.change_instances(|instance| {
             instance.appearance[0].image = instance.appearance[0].image.replace(&files::text(here.path()), &files::text(there.path()));
         });
+        expected.background = expected.background.replace(&files::text(here.path()), &files::text(there.path()));
         assert_eq!(to.profiles()[1], expected);
+        assert_eq!(fs::read(&expected.background).unwrap(), b"a landscape");
         assert_eq!(fs::read(&innermost(&to.profiles()[1]).appearance[0].image).unwrap(), b"a picture");
 
         // Once more: everything is a copy, and the copies point to each other.
@@ -231,7 +245,7 @@ mod tests {
         assert!(one.apps.is_empty()); // the first import has it
 
         // And a smaller deck
-        let small = read(&file, 5, 3, &[], &store).unwrap();
+        let small = read(&file, Grid { columns: 5, rows: 3, dials: 0 }, &[], &store).unwrap();
         assert_eq!((small.keys, small.outside), (2, 4));
         assert_eq!(small.profiles[0].pages.len(), 1);
     }
@@ -295,7 +309,7 @@ mod tests {
         let key = format!(r#"{{"action":"a","context":"same",{look}}}"#);
         let profile = format!(r#"{{"version":1,"id":"../../evil","name":"E","pages":[{{"id":"p","keys":{{"0":{key},"1":{key},"-1":{key}}}}}]}}"#);
         pack(&[(MANIFEST, r#"{"format":1,"columns":0}"#), ("profiles/0.json", &profile)]);
-        let import = read(&file, 8, 4, &[], &store).unwrap();
+        let import = read(&file, GRID, &[], &store).unwrap();
         let read_profile = &import.profiles[0];
         assert!(!normal_id(&read_profile.id).is_empty());
         assert_eq!((import.keys, import.outside), (2, 1));
@@ -304,12 +318,12 @@ mod tests {
         assert_eq!(images, ["", "", "icon:a"]);
 
         pack(&[(MANIFEST, r#"{"format":2}"#), ("profiles/0.json", &profile)]);
-        assert!(matches!(read(&file, 8, 4, &[], &store), Err(Problem::Stopped(_))));
+        assert!(matches!(read(&file, GRID, &[], &store), Err(Problem::Stopped(_))));
         pack(&[("profiles/0.json", &profile)]);
-        assert!(matches!(read(&file, 8, 4, &[], &store), Err(Problem::Unreadable(_))));
+        assert!(matches!(read(&file, GRID, &[], &store), Err(Problem::Unreadable(_))));
         pack(&[(MANIFEST, r#"{"format":1}"#), ("profiles/0.json", "{}")]);
-        assert!(matches!(read(&file, 8, 4, &[], &store), Err(Problem::Unreadable(_))));
+        assert!(matches!(read(&file, GRID, &[], &store), Err(Problem::Unreadable(_))));
         fs::write(&file, "nonsense").unwrap();
-        assert!(matches!(read(&file, 8, 4, &[], &store), Err(Problem::Unreadable(_))));
+        assert!(matches!(read(&file, GRID, &[], &store), Err(Problem::Unreadable(_))));
     }
 }

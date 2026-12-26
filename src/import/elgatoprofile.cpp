@@ -4,12 +4,13 @@
 #include "core/actionregistry.h"
 #include "core/convert.h"
 #include "core/profilestore.h"
+#include "device/deckdevice.h"
 
 using Bridge::text;
 
-ElgatoProfile ElgatoProfile::read(const QString &file, QSize size, const ActionRegistry &registry, ProfileStore &store)
+ElgatoProfile ElgatoProfile::read(const QString &file, const DeckDevice &deck, const ActionRegistry &registry, ProfileStore &store)
 {
-    const core::ImportData data = core::import_profiles(text(file), size.width(), size.height(), Convert::actions(registry), text(store.directory()));
+    const core::ImportData data = core::import_profiles(text(file), deck.columns(), deck.rows(), deck.dials(), Convert::actions(registry), text(store.directory()));
     const auto counts = [](const rust::Vec<core::Count> &list) {
         QMap<QString, int> counts;
         for (const core::Count &count : list) {

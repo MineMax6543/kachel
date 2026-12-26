@@ -161,7 +161,10 @@ QString SystemActions::draw(const Graph &graph)
             QString::number(start, 'f', 1), line.trimmed(), graph.color.toHtmlEscaped());
     }
     svg += uR"(<g fill="white" text-anchor="middle" font-family="%1">)"_s.arg(QGuiApplication::font().family().toHtmlEscaped());
-    svg += drawText(graph.label, 20, 15, false) + drawText(graph.value, 60, 30, true);
+    svg += drawText(graph.label, 20, 15, false) + drawText(graph.value, graph.note.isEmpty() ? 60 : 54, 30, true);
+    if (!graph.note.isEmpty()) {
+        svg += drawText(graph.note, 78, 14, false);
+    }
     return svg + "</g></svg>"_L1;
 }
 
@@ -216,7 +219,7 @@ void SystemActions::keyDown(const ActionEvent &event)
 {
     if (event.action == Tasks) {
         viewClosed(event.context);
-        auto *view = new TaskManager(this);
+        auto *view = new TaskManager(event.deck ? event.deck->columns() : 8, this);
         m_views.insert(event.context, view);
         connect(view, &TaskManager::changed, this, [this, context = event.context](const QList<ViewKey> &keys) {
             Q_EMIT viewRequested(context, keys);

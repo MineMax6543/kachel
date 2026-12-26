@@ -17,6 +17,8 @@ class DeckOptions : public QObject
     QML_UNCREATABLE("Provided by App")
     Q_PROPERTY(QString serial READ serial NOTIFY changed)
     Q_PROPERTY(QString firmware READ firmware NOTIFY changed)
+    /** Whether it can show pictures. A pedal cannot. */
+    Q_PROPERTY(bool hasScreen READ hasScreen NOTIFY changed)
     /** Width divided by height of the screen behind the keys. */
     Q_PROPERTY(double screenRatio READ screenRatio NOTIFY changed)
     /** 0 if the screensaver does not start by itself. */
@@ -32,6 +34,7 @@ public:
 
     QString serial() const;
     QString firmware() const;
+    bool hasScreen() const;
     double screenRatio() const;
     int screensaverMinutes() const;
     void setScreensaverMinutes(int minutes);
@@ -46,14 +49,15 @@ public:
     Q_INVOKABLE bool chooseExitPicture(const QUrl &file);
     Q_INVOKABLE void previewScreensaver();
 
+    /** Path of the copy, empty for an empty address, or nothing if it is no picture. */
+    std::optional<QString> import(const QUrl &file) const;
+
 Q_SIGNALS:
     void changed();
     void asleepChanged();
 
 private:
     Screensaver screensaver() const;
-    /** Path of the copy, empty for an empty address, or nothing if it is no picture. */
-    std::optional<QString> import(const QUrl &file) const;
 
     ProfileStore *const m_store;
     QPointer<DeckController> m_deck;

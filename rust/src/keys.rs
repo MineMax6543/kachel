@@ -21,6 +21,31 @@ pub fn combination(modifiers: u32, key: u32) -> String {
     text + &name
 }
 
+/// Reads what the function above wrote. Returns the modifiers and a value of Qt::Key.
+pub fn parse(combination: &str) -> Option<(u32, u32)> {
+    let (mut modifiers, mut rest) = (0, combination);
+    'next: loop {
+        for (prefix, modifier) in [("Meta+", META), ("Ctrl+", CONTROL), ("Alt+", ALT), ("Shift+", SHIFT), ("Num+", KEYPAD)] {
+            if let Some(after) = rest.strip_prefix(prefix) {
+                modifiers |= modifier;
+                rest = after;
+                continue 'next;
+            }
+        }
+        break;
+    }
+    if rest == "Space" {
+        return Some((modifiers, 0x20));
+    }
+    let mut characters = rest.chars();
+    if let (Some(character), None) = (characters.next(), characters.next()) {
+        let mut upper = character.to_uppercase();
+        let single = upper.next().filter(|_| upper.next().is_none()).unwrap_or(character);
+        return Some((modifiers, u32::from(single)));
+    }
+    NAMES.iter().find(|(_, name)| *name == rest).map(|(code, _)| (modifiers, *code))
+}
+
 fn key_name(key: u32) -> Option<String> {
     if key == 0x20 {
         return Some("Space".to_owned());
@@ -97,6 +122,10 @@ mod tests {
         assert_eq!(combination(ALT, u32::from('ß')), "Alt+ß");
         assert_eq!(combination(ALT, 0x0100_000c), "");
         assert_eq!(combination(0, 0xd83d), "");
+        for (modifiers, key) in [(CONTROL | SHIFT, u32::from('A')), (META, u32::from('+')), (KEYPAD | ALT, u32::from('5')), (0, 0x0100_0030), (SHIFT, 0x20)] {
+            assert_eq!(parse(&combination(modifiers, key)), Some((modifiers, key)));
+        }
+        assert_eq!((parse(""), parse("Ctrl+K, Ctrl+C")), (None, None));
         assert!(NAMES.is_sorted_by_key(|(code, _)| *code));
     }
 }

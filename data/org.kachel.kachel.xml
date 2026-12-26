@@ -20,4 +20,10 @@
     <sub-class-of type="application/zip"/>
     <glob pattern="*.kachelProfile"/>
   </mime-type>
+  <mime-type type="application/x-streamdeck-iconpack">
+    <comment>Stream Deck icon pack</comment>
+    <comment xml:lang="de">Stream-Deck-Icon-Paket</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.streamDeckIconPack"/>
+  </mime-type>
 </mime-info>

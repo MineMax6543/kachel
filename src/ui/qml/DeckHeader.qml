@@ -141,6 +141,11 @@ RowLayout {
             onTriggered: dialogs.exportFile(App.profileId)
         }
         QQC2.MenuItem {
+            text: i18nc("@action:inmenu", "Export for Elgato's App…")
+            icon.name: "tabler-file-export"
+            onTriggered: dialogs.exportFile(App.profileId, true)
+        }
+        QQC2.MenuItem {
             text: i18nc("@action:inmenu", "Delete")
             icon.name: "tabler-trash"
             enabled: App.profiles.length > 1

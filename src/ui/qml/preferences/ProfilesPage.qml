@@ -235,6 +235,11 @@ PreferencePage {
             icon.name: "tabler-file-export"
             onTriggered: dialogs.exportFile(menu.profile.id)
         }
+        QQC2.MenuItem {
+            text: i18nc("@action:inmenu", "Export for Elgato's App…")
+            icon.name: "tabler-file-export"
+            onTriggered: dialogs.exportFile(menu.profile.id, true)
+        }
         QQC2.MenuSeparator {}
         QQC2.MenuItem {
             objectName: "deleteProfile"

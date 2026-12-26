@@ -44,6 +44,7 @@ public:
         QString value;
         QList<double> history; ///< from 0 to 1, the newest last
         QString color;
+        QString note = {}; ///< a small line below the value
     };
     /** Draws a key as SVG. */
     static QString draw(const Graph &graph);

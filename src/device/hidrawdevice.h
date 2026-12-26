@@ -8,7 +8,7 @@
 
 #include <memory>
 
-/** A Stream Deck XL reached through /dev/hidraw*. The core talks to it on a thread of its own. */
+/** A Stream Deck reached through /dev/hidraw*. The core talks to it on a thread of its own. */
 class HidrawDevice : public DeckDevice
 {
     Q_OBJECT
@@ -19,14 +19,9 @@ public:
     static std::unique_ptr<HidrawDevice> open(const QString &node, QString *error = nullptr);
 
     QString id() const override;
-    QString name() const override;
-    int columns() const override;
-    int rows() const override;
-    int keyPixels() const override;
-    QSize screenSize() const override;
     QString firmware() const override;
 
-    void setKeyImage(int key, const QImage &image) override;
+    void setKeyImage(int slot, const QImage &image) override;
     void setScreenImage(const QImage &image) override;
     void setExitImage(const QImage &image) override;
     void setBrightness(int percent) override;

@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  Use your Stream Deck XL on KDE Plasma, with the plugins you know.<br>
+  Use your Stream Deck on KDE Plasma, with the plugins you know.<br>
   <img alt="KDE Plasma 6" src="https://img.shields.io/badge/KDE_Plasma-6-3daee9">
   <a href="LICENSE"><img alt="License: GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-f67400"></a>
 </p>
@@ -47,15 +47,20 @@ Other distributions: [build it yourself](docs/reference.md#build-and-run).
 | ⛓️ **Multi-actions** | several steps with one key, switching between two sets, a random one, delays |
 | 👆 **Key logic** | different actions for press, double press and hold |
 | 🖥️ **Desktop** | apps, files, websites, commands, hotkeys, text, KDE shortcuts, virtual desktops, activities |
-| 🎵 **Media and sound** | play, pause, skip, covers, volume and mute for each device and app |
+| 🎵 **Media and sound** | play, pause, skip, covers, volume and mute for each device and app, sound files |
 | 📈 **System** | load, temperatures, network speed and other sensors, with a graph |
-| 🗃️ **Task manager** | fills the deck with the load and the busiest programs, and quits apps |
+| 🗃️ **Task manager** | fills the deck with the load and the busiest programs, shows processor, memory, graphics card, drives and network in detail, and quits apps |
 | ⏲️ **Timer** | counts down on the key and notifies you at the end |
-| 🎨 **Look** | own titles and pictures, animated ones too, a screensaver, a picture for when Kachel is not running |
+| 🖱️ **Deck on the screen** | your keys above all windows, for the mouse |
+| 🎨 **Look** | almost 6,000 icons, icon packs, own titles and pictures, animated ones too, one picture behind all keys, a screensaver, a picture for when Kachel is not running |
 | ↩️ **Editor** | drag and drop, copy and paste, undo and redo |
 
-Made for the Stream Deck XL. Other models, dials, encrypted plugins and plugins that are only
-made for Windows or macOS do not work.
+Encrypted plugins and plugins that are only made for Windows or macOS do not work.
+
+> [!NOTE]
+> Only the **Stream Deck XL** was tested on the device. Support for the Stream Deck, MK.2, Mini, +,
+> \+ XL, Neo and Pedal is built from Elgato's documentation. If you have one of these, please
+> [tell us how it went](https://github.com/MineMax6543/kachel/issues).
 
 ## Examples
 

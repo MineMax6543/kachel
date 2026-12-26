@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "app/screendeck.h"
+
+#include <KConfigGroup>
+#include <KLocalizedQmlContext>
+#include <KSharedConfig>
+#include <LayerShellQt/Window>
+
+#include <QGuiApplication>
+#include <QQmlApplicationEngine>
+#include <QQuickWindow>
+#include <QScreen>
+
+#include <algorithm>
+
+using namespace Qt::StringLiterals;
+
+static KConfigGroup state()
+{
+    return KSharedConfig::openStateConfig(u"kachelstaterc"_s)->group(u"ScreenDeck"_s);
+}
+
+ScreenDeck::ScreenDeck(QObject *parent)
+    : QObject(parent)
+{
+}
+
+ScreenDeck::~ScreenDeck() = default;
+
+bool ScreenDeck::isSupported()
+{
+    return QGuiApplication::platformName().startsWith("wayland"_L1);
+}
+
+QQuickWindow *ScreenDeck::window() const
+{
+    return m_engine ? qobject_cast<QQuickWindow *>(m_engine->rootObjects().value(0)) : nullptr;
+}
+
+bool ScreenDeck::isVisible() const
+{
+    return m_engine != nullptr;
+}
+
+void ScreenDeck::close()
+{
+    setVisible(false);
+}
+
+void ScreenDeck::setVisible(bool visible)
+{
+    if (visible == isVisible() || (visible && !isSupported())) {
+        return;
+    }
+    if (!visible) {
+        window()->hide();
+        m_engine.release()->deleteLater(); // it may be a button in the window that closes it
+        Q_EMIT visibleChanged(false);
+        return;
+    }
+    m_engine = std::make_unique<QQmlApplicationEngine>();
+    KLocalization::setupLocalizedContext(m_engine.get());
+    m_engine->setInitialProperties({{u"place"_s, QVariant::fromValue(this)}});
+    m_engine->loadFromModule("org.kachel.ui", "ScreenDeck");
+    QQuickWindow *const window = this->window();
+    if (!window) {
+        m_engine.reset();
+        return;
+    }
+    const KConfigGroup config = state();
+    const QString name = config.readEntry("screen", QString());
+    const auto screens = QGuiApplication::screens();
+    const auto known = std::ranges::find(screens, name, &QScreen::name);
+    window->setScreen(known == screens.end() ? QGuiApplication::primaryScreen() : *known);
+
+    auto *layer = LayerShellQt::Window::get(window);
+    layer->setScope(u"kachel-deck"_s);
+    layer->setLayer(LayerShellQt::Window::LayerTop);
+    layer->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityNone);
+    layer->setAnchors({LayerShellQt::Window::AnchorTop, LayerShellQt::Window::AnchorLeft});
+    layer->setExclusiveZone(-1); // places are counted from the edges of the screen, not of panels
+
+    // In the middle at first
+    const QSize room = window->screen()->availableSize() - window->size();
+    moveTo(config.readEntry("position", QPoint(room.width() / 2, room.height() / 2)));
+    m_moving = false;
+    // A deck with more keys must not hang over the edge.
+    const auto stay = [this] {
+        moveTo(m_place);
+    };
+    connect(window, &QWindow::widthChanged, this, stay);
+    connect(window, &QWindow::heightChanged, this, stay);
+    connect(window, &QQuickWindow::frameSwapped, this, [this] {
+        m_moving = false;
+    }, Qt::QueuedConnection);
+    // The screen may be unplugged.
+    connect(window, &QWindow::visibleChanged, this, [this] {
+        if (const QQuickWindow *window = this->window(); window && !window->isVisible()) {
+            setVisible(false);
+        }
+    }, Qt::QueuedConnection);
+    window->show();
+    Q_EMIT visibleChanged(true);
+}
+
+void ScreenDeck::moveTo(QPoint place)
+{
+    QQuickWindow *const window = this->window();
+    if (!window) {
+        return;
+    }
+    const QSize room = window->screen()->size() - window->size();
+    m_place = QPoint(std::clamp(place.x(), 0, std::max(room.width(), 0)), std::clamp(place.y(), 0, std::max(room.height(), 0)));
+    LayerShellQt::Window::get(window)->setMargins(QMargins(m_place.x(), m_place.y(), 0, 0));
+    m_moving = true;
+    window->update();
+}
+
+void ScreenDeck::drag(QPointF start, QPointF now)
+{
+    // The pointer is measured from the window, so it only counts again once that has moved.
+    if (!m_moving) {
+        m_start = start.toPoint();
+        m_pointer = m_place + now.toPoint();
+        moveTo(m_pointer - m_start);
+    }
+}
+
+void ScreenDeck::drop()
+{
+    QQuickWindow *const window = this->window();
+    if (!window) {
+        return;
+    }
+    const QPoint pointer = window->screen()->geometry().topLeft() + m_pointer;
+    if (QScreen *other = QGuiApplication::screenAt(pointer); other && other != window->screen()) {
+        window->hide(); // a layer stays on its screen for as long as it is shown
+        window->setScreen(other);
+        moveTo(pointer - other->geometry().topLeft() - m_start);
+        window->show();
+        m_moving = false;
+    }
+    KConfigGroup config = state();
+    config.writeEntry("position", m_place);
+    config.writeEntry("screen", window->screen()->name());
+    config.sync();
+}

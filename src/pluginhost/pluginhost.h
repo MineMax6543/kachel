@@ -47,6 +47,8 @@ public:
 
     QList<PluginBackend *> plugins() const;
     PluginBackend *plugin(const QString &uuid) const;
+    /** What a profile for another app has to say about them. */
+    rust::Vec<core::PluginInfo> installed() const;
     bool install(const PluginPackage &package, QString *error = nullptr);
     /** Deletes the plugin and its settings. Its keys stay, but show that something is missing. */
     void remove(const QString &uuid);

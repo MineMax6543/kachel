@@ -22,6 +22,10 @@ class KeyEditor : public QObject
     QML_ELEMENT
     QML_UNCREATABLE("Provided by App")
     Q_PROPERTY(int key READ key WRITE setKey NOTIFY keyChanged)
+    /** Whether this is a dial and not a key. */
+    Q_PROPERTY(bool isDial READ isDial NOTIFY keyChanged)
+    /** What turning, pressing, touching and holding the dial does. May be shorter. */
+    Q_PROPERTY(QStringList dialHints READ dialHints NOTIFY changed)
     Q_PROPERTY(bool occupied READ occupied NOTIFY changed)
     Q_PROPERTY(QString context READ context NOTIFY changed)
     Q_PROPERTY(QString actionName READ actionName NOTIFY changed)
@@ -60,6 +64,8 @@ public:
 
     int key() const;
     void setKey(int key);
+    bool isDial() const;
+    QStringList dialHints() const;
     bool occupied() const;
     QString context() const;
     QString actionName() const;
@@ -100,6 +106,8 @@ public:
 
     /** Uses a picture file on the key. Returns false if it is not a readable picture. */
     Q_INVOKABLE bool setImageFile(const QUrl &file);
+    /** The same with the content of a picture file. */
+    bool setImageData(const QByteArray &data);
     Q_INVOKABLE void setImageIcon(const QString &name);
     Q_INVOKABLE void resetImage();
 

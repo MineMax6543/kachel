@@ -72,6 +72,7 @@ struct Profile {
     QList<Page> pages;
     QStringList apps; ///< IDs of the apps that bring this profile up
     ProfileOptions options;
+    QString background; ///< file with a picture behind all keys, or empty
 
     const Page *page(const QString &id) const;
     /** The normal pages in display order. */

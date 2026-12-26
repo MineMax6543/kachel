@@ -192,6 +192,59 @@ private Q_SLOTS:
         QCOMPARE(deck()->instance(0)->steps[0].state, 1);
     }
 
+    void dials()
+    {
+        const QString Dial = u"dev.kachel.scripted.dial"_s;
+        setUp();
+        tearDown();
+        QFile manifest(dir->filePath(u"plugins/dev.kachel.scripted.sdPlugin/manifest.json"_s));
+        QVERIFY(manifest.open(QIODevice::ReadWrite));
+        QJsonObject content = QJsonDocument::fromJson(manifest.readAll()).object();
+        QJsonArray actions = content["Actions"_L1].toArray();
+        actions.append(QJsonObject{{u"UUID"_s, Dial}, {u"Name"_s, u"Dial"_s}, {u"Icon"_s, u"imgs/key"_s}, {u"Controllers"_s, QJsonArray{u"Encoder"_s}}, {u"States"_s, QJsonArray{QJsonObject{{u"Image"_s, u"imgs/key"_s}}}},
+                                   {u"Encoder"_s, QJsonObject{{u"layout"_s, u"$B1"_s}, {u"TriggerDescription"_s, QJsonObject{{u"Rotate"_s, u"Change it"_s}}}}}});
+        content["Actions"_L1] = actions;
+        manifest.resize(0);
+        manifest.write(QJsonDocument(content).toJson());
+        manifest.close();
+        createHost();
+        decks->addVirtualDeck(u"plus"_s);
+        QVERIFY(!deck()->assign(0, Dial));
+        QVERIFY(deck()->assign(DeckSlot::FirstDial + 2, Dial));
+        QVERIFY(deck()->assign(0, One));
+        QCOMPARE(deck()->dialHints(DeckSlot::FirstDial + 2).first(), u"Change it"_s);
+        host->start();
+        QTRY_COMPARE(events().count(u"willAppear"_s), 2);
+        const QJsonObject info = received().first()["info"_L1].toObject()["devices"_L1].toArray().first().toObject();
+        QCOMPARE(info["type"_L1].toInt(), 7);
+
+        device()->turn(DeckSlot::FirstDial + 2, -2);
+        QTRY_VERIFY(events().contains(u"dialRotate"_s));
+        const QJsonObject turned = last(u"dialRotate"_s)["payload"_L1].toObject();
+        QCOMPARE(turned["ticks"_L1].toInt(), -2);
+        QCOMPARE(turned["pressed"_L1], QJsonValue(false));
+        QCOMPARE(turned["controller"_L1], u"Encoder"_s);
+        QCOMPARE(turned["coordinates"_L1].toObject(), (QJsonObject{{u"column"_s, 2}, {u"row"_s, 0}}));
+        device()->press(DeckSlot::FirstDial + 2);
+        device()->release(DeckSlot::FirstDial + 2);
+        Q_EMIT device()->stripTouched(DeckSlot::FirstDial + 2, true, QPoint(5, 6));
+        QTRY_VERIFY(events().contains(u"touchTap"_s));
+        QVERIFY(events().contains(u"dialDown"_s) && events().contains(u"dialUp"_s) && !events().contains(u"keyDown"_s));
+        const QJsonObject touched = last(u"touchTap"_s)["payload"_L1].toObject();
+        QCOMPARE(touched["hold"_L1], QJsonValue(true));
+        QCOMPARE(touched["tapPos"_L1].toArray(), (QJsonArray{5, 6}));
+
+        const QString context = deck()->instance(DeckSlot::FirstDial + 2)->context;
+        const QImage before = device()->keyImage(DeckSlot::FirstDial + 2);
+        command(0, {QJsonObject{{u"event"_s, u"setFeedback"_s}, {u"context"_s, context}, {u"payload"_s, QJsonObject{{u"title"_s, u"Zoom"_s}, {u"indicator"_s, 70}}}},
+                    QJsonObject{{u"event"_s, u"setTriggerDescription"_s}, {u"context"_s, context}, {u"payload"_s, QJsonObject{{u"rotate"_s, u"Zoom"_s}, {u"push"_s, u"Reset"_s}}}}});
+        const QImage bar = device()->keyImage(DeckSlot::FirstDial + 2);
+        QVERIFY(bar != before);
+        QCOMPARE(deck()->dialHints(DeckSlot::FirstDial + 2).first(2), (QStringList{u"Zoom"_s, u"Reset"_s}));
+        command(0, {QJsonObject{{u"event"_s, u"setFeedbackLayout"_s}, {u"context"_s, context}, {u"payload"_s, QJsonObject{{u"layout"_s, u"$A1"_s}}}}});
+        QVERIFY(device()->keyImage(DeckSlot::FirstDial + 2) != bar);
+    }
+
     void appsStartAndQuit()
     {
         setUp();

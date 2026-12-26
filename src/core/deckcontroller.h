@@ -11,6 +11,7 @@
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QHash>
+#include <QMap>
 #include <QTimer>
 
 #include <chrono>
@@ -64,11 +65,15 @@ public:
     QStringList importProfiles(const QList<Profile> &profiles);
     /** Writes profiles and their pictures to a file. Returns a technical message if that fails. */
     QString exportProfiles(const QStringList &ids, const QString &file) const;
+    /** Writes a *.streamDeckProfile file. @p lost gets the actions that do not exist in Elgato's app. */
+    QString exportForElgato(const QString &id, const QString &file, const rust::Vec<core::PluginInfo> &plugins, QMap<QString, int> *lost) const;
     /** Returns the ID of the copy. */
     QString duplicateProfile(const QString &id, const QString &name);
     void moveProfile(const QString &id, int position);
     void renameProfile(const QString &id, const QString &name);
     void setProfileOptions(const QString &id, const ProfileOptions &options);
+    /** Shows a file with a picture behind all keys of the profile, or nothing for an empty path. */
+    void setBackground(const QString &id, const QString &picture);
     /** The profile can be restored. The last one cannot be removed. */
     bool removeProfile(const QString &id);
     bool switchProfile(const QString &id) override;
@@ -99,8 +104,12 @@ public:
     void openFolder(const QString &page) override;
     void leaveFolder() override;
     void turnPage(int offset) override;
+    bool showPage(int number) override;
+    void sleep() override;
 
-    // Keys of the current page
+    // Keys and dials of the current page, see DeckSlot
+    /** Whether the action is made for keys or dials, whichever this is. */
+    bool canAssign(int key, const QString &action) const;
     const ActionInstance *instance(int key) const;
     bool assign(int key, const QString &action);
     /** Places a copy with a new identity. Folders cannot be copied. */
@@ -143,12 +152,20 @@ public:
     void closeView();
     /** Does what pressing the key on the deck does. */
     void tap(int key);
+    /** The same as pressing or releasing a key or dial by hand. */
+    void hold(int slot, bool down);
+    void turn(int slot, int ticks);
 
     /** The key as the deck shows it, with the present picture of an animation. */
     QImage render(int key, int pixels) const;
+    /** The strip above a dial; @p scale is 1 for the size on the deck. */
+    QImage renderDial(int slot, double scale) const;
+    /** What turning, pressing, touching and holding the dial does. May be shorter. */
+    QStringList dialHints(int slot) const;
     /** The key of the page, even if a view covers it. */
     QImage renderPage(int key, int pixels) const;
 
+    int columns() const override;
     int brightness() const override;
     void setBrightness(int percent) override;
     Screensaver screensaver() const;
@@ -194,6 +211,8 @@ private:
     void run();
     void carryOut(const core::Effect &effect);
     void draw(int key);
+    /** Whether this key of a view shows the next ones, because there is no room for all. */
+    bool isMoreKey(int number) const;
     void showView(ActionBackend *backend, const QString &context, const QList<ViewKey> &keys);
     /** Starts, goes on with, or ends the animation of a key, depending on what it shows. */
     void animate(int key);
@@ -202,6 +221,14 @@ private:
     const Animation *chosenPicture(const QString &reference) const;
     void waitForFrame();
     void handleKey(int key, bool pressed);
+    /** Someone uses the deck, so the screensaver has to wait. */
+    void noticeUse();
+    /** The small screen of the Neo, which shows the page and the time. */
+    void drawInfoBar();
+    /** The part of the profile's picture that is behind this key, or a null image. */
+    QImage background(int key) const;
+    /** Pixels to draw keys with, also if the deck itself cannot show them. */
+    int keyPixels() const;
     void setIdle(bool idle);
     /** Starts to wait for the screensaver from the beginning, if there is reason to. */
     void waitForIdle();
@@ -212,7 +239,16 @@ private:
     ActionRegistry *const m_registry;
     rust::Box<core::Controller> m_core;
     QList<std::pair<ViewKey, QImage>> m_view; ///< what is on the view, without the way back
+    qsizetype m_viewStart = 0; ///< the first one shown; small decks do not have room for all
     QHash<QString, QHash<int, Animation>> m_images; ///< sent by actions; context, then state
+
+    /** The strip above a dial. */
+    struct Strip {
+        QJsonObject layout; ///< empty until the action asks for another one
+        QJsonObject values;
+        std::optional<QStringList> hints;
+    };
+    QHash<QString, Strip> m_strips; ///< by context
 
     struct Playback {
         Animation animation;
@@ -221,12 +257,14 @@ private:
     };
     QHash<int, Playback> m_playing; ///< by key
     mutable QCache<QString, Animation> m_animations; ///< pictures chosen by the user
+    mutable std::pair<QString, QImage> m_background; ///< the picture behind all keys by its path
     QElapsedTimer m_clock;
     QTimer m_frameTimer;
     bool m_watched = false;
     QTimer m_saveTimer;
     QTimer m_idleTimer;
     QTimer m_previewTimer;
+    QTimer m_minuteTimer; ///< for the clock on the info bar
     std::chrono::milliseconds m_minute = std::chrono::minutes(1);
     bool m_away = false;
 

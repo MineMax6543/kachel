@@ -4,12 +4,14 @@
 #include "core/coreactions.h"
 #include "core/deckmanager.h"
 #include "import/elgatoprofile.h"
+#include "pluginhost/pluginhost.h"
 #include "kde/autostart.h"
 #include "kde/installedapps.h"
 
 #include <KLocalizedString>
 
 #include <QFileInfo>
+#include <QQmlEngine>
 #include <QJSEngine>
 #include <QLoggingCategory>
 
@@ -32,6 +34,9 @@ QString countedNames(const QMap<QString, int> &counts)
 }
 }
 
+static constexpr QLatin1StringView KachelFile{".kachelProfile"};
+static constexpr QLatin1StringView ElgatoFile{".streamDeckProfile"};
+
 App *App::s_instance = nullptr;
 
 App::App(DeckManager *decks, ActionRegistry *registry, ProfileStore *store, PluginHost *plugins, QObject *parent)
@@ -39,7 +44,9 @@ App::App(DeckManager *decks, ActionRegistry *registry, ProfileStore *store, Plug
     , m_decks(decks)
     , m_registry(registry)
     , m_store(store)
-    , m_keys(registry)
+    , m_host(plugins)
+    , m_keys(registry, KeyGridModel::Part::Keys)
+    , m_dials(registry, KeyGridModel::Part::Dials)
     , m_actions(registry)
     , m_editor(registry, store)
     , m_plugins(plugins)
@@ -66,6 +73,12 @@ App::App(DeckManager *decks, ActionRegistry *registry, ProfileStore *store, Plug
             select(nullptr);
         }
     });
+    const auto chooseActions = [this] {
+        // Steps are the same for keys and dials.
+        m_actions.setForDials(m_editor.isDial() && !m_editor.stepsOpen());
+    };
+    connect(&m_editor, &KeyEditor::keyChanged, this, chooseActions);
+    connect(&m_editor, &KeyEditor::stepsOpenChanged, this, chooseActions);
     select(decks->decks().value(0));
 }
 
@@ -74,9 +87,10 @@ App::~App()
     s_instance = nullptr;
 }
 
-App *App::create(QQmlEngine *, QJSEngine *)
+App *App::create(QQmlEngine *engine, QJSEngine *)
 {
     Q_ASSERT(s_instance);
+    engine->addImageProvider(u"iconlibrary"_s, new IconProvider(s_instance->m_icons.library()));
     QJSEngine::setObjectOwnership(s_instance, QJSEngine::CppOwnership);
     return s_instance;
 }
@@ -94,9 +108,10 @@ void App::select(DeckController *deck)
         connect(deck, &DeckController::viewChanged, this, &App::viewChanged);
         connect(deck, &DeckController::brightnessChanged, this, &App::brightnessChanged);
         connect(deck, &DeckController::historyChanged, this, &App::historyChanged);
-        deck->setWatched(m_watching);
+        deck->setWatched(m_watching || m_onScreen);
     }
     m_keys.setDeck(deck);
+    m_dials.setDeck(deck);
     m_editor.setDeck(deck);
     m_options.setDeck(deck);
     Q_EMIT deckChanged();
@@ -131,6 +146,22 @@ void App::redo()
     }
 }
 
+bool App::onScreen() const
+{
+    return m_onScreen;
+}
+
+void App::setOnScreen(bool onScreen)
+{
+    if (onScreen != m_onScreen) {
+        m_onScreen = onScreen;
+        if (m_deck) {
+            m_deck->setWatched(m_watching || m_onScreen);
+        }
+        Q_EMIT onScreenChanged();
+    }
+}
+
 bool App::watching() const
 {
     return m_watching;
@@ -141,7 +172,7 @@ void App::setWatching(bool watching)
     if (watching != m_watching) {
         m_watching = watching;
         if (m_deck) {
-            m_deck->setWatched(watching);
+            m_deck->setWatched(m_watching || m_onScreen);
         }
         Q_EMIT watchingChanged();
     }
@@ -201,7 +232,7 @@ QString App::problemText() const
     case DeckManager::Problem::None:
         break;
     }
-    return i18n("Plug in your Stream Deck XL. It will appear here by itself.");
+    return i18n("Plug in your Stream Deck. It will appear here by itself.");
 }
 
 QVariantList App::profiles() const
@@ -223,6 +254,7 @@ QVariantList App::profiles() const
                                     {u"pageKeys"_s, profile.options.pageKeys},
                                     {u"lastPageKey"_s, profile.options.lastPageKey},
                                     {u"isDefault"_s, profile.id == m_deck->defaultProfile()},
+                                    {u"background"_s, profile.background.isEmpty() ? QUrl() : QUrl::fromLocalFile(profile.background)},
                                     {u"brightness"_s, profile.options.brightness}});
         }
     }
@@ -279,8 +311,7 @@ void App::importProfiles(const QUrl &file)
         report(failed, i18n("Connect your deck first. Profiles belong to a deck."));
         return;
     }
-    const DeckDevice *device = m_deck->device();
-    ElgatoProfile import = ElgatoProfile::read(file.toLocalFile(), QSize(device->columns(), device->rows()), *m_registry, *m_store);
+    ElgatoProfile import = ElgatoProfile::read(file.toLocalFile(), *m_deck->device(), *m_registry, *m_store);
     if (import.error != ElgatoProfile::Error::None) {
         qCWarning(lcImport).noquote() << "Cannot import" << file.toLocalFile() << "-" << import.detail;
         report(failed,
@@ -300,7 +331,7 @@ void App::importProfiles(const QUrl &file)
 
     QStringList notes;
     if (import.outside > 0) {
-        notes << i18np("One key was left out because this deck has fewer keys.", "%1 keys were left out because this deck has fewer keys.", import.outside);
+        notes << i18np("One key or dial was left out because this deck has fewer.", "%1 keys and dials were left out because this deck has fewer.", import.outside);
     }
     if (!import.unsupported.isEmpty()) {
         notes << i18n("Kachel does not have these functions yet: %1. Their keys look the same but do nothing.", countedNames(import.unsupported));
@@ -316,6 +347,30 @@ void App::importProfiles(const QUrl &file)
     report(i18np("Profile Imported", "%1 Profiles Imported", int(import.profiles.size())),
            i18np("%2 is ready, with one key.", "%2 is ready, with %1 keys.", import.keys, QLocale().createSeparatedList(quoted)),
            notes);
+}
+
+bool App::addIconPack(const QUrl &file)
+{
+    QString id;
+    QString detail;
+    const IconLibrary::Error error = m_icons.library()->install(file.toLocalFile(), &id, &detail);
+    if (error != IconLibrary::Error::None) {
+        qCWarning(lcImport).noquote() << "Cannot add" << file.toLocalFile() << "-" << detail;
+        report(i18nc("@title:window", "Icon Pack Not Added"),
+               error == IconLibrary::Error::Encrypted ? i18n("This icon pack is encrypted and only works in Elgato's app.") : i18n("This file is not an icon pack, or it is damaged."));
+        return false;
+    }
+    m_icons.show(id);
+    const auto pack = m_icons.library()->pack(id);
+    report(i18nc("@title:window", "Icon Pack Added"),
+           i18np("“%2” has one icon.", "“%2” has %1 icons.", pack ? pack->icons : 0, pack ? pack->name : id),
+           {i18n("To use them, select a key, click its picture and choose “Icon Library”.")});
+    return true;
+}
+
+bool App::useLibraryIcon(const QString &pack, int icon)
+{
+    return m_editor.setImageData(m_icons.library()->data(pack, icon));
 }
 
 void App::showSettings(const QString &page)
@@ -346,6 +401,21 @@ void App::setProfileOptions(const QString &id, bool carousel, bool resume, bool 
     if (m_deck) {
         m_deck->setProfileOptions(id, {.carousel = carousel, .resume = resume, .pageKeys = pageKeys, .lastPageKey = lastPageKey, .brightness = brightness});
     }
+}
+
+bool App::hasBackground() const
+{
+    return m_deck && !m_deck->profile().background.isEmpty();
+}
+
+bool App::setProfileBackground(const QString &id, const QUrl &file)
+{
+    const auto path = m_options.import(file);
+    if (!m_deck || !path) {
+        return false;
+    }
+    m_deck->setBackground(id, *path);
+    return true;
 }
 
 void App::setDefaultProfile(const QString &id)
@@ -426,6 +496,20 @@ void App::closeView()
     }
 }
 
+void App::holdKey(int slot, bool down)
+{
+    if (m_deck) {
+        m_deck->hold(slot, down);
+    }
+}
+
+void App::turnDial(int slot, int ticks)
+{
+    if (m_deck) {
+        m_deck->turn(slot, ticks);
+    }
+}
+
 void App::pressKey(int key)
 {
     if (m_deck) {
@@ -455,9 +539,19 @@ KeyGridModel *App::keys()
     return &m_keys;
 }
 
+KeyGridModel *App::dials()
+{
+    return &m_dials;
+}
+
 ActionListModel *App::actions()
 {
     return &m_actions;
+}
+
+IconModel *App::icons()
+{
+    return &m_icons;
 }
 
 KeyEditor *App::editor()
@@ -533,7 +627,7 @@ void App::forgetDeletedProfiles()
     }
 }
 
-QString App::exportName(const QString &id) const
+QString App::exportName(const QString &id, bool forElgato) const
 {
     QString name = i18nc("name of a file with all profiles, with a date", "Profiles %1", QDate::currentDate().toString(Qt::ISODate));
     if (m_deck && !id.isEmpty()) {
@@ -545,7 +639,7 @@ QString App::exportName(const QString &id) const
             name.prepend(i18nc("start of a file name", "Profile"));
         }
     }
-    return name + ".kachelProfile"_L1;
+    return name + (forElgato ? ElgatoFile : KachelFile);
 }
 
 bool App::exportProfiles(const QString &id, const QUrl &file)
@@ -560,20 +654,57 @@ bool App::exportProfiles(const QString &id, const QUrl &file)
             ids.append(profile.id);
         }
     }
-    QString path = file.toLocalFile();
-    if (!path.endsWith(".kachelProfile"_L1, Qt::CaseInsensitive)) {
-        path += ".kachelProfile"_L1; // or it could not be opened again
-        if (QFileInfo::exists(path)) { // the file dialog asked about another name
-            report(i18nc("@title:window", "Profiles Not Exported"), i18n("There is already a file named “%1”.", QFileInfo(path).fileName()));
-            return false;
-        }
+    const std::optional<QString> path = exportPath(file, KachelFile);
+    if (!path) {
+        return false;
     }
-    const QString problem = m_deck->exportProfiles(ids, path);
+    const QString problem = m_deck->exportProfiles(ids, *path);
     if (!problem.isEmpty()) {
-        qCWarning(lcImport).noquote() << "Cannot write" << path << "-" << problem;
-        report(i18nc("@title:window", "Profiles Not Exported"), i18n("The file could not be written. Check that there is enough space and that you may write to this folder."));
+        reportUnwritten(*path, problem);
     }
     return problem.isEmpty();
+}
+
+void App::reportUnwritten(const QString &path, const QString &problem)
+{
+    qCWarning(lcImport).noquote() << "Cannot write" << path << "-" << problem;
+    report(i18nc("@title:window", "Profiles Not Exported"), i18n("The file could not be written. Check that there is enough space and that you may write to this folder."));
+}
+
+std::optional<QString> App::exportPath(const QUrl &file, QLatin1StringView suffix)
+{
+    QString path = file.toLocalFile();
+    if (!path.endsWith(suffix, Qt::CaseInsensitive)) {
+        path += suffix; // or it could not be opened again
+        if (QFileInfo::exists(path)) { // the file dialog asked about another name
+            report(i18nc("@title:window", "Profiles Not Exported"), i18n("There is already a file named “%1”.", QFileInfo(path).fileName()));
+            return {};
+        }
+    }
+    return path;
+}
+
+bool App::exportForElgato(const QString &id, const QUrl &file)
+{
+    if (!m_deck || !file.isLocalFile()) {
+        return false;
+    }
+    const std::optional<QString> path = exportPath(file, ElgatoFile);
+    if (!path) {
+        return false;
+    }
+    QMap<QString, int> lost;
+    const QString problem = m_deck->exportForElgato(id, *path, m_host->installed(), &lost);
+    if (!problem.isEmpty()) {
+        reportUnwritten(*path, problem);
+        return false;
+    }
+    QStringList notes{i18n("Kachel is not made by Elgato, and this has not been tried with that app yet. Keep the profile in Kachel until you have seen that it works there.")};
+    if (!lost.isEmpty()) {
+        notes.prepend(i18n("Elgato's app has nothing like these actions: %1. They were left out, wholly or in part.", countedNames(lost)));
+    }
+    report(i18nc("@title:window", "Profile Exported"), i18n("The file is made for Elgato's app on Windows and macOS."), notes);
+    return true;
 }
 
 void App::goToPage(const QString &id)
@@ -623,6 +754,30 @@ void App::openKey(int key)
         m_editor.setKey(key);
         m_editor.setStepsOpen(true);
     }
+}
+
+bool App::canAssign(int key, const QString &action) const
+{
+    return m_deck && m_deck->canAssign(key, action);
+}
+
+bool App::canMove(int from, int to) const
+{
+    if (!m_deck || DeckSlot::isDial(from) == DeckSlot::isDial(to)) {
+        return m_deck;
+    }
+    const ActionInstance *other = m_deck->instance(to);
+    return canPlace(m_deck->instance(from), to) && (!other || canPlace(other, from));
+}
+
+bool App::canPlace(const ActionInstance *instance, int key) const
+{
+    return instance && m_deck->canAssign(key, instance->action);
+}
+
+bool App::canPasteOn(int key) const
+{
+    return m_deck && m_clipboard && canPlace(&*m_clipboard, key);
 }
 
 void App::assign(int key, const QString &action)
