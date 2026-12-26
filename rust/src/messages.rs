@@ -4,6 +4,7 @@
 use serde_json::{Value, json};
 
 use crate::color;
+use crate::deckapp;
 use crate::json::Object;
 use crate::manifest::Manifest;
 use crate::model::{self, Device, Event, Style};
@@ -69,6 +70,7 @@ pub fn info(manifest: &Manifest, devices: &[Device], desktop: &Desktop) -> Value
             "buttonPressedTextColor": "#969696FF",
             "highlightColor": format!("{}FF", desktop.accent.to_uppercase()),
         },
+        "deckApps": {"version": deckapp::VERSION},
         "devicePixelRatio": 2,
         "devices": devices,
         "plugin": {"uuid": manifest.uuid, "version": manifest.version},
@@ -157,6 +159,14 @@ pub fn key_event(name: &str, event: &Event, multi_state: bool, id: &str) -> Valu
     let mut message = forward(event_name(name, event), event, Some(&Value::Object(payload)));
     with_id(&mut message, id);
     message
+}
+
+/// The user opened a deck app, which has room for so many keys at once.
+pub fn deck_app_did_open(event: &Event, multi_state: bool, columns: i32, rows: i32) -> Value {
+    let mut payload = key_payload(event, multi_state);
+    payload.insert("version".to_owned(), deckapp::VERSION.into());
+    payload.insert("size".to_owned(), json!({"columns": columns, "rows": rows}));
+    forward("deckAppDidOpen", event, Some(&Value::Object(payload)))
 }
 
 pub fn with_id(message: &mut Value, id: &str) {

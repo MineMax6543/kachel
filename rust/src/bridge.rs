@@ -64,6 +64,11 @@ pub mod ffi {
         /// Whether it can be a step of a multi-action.
         in_multi_actions: bool,
         in_key_logic: bool,
+        /// Whether it is a deck app, which needs a deck that is large enough.
+        opens_view: bool,
+        /// Whether it hears about a press at once, because it matters how long that takes. Others
+        /// do what they do when the key is released.
+        acts_on_press: bool,
     }
 
     #[derive(Debug)]
@@ -286,6 +291,8 @@ pub mod ffi {
         HistoryChanged,
         /// Tell the action in `event`, which has a view, that key `value` of it was pressed.
         ViewKeyDown,
+        /// Tell the action in `event` that the pressed key of its view was let go.
+        ViewKeyUp,
         /// Tell the action in `event` that its view is gone.
         ViewClosed,
         /// A view opened or closed.
@@ -461,6 +468,21 @@ pub mod ffi {
         SwitchProfile,
         /// Not checked yet.
         OpenUrl,
+        /// Show page `text` of the deck app with this context, filled with `app_keys`. `value` is 1
+        /// if the user went back to it.
+        ShowApp,
+        CloseApp,
+    }
+
+    /// A key of a deck app.
+    #[derive(Clone, Debug, Default, PartialEq)]
+    struct AppKey {
+        id: String,
+        image: String,
+        title: String,
+        name: String,
+        /// The plugin wants to know how long it is held.
+        hold: bool,
     }
 
     #[derive(Default)]
@@ -590,6 +612,10 @@ pub mod ffi {
         fn visible(self: &Controller) -> Vec<Event>;
         fn look(self: &Controller, key: i32) -> Look;
         fn open_view(self: &mut Controller, context: &str, count: i32) -> bool;
+        fn view_start(self: &Controller) -> i32;
+        fn scroll_view_to(self: &mut Controller, start: i32);
+        fn navigation_right(self: &Controller) -> bool;
+        fn set_navigation_right(self: &mut Controller, right: bool);
         fn close_view(self: &mut Controller);
         fn view_owner(self: &Controller) -> String;
         fn view_key(self: &Controller, key: i32) -> i32;
@@ -647,6 +673,7 @@ pub mod ffi {
         fn touch(self: &mut Controller, dial: i32, hold: bool, x: i32, y: i32);
         fn swipe(self: &mut Controller, offset: i32);
         fn can_assign(self: &Controller, slot: i32, action: &str) -> bool;
+        fn fits_deck_apps(self: &Controller) -> bool;
         fn set_brightness(self: &mut Controller, percent: i32);
         fn refresh(self: &mut Controller);
         fn screensaver(self: &Controller) -> Screensaver;
@@ -732,6 +759,15 @@ pub mod ffi {
         /// The layout in a file of the plugin as JSON, or nothing.
         fn layout(self: &Host, uuid: &str, file: &str) -> String;
         fn open_deep_link(self: &Host, url: &str) -> bool;
+        /// Tells the plugin that the user opened the deck app on this key, with room for so many
+        /// keys. Returns false if the plugin is not running.
+        fn open_app(self: &mut Host, uuid: &str, event: &Event, columns: i32, rows: i32) -> bool;
+        fn app_keys(self: &Host, context: &str) -> Vec<AppKey>;
+        fn app_key_down(self: &mut Host, context: &str, key: &str, held: bool);
+        fn app_key_up(self: &mut Host, context: &str);
+        /// Returns false if the app has nothing to go back to.
+        fn app_back(self: &mut Host, context: &str) -> bool;
+        fn app_closed(self: &mut Host, context: &str);
         fn open_page(self: &mut Host, event: &Event) -> SettingsPage;
         fn close_page(self: &mut Host, event: &Event);
         fn next(self: &mut Host) -> bool;

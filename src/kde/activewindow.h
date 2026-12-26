@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "kde/kwinscript.h"
+
 #include <QDBusContext>
 #include <QObject>
 #include <QTimer>
 
 /**
- * Reports which app is in front. Wayland does not tell apps about each other's windows, so a
- * small script inside KWin does. It is loaded again when KWin restarts.
+ * Reports which app is in front.
  */
 class ActiveWindow : public QObject, protected QDBusContext
 {
@@ -15,7 +16,6 @@ class ActiveWindow : public QObject, protected QDBusContext
     Q_CLASSINFO("D-Bus Interface", "org.kachel.ActiveWindow")
 public:
     explicit ActiveWindow(QObject *parent = nullptr);
-    ~ActiveWindow() override;
 
     void start();
 
@@ -27,11 +27,8 @@ Q_SIGNALS:
     void changed(const QString &appId, const QString &windowClass);
 
 private:
-    void load();
-
+    KWinScript m_script;
     QTimer m_settle;
-    QTimer m_retry;
-    int m_attempts = 0;
     QString m_appId;
     QString m_windowClass;
 };

@@ -19,7 +19,7 @@ class ActionListModel : public QAbstractListModel
     QML_UNCREATABLE("Provided by App")
     Q_PROPERTY(QString filterText READ filterText WRITE setFilterText NOTIFY filterTextChanged)
 public:
-    enum Role { GroupRole = Qt::UserRole, IsCategoryRole, ExpandedRole, UuidRole, NameRole, TooltipRole, ImageRole };
+    enum Role { GroupRole = Qt::UserRole, IsCategoryRole, ExpandedRole, UuidRole, NameRole, TooltipRole, ImageRole, DeckAppRole };
 
     explicit ActionListModel(ActionRegistry *registry, QObject *parent = nullptr);
 

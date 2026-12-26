@@ -58,6 +58,9 @@ Rectangle {
                     required property string name
                     required property string tooltip
                     required property var image
+                    required property bool isDeckApp
+                    /** The deck has too few keys for it. */
+                    readonly property bool tooLarge: isDeckApp && !App.fitsDeckApps
 
                     /** It was dragged, and the pointer or the focus did not come back since. Whatever
                         the release after a drag leaves behind must not light it up. */
@@ -67,6 +70,8 @@ Rectangle {
                     function use(): void {
                         if (isCategory) {
                             App.actions.toggle(group);
+                        } else if (tooLarge) {
+                            return;
                         } else if (App.editor.stepsOpen) {
                             root.stepRequested(uuid);
                         } else if (App.editor.key >= 0 && !App.editor.occupied) {
@@ -86,7 +91,7 @@ Rectangle {
                     leftPadding: Kirigami.Units.largeSpacing + (isCategory ? 0 : Kirigami.Units.iconSizes.small + Kirigami.Units.smallSpacing)
                     rightPadding: Kirigami.Units.largeSpacing
                     text: name
-                    Accessible.name: name
+                    Accessible.name: tooLarge ? i18nc("@item name of an action", "%1, Deck App, not for this deck", name) : isDeckApp ? i18nc("@item name of an action, and that it is a deck app", "%1, Deck App", name) : name
                     Accessible.role: isCategory ? Accessible.Button : Accessible.ListItem
                     onHoveredChanged: {
                         if (hovered) {
@@ -112,7 +117,7 @@ Rectangle {
                         }
                     }
 
-                    QQC2.ToolTip.text: tooltip
+                    QQC2.ToolTip.text: isDeckApp ? tooltip + "\n" + tag.explanation : tooltip
                     QQC2.ToolTip.visible: lit && tooltip.length > 0
                     QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
 
@@ -155,15 +160,21 @@ Rectangle {
                             Layout.fillWidth: true
                             text: item.name
                             font.bold: item.isCategory
-                            opacity: item.isCategory || item.lit ? 1 : 0.8
+                            opacity: item.tooLarge ? 0.45 : item.isCategory || item.lit ? 1 : 0.8
                             elide: Text.ElideRight
+                        }
+                        DeckAppTag {
+                            id: tag
+
+                            visible: item.isDeckApp
+                            explained: false
                         }
                     }
 
                     DragHandler {
                         id: drag
 
-                        enabled: !item.isCategory
+                        enabled: !item.isCategory && !item.tooLarge
                         target: null
                         onActiveChanged: {
                             if (active) {

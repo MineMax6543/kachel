@@ -58,14 +58,18 @@ install(TARGETS kachel-webplugin DESTINATION ${KDE_INSTALL_LIBEXECDIR})
 
 add_library(kachelkde STATIC
     kde/activewindow.cpp kde/activewindow.h
+    kde/deckapp.cpp kde/deckapp.h
     kde/desktopactions.cpp kde/desktopactions.h
     kde/installedapps.cpp kde/installedapps.h
     kde/audiomixer.h
     kde/idlewatch.cpp kde/idlewatch.h
     kde/autostart.cpp kde/autostart.h
+    kde/keyart.cpp kde/keyart.h
+    kde/kwinscript.cpp kde/kwinscript.h
     kde/keysender.cpp kde/keysender.h
     kde/mediaactions.cpp kde/mediaactions.h
     kde/mediaplayers.cpp kde/mediaplayers.h
+    kde/mixerapp.cpp kde/mixerapp.h
     kde/plasma.cpp kde/plasma.h
     kde/programs.cpp kde/programs.h
     kde/pulsemixer.cpp kde/pulsemixer.h
@@ -73,6 +77,8 @@ add_library(kachelkde STATIC
     kde/systemactions.cpp kde/systemactions.h
     kde/taskmanager.cpp kde/taskmanager.h
     kde/timeractions.cpp kde/timeractions.h
+    kde/windowlist.cpp kde/windowlist.h
+    kde/windowsapp.cpp kde/windowsapp.h
 )
 target_link_libraries(kachelkde PUBLIC kachelcore Qt6::DBus PRIVATE KF6::ConfigCore KF6::CoreAddons KF6::I18n KF6::KIOGui KF6::PulseAudioQt KF6::Service KSysGuard::Formatter KSysGuard::ProcessCore KSysGuard::Sensors PkgConfig::Xkbcommon Qt6::Multimedia Qt6::Network Qt6::Qml Qt6::WaylandClient)
 # Written in C and not by us
@@ -81,6 +87,7 @@ qt_generate_wayland_protocol_client_sources(kachelkde PRIVATE_CODE FILES ${Wayla
 set(qml_files
     ui/qml/ActionList.qml
     ui/qml/AppPicker.qml
+    ui/qml/DeckAppTag.qml
     ui/qml/DeckCell.qml
     ui/qml/DeckGrid.qml
     ui/qml/DeckHeader.qml

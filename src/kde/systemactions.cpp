@@ -196,35 +196,28 @@ void SystemActions::disappear(const ActionEvent &event)
 
 void SystemActions::viewKeyDown(const QString &context, const QString &key)
 {
-    if (TaskManager *view = m_views.value(context)) {
-        view->press(key);
-    }
+    m_apps.press(context, key);
+}
+
+void SystemActions::viewKeyUp(const QString &context)
+{
+    m_apps.release(context);
 }
 
 bool SystemActions::viewBack(const QString &context)
 {
-    TaskManager *view = m_views.value(context);
-    return view && view->back();
+    return m_apps.back(context);
 }
 
 void SystemActions::viewClosed(const QString &context)
 {
-    if (TaskManager *view = m_views.take(context)) {
-        view->disconnect(this);
-        view->deleteLater(); // may be what led here
-    }
+    m_apps.close(context);
 }
 
 void SystemActions::keyDown(const ActionEvent &event)
 {
     if (event.action == Tasks) {
-        viewClosed(event.context);
-        auto *view = new TaskManager(event.deck ? event.deck->columns() : 8, this);
-        m_views.insert(event.context, view);
-        connect(view, &TaskManager::changed, this, [this, context = event.context](const QList<ViewKey> &keys) {
-            Q_EMIT viewRequested(context, keys);
-        });
-        view->start();
+        m_apps.open<TaskManager>(event, event.deck ? event.deck->viewColumns() : 7, event.deck ? event.deck->viewRows() : 4);
         return;
     }
     const KService::Ptr service = KService::serviceByDesktopName(u"org.kde.plasma-systemmonitor"_s);

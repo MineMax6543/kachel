@@ -15,6 +15,7 @@
 #include <QTimer>
 
 #include <chrono>
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -165,7 +166,12 @@ public:
     /** The key of the page, even if a view covers it. */
     QImage renderPage(int key, int pixels) const;
 
-    int columns() const override;
+    int viewColumns() const override;
+    int viewRows() const override;
+    /** Whether the keys to go back and to scroll are at the right edge. */
+    bool navigationRight() const;
+    void setNavigationRight(bool right);
+    bool fitsDeckApps() const override;
     int brightness() const override;
     void setBrightness(int percent) override;
     Screensaver screensaver() const;
@@ -211,9 +217,7 @@ private:
     void run();
     void carryOut(const core::Effect &effect);
     void draw(int key);
-    /** Whether this key of a view shows the next ones, because there is no room for all. */
-    bool isMoreKey(int number) const;
-    void showView(ActionBackend *backend, const QString &context, const QList<ViewKey> &keys);
+    void showView(ActionBackend *backend, const QString &context, const QList<ViewKey> &keys, const QString &page, bool returns);
     /** Starts, goes on with, or ends the animation of a key, depending on what it shows. */
     void animate(int key);
     void showNextFrames();
@@ -238,8 +242,12 @@ private:
     const std::unique_ptr<DeckDevice> m_device;
     ActionRegistry *const m_registry;
     rust::Box<core::Controller> m_core;
-    QList<std::pair<ViewKey, QImage>> m_view; ///< what is on the view, without the way back
-    qsizetype m_viewStart = 0; ///< the first one shown; small decks do not have room for all
+    QList<std::pair<ViewKey, QImage>> m_view; ///< what the action filled the view with, also what is not shown
+    std::function<void()> m_viewPress; ///< what the pressed key of the view does once it is released
+    bool m_viewHolds = false; ///< the action waits for viewKeyUp()
+    QString m_viewPage; ///< its name, or the ID of its first key
+    QHash<QString, int> m_viewStarts; ///< how far others were scrolled, by their m_viewPage
+    bool m_viewReturns = false; ///< the view goes back to what it showed before
     QHash<QString, QHash<int, Animation>> m_images; ///< sent by actions; context, then state
 
     /** The strip above a dial. */

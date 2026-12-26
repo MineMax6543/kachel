@@ -25,6 +25,8 @@ class DeckOptions : public QObject
     Q_PROPERTY(int screensaverMinutes READ screensaverMinutes WRITE setScreensaverMinutes NOTIFY changed)
     Q_PROPERTY(bool screensaverWhenLocked READ screensaverWhenLocked WRITE setScreensaverWhenLocked NOTIFY changed)
     Q_PROPERTY(QUrl screensaverPicture READ screensaverPicture NOTIFY changed)
+    /** Whether the keys to go back and to scroll are at the right edge. */
+    Q_PROPERTY(bool navigationRight READ navigationRight WRITE setNavigationRight NOTIFY changed)
     Q_PROPERTY(QUrl exitPicture READ exitPicture NOTIFY changed)
     Q_PROPERTY(bool asleep READ asleep NOTIFY asleepChanged)
 public:
@@ -42,6 +44,8 @@ public:
     void setScreensaverWhenLocked(bool enabled);
     QUrl screensaverPicture() const;
     QUrl exitPicture() const;
+    bool navigationRight() const;
+    void setNavigationRight(bool right);
     bool asleep() const;
 
     /** Keep a copy of the picture. An empty address removes it. Return false if it cannot be read. */

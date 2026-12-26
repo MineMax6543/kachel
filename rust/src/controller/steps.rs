@@ -45,6 +45,8 @@ enum Phase {
     Held,
     /// It was released, and may be pressed again.
     Released,
+    /// It is down for the second time.
+    Again,
     /// What it does is settled, but it is still down.
     Settled,
 }
@@ -116,15 +118,11 @@ impl Controller {
     fn press_logic(&mut self, context: &str) {
         let second = self.runs.presses.get(context).is_some_and(|(phase, _)| *phase == Phase::Released);
         let next = if second {
-            self.start_lane(context, DOUBLE_LANE);
-            (Phase::Settled, String::new())
+            (Phase::Again, String::new())
         } else if self.has_steps(context, HOLD_LANE) {
             (Phase::Held, self.wait(HOLD))
-        } else if self.has_steps(context, DOUBLE_LANE) {
-            (Phase::Held, String::new())
         } else {
-            self.start_lane(context, PRESS_LANE);
-            (Phase::Settled, String::new())
+            (Phase::Held, String::new())
         };
         self.runs.presses.insert(context.to_owned(), next);
     }
@@ -135,11 +133,15 @@ impl Controller {
                 let timer = self.wait(DOUBLE);
                 self.runs.presses.insert(context.to_owned(), (Phase::Released, timer));
             }
-            Some((phase @ (Phase::Held | Phase::Settled), _)) => {
-                let press = *phase == Phase::Held;
+            Some((phase @ (Phase::Held | Phase::Again | Phase::Settled), _)) => {
+                let lane = match phase {
+                    Phase::Held => Some(PRESS_LANE),
+                    Phase::Again => Some(DOUBLE_LANE),
+                    _ => None,
+                };
                 self.runs.presses.remove(context);
-                if press {
-                    self.start_lane(context, PRESS_LANE);
+                if let Some(lane) = lane {
+                    self.start_lane(context, lane);
                 }
                 self.settle(context);
             }
@@ -275,6 +277,7 @@ impl Controller {
         };
         let fits = |definition: &&model::Action| {
             model::can_be_step(action) && (if matches!(own.as_str(), model::KEY_LOGIC | model::DIAL) { definition.in_key_logic } else { definition.in_multi_actions })
+                && self.has_room(definition)
         };
         let Some(definition) = self.definition(action).filter(fits).filter(|_| (0..model::lanes(&own)).contains(&lane)) else {
             return String::new();

@@ -2,17 +2,30 @@
 
 What you get here because Kachel is made for KDE Plasma. For the usual Stream Deck functions, see the [comparison](parity.md).
 
-## Dynamic views
+## Deck apps
 
-A dynamic view fills the whole deck with keys that change by themselves. The key at the top left leads back. Unlike a folder, there is nothing to set up or edit.
+A deck app runs on the deck itself: it fills all keys and changes them by itself. One column at the edge is only for finding your way: the key at the top leads back, the two at the bottom scroll, if there is more to see. Choose the side in **Settings → Deck → Navigation**. Unlike a folder, there is nothing to set up or edit. Actions that open one carry the tag **Deck App** in the window; search for it to find them all.
 
-**Task Manager** is the first one:
+Deck apps need a deck with at least 5 × 3 keys: Stream Deck, XL or + XL. On Mini, Neo, + and Pedal they are greyed out. If one gets there with an imported profile, the key stays but does not open.
+
+Plugins can bring deck apps, too. The [Deck App standard](deck-apps.md) says how, and is open for other programs to use.
+
+### Mixer
+
+Like a mixing desk, with a column each for the speakers, the microphone and every app that plays something. Hold **+** or **−** to go on. An app that falls silent keeps its place, so that no other one moves under your finger.
+
+### Windows
+
+All open windows with their titles, from every virtual desktop. Press one to bring it to the front, and again to minimize it. The one in front is blue, minimized ones are dim.
+
+### Task Manager
 
 - The top row shows the load of the processor, its temperature, memory, graphics card, disk and network. Press one of them for a page of its own, for example with every drive or the power and memory of the graphics card.
-- The other keys show the 24 busiest programs, sorted by processor or memory. All processes of an app count as one.
+- The other keys show the busiest programs, 21 at a time on an XL and 24 on a + XL, sorted by processor or memory. All processes of an app count as one.
+- On an XL or + XL, graphs run over a whole row: for the processor, memory, graphics card, disks, download, upload, and the processor load and memory of a program. Everything about one part is on one page, without turning over.
 - Press a program to see more about it, or to quit it. If an app does not react, you can force it. Kachel itself and parts of the system cannot be quit here.
 
-The view stays open when another app comes to the front. On a deck with fewer keys, **More** shows the next ones.
+All of them stay open when another app comes to the front. When you go back, you are where you left off.
 
 ## Deck on the screen
 

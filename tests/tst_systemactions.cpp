@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core/imageloader.h"
+#include "kde/keyart.h"
 #include "kde/programs.h"
 #include "kde/systemactions.h"
 #include "kde/taskmanager.h"
 #include "statistics.h"
 #include "ui/sensormodel.h"
 
+#include <QPainter>
 #include <QElapsedTimer>
 #include <QRegularExpression>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+
+#include <cmath>
 
 using namespace Qt::StringLiterals;
 
@@ -191,7 +195,7 @@ private Q_SLOTS:
         actions->appear(press);
         QVERIFY(images.isEmpty());
         actions->keyDown(press);
-        QVERIFY(keys.size() > 10 && keys.size() <= 31);
+        QVERIFY(keys.size() > 10 && keys.size() <= 56);
         QCOMPARE(texts(0).first(), u"CPU"_s);
         QTRY_VERIFY(texts(0).last().endsWith(u'%'));
         for (const ViewKey &key : std::as_const(keys)) {
@@ -203,7 +207,8 @@ private Q_SLOTS:
         const QString program = keys.at(7).name;
         actions->viewKeyDown(u"tasks"_s, keys.at(7).id);
         QCOMPARE(keys.first().name, program);
-        QVERIFY(keys.size() <= 12);
+        QCOMPARE(keys.size(), 28);
+        QCOMPARE(std::ranges::count_if(keys, [](const ViewKey &key) { return key.id.startsWith("strip:"_L1); }), 14);
         // Killing takes asking first.
         QVERIFY(std::ranges::none_of(keys, [](const ViewKey &key) { return key.id == "kill"_L1; }));
         QVERIFY(actions->viewBack(u"tasks"_s));
@@ -215,7 +220,7 @@ private Q_SLOTS:
                 actions->viewKeyDown(u"tasks"_s, key.id); // only looks
                 const qsizetype quit = std::ranges::find(keys, u"end"_s, &ViewKey::id) - keys.begin();
                 QVERIFY(quit == keys.size() || quit == 5); // the seventh key with the one that leads back
-                QCOMPARE(keys.value(9).id, u"program-disk"_s);
+                QCOMPARE(keys.value(8).id, u"program-disk"_s);
                 apps += quit == 5;
                 QVERIFY(actions->viewBack(u"tasks"_s));
             }
@@ -289,6 +294,51 @@ private Q_SLOTS:
         actions->viewClosed(u"tasks"_s);
         qInfo() << helped << "helpers";
         QTRY_COMPARE(helpers(), 0);
+    }
+
+    void graphOverKeys()
+    {
+        KeyArt::Strip strip{u"CPU"_s, u"42%"_s, u"Peak 97%"_s, u"#3daee9"_s, {}, 120};
+        for (int i = 0; i < 120; ++i) {
+            strip.history.append(0.5 + 0.45 * std::sin(i / 9.0));
+        }
+        const QStringList keys = KeyArt::strip(strip, 8);
+        QCOMPARE(keys.size(), 8);
+        QImage row(8 * 120 - 24, 96, QImage::Format_RGB32);
+        row.fill(Qt::darkGray);
+        QPainter painter(&row);
+        for (int i = 0; i < 8; ++i) {
+            const QImage key = ImageLoader::load(keys[i], 96);
+            QVERIFY(!key.isNull());
+            QVERIFY(key.pixelColor(1, 90).blue() > 60 && key.pixelColor(94, 90).blue() > 60); // no gap at the edges
+            painter.drawImage(i * 120, 0, key);
+        }
+        painter.end();
+        if (const QString folder = qEnvironmentVariable("KACHEL_SHOTS"); !folder.isEmpty()) {
+            row.save(folder + "/strip.png"_L1);
+        }
+        // Long values become smaller instead of being cut off.
+        QImage values(4 * 96, 96, QImage::Format_RGB32);
+        QPainter all(&values);
+        int column = 0;
+        for (const QString &value : {u"30,7 MiB"_s, u"85,6 MiB/s"_s, u"1.011 KiB/s"_s, u"1023,9 MiB/s"_s}) {
+            strip.value = value;
+            const QString first = KeyArt::strip(strip, 7).first();
+            QVERIFY2(first.contains(u'>' + value + u'<'), qPrintable(value));
+            const QImage key = ImageLoader::load(first, 96);
+            all.drawImage(96 * column++, 0, key);
+        }
+        all.end();
+        if (const QString folder = qEnvironmentVariable("KACHEL_SHOTS"); !folder.isEmpty()) {
+            values.save(folder + "/strip-values.png"_L1);
+        }
+        // A new graph begins at the right.
+        strip.history = {0.5, 0.5, 0.5};
+        const QStringList young = KeyArt::strip(strip, 8);
+        QCOMPARE(ImageLoader::load(young[3], 96).pixelColor(48, 80), QColor(Qt::black));
+        QVERIFY(ImageLoader::load(young[7], 96).pixelColor(94, 80).blue() > 60);
+        strip.history.clear();
+        QVERIFY(!ImageLoader::load(KeyArt::strip(strip, 9).last(), 96).isNull());
     }
 
     void drawing()

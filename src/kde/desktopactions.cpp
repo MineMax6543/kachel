@@ -3,6 +3,7 @@
 
 #include "kde/installedapps.h"
 #include "kde/plasma.h"
+#include "kde/windowsapp.h"
 
 #include <KIO/ApplicationLauncherJob>
 #include <KIO/CommandLauncherJob>
@@ -49,6 +50,7 @@ QKeySequence keysOf(const QJsonObject &settings, int state)
 DesktopActions::DesktopActions(const QString &keyToken, QObject *parent)
     : ActionBackend(parent)
     , m_keys(keyToken)
+    , m_windows(this)
 {
     connect(&m_keys, &KeySender::refused, this, [this] {
         Q_EMIT feedbackRequested(m_lastTyped, false);
@@ -83,17 +85,24 @@ QList<ActionDefinition> DesktopActions::actions() const
     ActionDefinition hotkeys = define(HotkeySwitch, i18n("Hotkey Switch"), u"tabler-arrows-exchange"_s, i18n("Changes between two key combinations with every press"));
     hotkeys.states[0].name = i18nc("state of a key", "First hotkey is next");
     hotkeys.states.append(StateDefinition{.image = hotkeys.icon, .name = i18nc("state of a key", "Second hotkey is next")});
+    ActionDefinition windows = define(Windows, i18n("Windows"), u"tabler-app-window"_s, i18n("Shows all open windows. Press one to bring it to the front, and again to minimize it."));
+    windows.opensView = true;
+    // The app in front may want to know how long, such as for push to talk.
+    ActionDefinition hotkey = define(Hotkey, i18n("Hotkey"), u"tabler-keyboard"_s, i18n("Presses a key combination in the app in front, for as long as you hold the key"));
+    hotkey.actsOnPress = true;
+    hotkeys.actsOnPress = true;
     return {
         define(LaunchApp, i18n("Start App"), u"tabler-apps"_s, i18n("Starts an app or a Steam game")),
         define(OpenFile, i18n("Open File or Folder"), u"tabler-file"_s, i18n("Opens a file or folder with its usual app")),
         define(OpenWebsite, i18n("Open Website"), u"tabler-world"_s, i18n("Opens an address in the browser")),
         define(RunCommand, i18n("Run Command"), u"tabler-terminal-2"_s, i18n("Runs a command line in the background")),
-        define(Hotkey, i18n("Hotkey"), u"tabler-keyboard"_s, i18n("Presses a key combination in the app in front, for as long as you hold the key")),
+        hotkey,
         hotkeys,
         define(TypeText, i18n("Type Text"), u"tabler-cursor-text"_s, i18n("Types a text into the app in front")),
         define(KdeShortcut, i18n("KDE Shortcut"), u"tabler-command"_s, i18n("Does what a global shortcut does, even if no key is assigned to it")),
         define(VirtualDesktop, i18n("Virtual Desktop"), u"tabler-layout-dashboard"_s, i18n("Changes to another virtual desktop")),
         define(Activity, i18n("Activity"), u"tabler-stack-2"_s, i18n("Changes to another activity")),
+        windows,
     };
 }
 
@@ -182,8 +191,38 @@ void DesktopActions::keyUp(const ActionEvent &event)
     releaseKeys(event.context);
 }
 
+void DesktopActions::viewKeyDown(const QString &context, const QString &key)
+{
+    m_apps.press(context, key);
+}
+
+void DesktopActions::viewKeyUp(const QString &context)
+{
+    m_apps.release(context);
+}
+
+bool DesktopActions::viewBack(const QString &context)
+{
+    return m_apps.back(context);
+}
+
+void DesktopActions::viewClosed(const QString &context)
+{
+    m_apps.close(context);
+    if (m_apps.isEmpty()) {
+        m_windows.stop();
+    }
+}
+
 void DesktopActions::keyDown(const ActionEvent &event)
 {
+    if (event.action == Windows) {
+        m_apps.open<WindowsApp>(event, &m_windows);
+        if (!m_apps.isEmpty()) {
+            m_windows.start();
+        }
+        return;
+    }
     const QString context = event.context;
     const auto alert = [this, context] {
         Q_EMIT feedbackRequested(context, false);

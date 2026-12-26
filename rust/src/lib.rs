@@ -13,6 +13,7 @@ mod bundle;
 mod color;
 mod controller;
 mod deck;
+mod deckapp;
 mod elgato;
 mod elgato_export;
 mod files;

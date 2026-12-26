@@ -2,7 +2,7 @@
 # Builds the package from the files around it: run "makepkg -si" in this folder.
 pkgname=kachel
 pkgver=0.1.0
-pkgrel=12
+pkgrel=15
 pkgdesc="Native KDE Plasma app for the Stream Deck that runs Stream Deck plugins"
 arch=(x86_64 aarch64)
 license=(GPL-3.0-or-later)

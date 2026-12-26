@@ -296,6 +296,12 @@ void PluginHost::carryOut(const core::HostEffect &effect)
     case core::HostEffectKind::Resources:
         Q_EMIT plugin->resourcesRequested(context, Bridge::json(effect.text));
         break;
+    case core::HostEffectKind::ShowApp:
+        plugin->showApp(context, text(effect.text), effect.value != 0);
+        break;
+    case core::HostEffectKind::CloseApp:
+        Q_EMIT plugin->viewCloseRequested(context);
+        break;
     case core::HostEffectKind::SwitchProfile:
         switchProfile(plugin, effect);
         break;

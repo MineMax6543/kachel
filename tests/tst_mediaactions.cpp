@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Runs on a bus of its own with made-up media players and a made-up sound server.
 #include "fakemixer.h"
+#include "core/imageloader.h"
 #include "kde/mediaactions.h"
+#include "kde/mixerapp.h"
 
 #include <QBuffer>
 #include <QDBusConnection>
@@ -95,6 +97,84 @@ private Q_SLOTS:
         connect(actions.get(), &ActionBackend::titleRequested, this, [this](const QString &context, const QString &title) {
             titles[context] = title;
         });
+    }
+
+    void mixerDesk()
+    {
+        QList<ViewKey> keys;
+        MixerApp app(mixer.get(), 4, 3);
+        connect(&app, &DeckApp::changed, this, [&keys](const QList<ViewKey> &shown) {
+            keys = shown;
+        });
+        const auto idAt = [&keys](int column, int row) {
+            return keys.value(row * 4 + column - 1).id;
+        };
+        app.start();
+        QCOMPARE(keys.size(), 12); // one desk
+        QCOMPARE(idAt(1, 0), u"mute:output"_s);
+        QCOMPARE(idAt(1, 1), u"up:output"_s);
+        QCOMPARE(idAt(1, 2), u"down:output"_s);
+        QTRY_COMPARE(idAt(3, 0), u"mute:Music"_s);
+
+        // Held keys go on until they are released.
+        app.press(u"down:Music"_s);
+        QCOMPARE(mixer->levels[u"Music"_s].percent, 100); // not yet
+        QTRY_VERIFY(mixer->levels[u"Music"_s].percent <= 85);
+        app.release();
+        const int percent = mixer->levels[u"Music"_s].percent;
+        QTest::qWait(600);
+        QCOMPARE(mixer->levels[u"Music"_s].percent, percent);
+        app.press(u"mute:Music"_s);
+        QVERIFY(mixer->levels[u"Music"_s].muted);
+        app.press(u"up:Music"_s); // louder means audible
+        app.release();
+        QVERIFY(!mixer->levels[u"Music"_s].muted);
+        QCOMPARE(mixer->levels[u"Music"_s].percent, percent + 5);
+
+        // An app that falls silent while its key is held keeps its place, and new ones follow.
+        app.press(u"down:Music"_s);
+        const auto level = mixer->levels.take(u"Music"_s);
+        mixer->levels[u"Browser"_s] = {50, false, {}};
+        mixer->levels[u"Call"_s] = {150, false, {}};
+        mixer->names = {u"Browser"_s, u"Call"_s};
+        Q_EMIT mixer->changed();
+        QTest::qWait(600);
+        QVERIFY(!mixer->levels.contains(u"Music"_s));
+        QCOMPARE(idAt(3, 0), u"mute:Music"_s);
+        QCOMPARE(idAt(3, 1), QString());
+        QCOMPARE(idAt(4, 0), u"mute:Browser"_s);
+        mixer->levels[u"Music"_s] = level;
+        Q_EMIT mixer->changed();
+        QCOMPARE(idAt(3, 1), u"up:Music"_s);
+
+        // The next desk
+        QCOMPARE(keys.size(), 24);
+        QCOMPARE(idAt(1, 3), u"mute:Call"_s);
+        QCOMPARE(idAt(1, 5), u"down:Call"_s);
+        app.press(u"up:Call"_s); // already louder than it could get here
+        app.release();
+        QCOMPARE(mixer->levels[u"Call"_s].percent, 150);
+        for (const ViewKey &key : std::as_const(keys)) {
+            QVERIFY(key.id.isEmpty() || (!key.name.isEmpty() && !ImageLoader::load(key.image, 96).isNull()));
+        }
+        QVERIFY(!app.back());
+    }
+
+    void mixerView()
+    {
+        QList<ViewKey> keys;
+        connect(actions.get(), &ActionBackend::viewRequested, this, [&keys](const QString &, const QList<ViewKey> &shown) {
+            keys = shown;
+        });
+        actions->keyDown(event(MediaActions::Mixer, {}));
+        QCOMPARE(keys.size(), 28);
+        actions->viewKeyDown(u"key"_s, u"down:output"_s);
+        actions->viewKeyUp(u"key"_s);
+        QCOMPARE(mixer->levels[AudioMixer::Output].percent, 35);
+        actions->viewKeyDown(u"key"_s, u"down:output"_s);
+        actions->viewClosed(u"key"_s); // while it is held
+        QTest::qWait(600);
+        QCOMPARE(mixer->levels[AudioMixer::Output].percent, 35);
     }
 
     void volume()

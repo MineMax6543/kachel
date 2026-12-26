@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <utility>
 
 using namespace Qt::StringLiterals;
 using namespace std::chrono_literals;
@@ -26,6 +27,9 @@ Q_LOGGING_CATEGORY(lcKeys, "kachel.keys", QtInfoMsg)
 
 namespace
 {
+/** What a key of a view is, as in rust/src/controller/view.rs. Above 0, it is one of the action. */
+enum ViewPlace { ViewBack = 0, ViewNothing = -1, ViewUp = -2, ViewDown = -3, ViewUpEnd = -4, ViewDownEnd = -5 };
+
 rust::Box<core::Controller> createCore(const DeckDevice &device, const ProfileStore &store, const ActionRegistry &registry)
 {
     rust::Vec<core::ProfileData> profiles;
@@ -140,8 +144,13 @@ void DeckController::attach(ActionBackend *backend)
         core::controller_resources_requested(*m_core, text(context), Bridge::json(resources));
         run();
     });
-    connect(backend, &ActionBackend::viewRequested, this, [this, backend](const QString &context, const QList<ViewKey> &keys) {
-        showView(backend, context, keys);
+    connect(backend, &ActionBackend::viewRequested, this, [this, backend](const QString &context, const QList<ViewKey> &keys, const QString &page, bool returns) {
+        showView(backend, context, keys, page, returns);
+    });
+    connect(backend, &ActionBackend::viewCloseRequested, this, [this](const QString &context) {
+        if (m_core->view_owner() == text(context)) {
+            closeView();
+        }
     });
     connect(backend, &ActionBackend::stripRequested, this, [this](const QString &context, const QJsonObject &values) {
         if (const core::ImageTarget target = m_core->image_requested(text(context), -1); !target.states.empty()) {
@@ -258,21 +267,56 @@ void DeckController::carryOut(const core::Effect &effect)
     case core::EffectKind::ViewKeyDown:
         if (const auto *entry = m_registry->find(text(effect.event.action))) {
             const QString context = text(effect.event.context);
-            if (effect.value > 0 && isMoreKey(effect.value)) {
-                m_viewStart = m_viewStart + effect.value - 1 < m_view.size() ? m_viewStart + effect.value - 1 : 0;
-                for (int key = 1; key < m_device->keyCount(); ++key) {
-                    draw(key);
-                }
+            ActionBackend *const backend = entry->backend;
+            m_viewPress = nullptr;
+            if (std::exchange(m_viewHolds, false)) {
+                backend->viewKeyUp(context); // another key ends it
+            }
+            if (effect.value < 0) {
+                m_viewPress = [this, down = effect.value == ViewDown] {
+                    const int page = viewColumns() * viewRows();
+                    m_core->scroll_view_to(m_core->view_start() + (down ? page : -page));
+                    for (int key = 0; key < m_device->keyCount(); ++key) {
+                        draw(key);
+                    }
+                };
             } else if (effect.value > 0) {
-                if (const QString id = m_view.value(m_viewStart + effect.value - 1).first.id; !id.isEmpty()) {
-                    entry->backend->viewKeyDown(context, id);
+                // Whatever is there when it is released: the user meant what was there before.
+                const ViewKey key = m_view.value(effect.value - 1).first;
+                if (key.actsOnPress) {
+                    m_viewHolds = true;
+                    backend->viewKeyDown(context, key.id);
+                } else if (!key.id.isEmpty()) {
+                    m_viewPress = [backend, context, id = key.id] {
+                        backend->viewKeyTapped(context, id);
+                    };
                 }
-            } else if (!entry->backend->viewBack(context)) {
-                closeView();
+            } else {
+                m_viewPress = [this, backend, context] {
+                    m_viewReturns = true;
+                    const bool stays = backend->viewBack(context);
+                    m_viewReturns = false;
+                    if (!stays) {
+                        closeView();
+                    }
+                };
+            }
+        }
+        break;
+    case core::EffectKind::ViewKeyUp:
+        if (const auto *entry = m_registry->find(text(effect.event.action))) {
+            if (const auto act = std::exchange(m_viewPress, nullptr)) {
+                if (!m_core->is_asleep()) { // nobody may control a locked computer
+                    act();
+                }
+            } else if (std::exchange(m_viewHolds, false)) {
+                entry->backend->viewKeyUp(text(effect.event.context));
             }
         }
         break;
     case core::EffectKind::ViewClosed:
+        m_viewPress = nullptr;
+        m_viewHolds = false;
         if (const auto *entry = m_registry->find(text(effect.event.action))) {
             entry->backend->viewClosed(text(effect.event.context));
         }
@@ -333,48 +377,50 @@ void DeckController::draw(int key)
     Q_EMIT keyUpdated(key);
 }
 
-void DeckController::showView(ActionBackend *backend, const QString &context, const QList<ViewKey> &keys)
+void DeckController::showView(ActionBackend *backend, const QString &context, const QList<ViewKey> &keys, const QString &page, bool returns)
 {
     const bool isOpen = m_core->view_owner() == text(context);
-    const qsizetype room = m_device->keyCount() - 1;
-    if (!m_core->open_view(text(context), int(std::min(keys.size(), room)))) {
+    const auto places = [this] {
+        QList<int> numbers;
+        for (int key = 0; key < m_device->keyCount(); ++key) {
+            numbers.append(m_core->view_key(key));
+        }
+        return numbers;
+    };
+    const QList<int> before = places();
+    const int start = m_core->view_start();
+    if (!m_core->open_view(text(context), int(keys.size()))) {
         if (find(context)) { // or it belongs to another deck
             backend->viewClosed(context);
         }
         return;
     }
-    QList<int> stale;
-    const bool hadMore = m_view.size() > room;
+    const QString next = page.isEmpty() ? keys.value(0).id : page;
     if (!isOpen) {
         m_view.clear();
-        m_viewStart = 0;
-    } else if (m_viewStart > 0 && (keys.size() <= room || m_viewStart >= keys.size() || keys.value(0).id != m_view.value(0).first.id)) {
-        m_viewStart = 0; // this is about something else
-        m_view.clear();
-        for (int key = 1; key <= room; ++key) {
-            stale.append(key);
-        }
+        m_viewStarts.clear();
+    } else if (next != m_viewPage) {
+        // This is about something else, but whoever comes back wants to go on where they were.
+        m_viewStarts.insert(m_viewPage, start);
+        m_core->scroll_view_to(returns || m_viewReturns ? m_viewStarts.value(next) : 0);
     }
-    QList<int> changed;
-    for (qsizetype i = 0; i < std::max(keys.size(), m_view.size()); ++i) {
-        if (const ViewKey key = keys.value(i); key != m_view.value(i).first) {
-            changed.append(int(i));
+    m_viewPage = next;
+    QSet<int> changed;
+    m_view.resize(std::max(keys.size(), m_view.size()));
+    for (qsizetype i = 0; i < m_view.size(); ++i) {
+        if (const ViewKey key = keys.value(i); key != m_view[i].first) {
+            m_view[i] = {key, ImageLoader::load(backend->resolveImage(key.image), keyPixels() * 2)};
+            changed.insert(int(i) + 1);
         }
     }
     m_view.resize(keys.size());
-    for (const int i : std::as_const(changed)) {
-        if (i < keys.size()) {
-            m_view[i] = {keys.at(i), ImageLoader::load(backend->resolveImage(keys.at(i).image), keyPixels() * 2)};
+    if (isOpen) { // or all keys are drawn anyway
+        const QList<int> after = places();
+        for (int key = 0; key < after.size(); ++key) {
+            if (after[key] != before[key] || changed.contains(after[key])) {
+                draw(key);
+            }
         }
-        if (const qsizetype key = i - m_viewStart + 1; isOpen && key > 0 && key <= room && stale.isEmpty()) {
-            draw(int(key));
-        }
-    }
-    if (isOpen && hadMore != (keys.size() > room)) {
-        stale.append(int(room)); // now it leads to more, or no longer
-    }
-    for (const int key : std::as_const(stale)) {
-        draw(key);
     }
     run();
 }
@@ -386,17 +432,18 @@ bool DeckController::hasView() const
 
 QString DeckController::viewKeyName(int key) const
 {
-    const int number = m_core->view_key(key);
-    if (number > 0) {
-        return isMoreKey(number) ? i18nc("@action more keys of the same kind", "More") : m_view.value(m_viewStart + number - 1).first.name;
+    switch (const int number = m_core->view_key(key)) {
+    case ViewBack:
+        return i18n("Back");
+    case ViewUp:
+    case ViewUpEnd:
+        return i18nc("@action more keys of the same kind", "Scroll Up");
+    case ViewDown:
+    case ViewDownEnd:
+        return i18nc("@action more keys of the same kind", "Scroll Down");
+    default:
+        return m_view.value(number - 1).first.name;
     }
-    return number == 0 ? i18n("Back") : QString();
-}
-
-bool DeckController::isMoreKey(int number) const
-{
-    const int room = m_device->keyCount() - 1;
-    return number == room && m_view.size() > room;
 }
 
 QString DeckController::viewAction() const
@@ -590,10 +637,24 @@ QImage DeckController::render(int key, int pixels) const
         const int number = m_core->view_key(key);
         KeyRenderer::Key drawn;
         drawn.pressed = m_core->view_pressed(key);
-        if (number == 0 || (number > 0 && isMoreKey(number))) {
-            drawn.image = ImageLoader::load(number == 0 ? u"icon:tabler-chevron-left"_s : u"icon:tabler-dots"_s, pixels);
-        } else if (number > 0) {
-            drawn.image = m_view.value(m_viewStart + number - 1).second;
+        if (number > 0) {
+            const auto shown = m_view.value(number - 1);
+            drawn.image = shown.second;
+            drawn.title = shown.first.title;
+            if (drawn.image.isNull()) {
+                drawn.style.alignment = TitleStyle::Alignment::Middle;
+            }
+        } else if (number != ViewNothing) {
+            drawn.image = ImageLoader::load(number == ViewBack ? u"icon:tabler-chevron-left"_s : number == ViewUp || number == ViewUpEnd ? u"icon:tabler-chevron-up"_s : u"icon:tabler-chevron-down"_s, pixels);
+            if (number == ViewUpEnd || number == ViewDownEnd) { // stays, but dim
+                QImage dim(drawn.image.size(), QImage::Format_ARGB32_Premultiplied);
+                dim.fill(Qt::transparent);
+                QPainter painter(&dim);
+                painter.setOpacity(0.25);
+                painter.drawImage(0, 0, drawn.image);
+                painter.end();
+                drawn.image = dim;
+            }
         }
         return KeyRenderer::render(drawn, pixels);
     }
@@ -1059,9 +1120,30 @@ QList<ActionEvent> DeckController::visible()
     return events;
 }
 
-int DeckController::columns() const
+int DeckController::viewColumns() const
 {
-    return m_device->columns();
+    return m_device->columns() - 1;
+}
+
+bool DeckController::navigationRight() const
+{
+    return m_core->navigation_right();
+}
+
+void DeckController::setNavigationRight(bool right)
+{
+    m_core->set_navigation_right(right);
+    run();
+}
+
+int DeckController::viewRows() const
+{
+    return m_device->rows();
+}
+
+bool DeckController::fitsDeckApps() const
+{
+    return m_core->fits_deck_apps();
 }
 
 int DeckController::brightness() const

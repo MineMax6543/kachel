@@ -16,7 +16,8 @@ use tokio::runtime::Runtime;
 use tokio::task::JoinHandle;
 
 use crate::apps;
-use crate::ffi::{HostEffect, HostEffectKind, HostPaths, PluginStatus, SettingsPage, StartProblem};
+use crate::deckapp::{self, Session};
+use crate::ffi::{AppKey, HostEffect, HostEffectKind, HostPaths, PluginStatus, SettingsPage, StartProblem};
 use crate::files;
 use crate::json::{self, Lenient, Object};
 use crate::log::Log;
@@ -68,6 +69,8 @@ pub struct Host {
     plugins: Vec<Plugin>,
     /// The plugins of open settings pages by context.
     pages: BTreeMap<String, String>,
+    /// The deck apps that are open, by context.
+    sessions: HashMap<String, Session>,
     global_settings: HashMap<String, Object>,
     /// Looks for the apps that plugins ask about, if there are any.
     watch: Option<JoinHandle<()>>,
@@ -121,6 +124,7 @@ impl Host {
             devices: Vec::new(),
             plugins: Vec::new(),
             pages: BTreeMap::new(),
+            sessions: HashMap::new(),
             global_settings: HashMap::new(),
             watch: None,
             apps: BTreeSet::new(),
@@ -201,6 +205,7 @@ impl Host {
             manifest::translate(&mut manifest, &translation);
         }
         let uuid = manifest.uuid.clone();
+        let mistake = fs::read(Path::new(folder).join(deckapp::FILE)).ok().and_then(|text| deckapp::problem(&manifest.actions, &text));
         self.plugins.push(Plugin {
             log: Log::new(Path::new(&self.paths.logs).join(format!("{uuid}.log"))),
             manifest,
@@ -214,6 +219,9 @@ impl Host {
             registered: None,
             timer: None,
         });
+        if let Some(mistake) = mistake {
+            self.note(&uuid, &format!("{}: {mistake}.", deckapp::FILE));
+        }
         self.watch_apps();
         uuid
     }
@@ -274,6 +282,7 @@ impl Host {
         self.close_pages(uuid);
         if let Some(index) = self.index(uuid) {
             let plugin = self.plugins.remove(index);
+            self.sessions.retain(|_, session| session.plugin != plugin.manifest.uuid);
             self.server.forget(&plugin.connection);
             self.watch_apps();
         }
@@ -300,6 +309,13 @@ impl Host {
     fn set_status(&mut self, uuid: &str, status: PluginStatus) {
         let changed = self.plugin_mut(uuid).is_some_and(|plugin| std::mem::replace(&mut plugin.status, status) != status);
         if changed {
+            if status != PluginStatus::Running {
+                let open: Vec<String> = self.sessions.iter().filter(|(_, session)| session.plugin == uuid).map(|(context, _)| context.clone()).collect();
+                for context in open {
+                    self.sessions.remove(&context); // the next run of the program knows nothing about it
+                    self.key_effect(HostEffectKind::CloseApp, uuid, &context, String::new(), 0);
+                }
+            }
             self.effect(HostEffectKind::StatusChanged, uuid, "");
         }
     }
@@ -517,6 +533,81 @@ impl Host {
         true
     }
 
+    // Deck apps
+
+    pub fn open_app(&mut self, uuid: &str, event: &Event, columns: i32, rows: i32) -> bool {
+        let Some(plugin) = self.plugin(uuid).filter(|plugin| plugin.status == PluginStatus::Running) else {
+            return false;
+        };
+        send(&self.server, plugin, &messages::deck_app_did_open(event, plugin.manifest.is_multi_state(&event.action), columns, rows));
+        let session = Session::new(&plugin.manifest.uuid, event);
+        self.sessions.insert(event.context.clone(), session);
+        true
+    }
+
+    pub fn app_keys(&self, context: &str) -> Vec<AppKey> {
+        self.sessions.get(context).map(|session| session.keys.clone()).unwrap_or_default()
+    }
+
+    fn tell_app(&self, session: &Session, name: &str, payload: Option<&Value>) {
+        if let Some(plugin) = self.plugin(&session.plugin) {
+            send(&self.server, plugin, &messages::forward(name, &session.owner, payload));
+        }
+    }
+
+    pub fn app_key_down(&mut self, context: &str, key: &str, held: bool) {
+        if let Some(name) = self.sessions.get_mut(context).map(|session| session.press(key, held))
+            && let Some(session) = self.sessions.get(context)
+        {
+            self.tell_app(session, name, Some(&json!({"key": key})));
+        }
+    }
+
+    pub fn app_key_up(&mut self, context: &str) {
+        if let Some(key) = self.sessions.get_mut(context).and_then(Session::release)
+            && let Some(session) = self.sessions.get(context)
+        {
+            self.tell_app(session, "deckAppKeyUp", Some(&json!({"key": key})));
+        }
+    }
+
+    pub fn app_back(&mut self, context: &str) -> bool {
+        if !self.sessions.get_mut(context).is_some_and(Session::back) {
+            return false;
+        }
+        if let Some(session) = self.sessions.get(context) {
+            self.tell_app(session, "deckAppDidGoBack", Some(&json!({"page": session.page})));
+        }
+        true
+    }
+
+    pub fn app_closed(&mut self, context: &str) {
+        if let Some(session) = self.sessions.remove(context) {
+            self.tell_app(&session, "deckAppDidClose", None);
+        }
+    }
+
+    /// Only the user opens a deck app: what comes for one that is not open any more is dropped.
+    fn handle_app(&mut self, request: &Request, context: &str) {
+        let Some(session) = self.sessions.get_mut(context).filter(|session| session.plugin == request.uuid) else {
+            return;
+        };
+        let result = match request.name.as_str() {
+            "setDeckApp" => session.set(&request.payload).map(Some),
+            "updateDeckAppKeys" => session.update(&request.payload).map(|changed| changed.then_some(false)),
+            _ => {
+                self.key_effect(HostEffectKind::CloseApp, &request.uuid, context, String::new(), 0);
+                return;
+            }
+        };
+        let page = session.page.clone();
+        match result {
+            Ok(Some(returns)) => self.key_effect(HostEffectKind::ShowApp, &request.uuid, context, page, i32::from(returns)),
+            Ok(None) => {}
+            Err(problem) => self.note(&request.uuid, &format!("Ignored {}: {problem}.", request.name)),
+        }
+    }
+
     // Settings pages
 
     /// @p event describes the key whose settings are to be shown.
@@ -702,6 +793,10 @@ impl Host {
                 text: payload.string("profile"),
                 value: payload.get("page").filter(|page| page.is_number()).map_or(-1, |page| json::int(page).unwrap_or(0)),
             });
+            return;
+        }
+        if matches!(request.name.as_str(), "setDeckApp" | "updateDeckAppKeys" | "closeDeckApp") {
+            self.handle_app(request, &event.context);
             return;
         }
         if self.owner(uuid, event).is_none() {

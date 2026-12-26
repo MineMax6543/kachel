@@ -95,7 +95,7 @@ QVariant KeyGridModel::data(const QModelIndex &index, int role) const
         return instance && CoreActions::lanes(instance->action) > 0;
     case ViewRole: {
         const auto *entry = instance ? m_registry->find(instance->action) : nullptr;
-        return entry && entry->definition.opensView;
+        return entry && entry->definition.opensView && m_deck->fitsDeckApps();
     }
     default:
         return {};

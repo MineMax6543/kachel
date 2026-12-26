@@ -4,11 +4,7 @@ What may come next, in the planned order. There are no dates, and the order can 
 
 ## Now
 
-- [ ] **Dynamic views for plugins:** commands to open a view, fill it and hear about key presses. The format will be written down in [plugins.md](plugins.md) once it is settled.
-
-## Next
-
-- [ ] **More views:** open windows, apps that play sound, files in a folder.
+- [ ] **More deck apps:** files in a folder.
 - [ ] **Import Key Logic** from Elgato's profiles.
 
 ## Later
@@ -39,4 +35,5 @@ What may come next, in the planned order. There are no dates, and the order can 
 - [x] Export to `.streamDeckProfile`
 - [x] Icon library and icon packs
 - [x] Sounds, a picture behind all keys, the deck on the screen
-- [x] Dynamic views, with the task manager as the first one
+- [x] Deck apps: task manager, mixer, windows
+- [x] Deck apps in plugins, with a [standard](deck-apps.md) that others can use

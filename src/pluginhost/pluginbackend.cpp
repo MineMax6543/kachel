@@ -84,12 +84,74 @@ void PluginBackend::disappear(const ActionEvent &event)
 
 void PluginBackend::keyDown(const ActionEvent &event)
 {
-    sendKeyEvent("keyDown", event);
+    isDeckApp(event) ? openApp(event) : sendKeyEvent("keyDown", event);
 }
 
 void PluginBackend::keyUp(const ActionEvent &event)
 {
-    sendKeyEvent("keyUp", event);
+    if (!isDeckApp(event)) {
+        sendKeyEvent("keyUp", event);
+    }
+}
+
+bool PluginBackend::isDeckApp(const ActionEvent &event) const
+{
+    const ActionDefinition *definition = m_manifest.action(event.action);
+    return definition && definition->opensView;
+}
+
+void PluginBackend::openApp(const ActionEvent &event)
+{
+    // An imported profile can put it where it does not work.
+    if (event.inMulti || !event.deck || !event.deck->fitsDeckApps() || !m_host->core().open_app(m_uuid, Convert::event(event), event.deck->viewColumns(), event.deck->viewRows())) {
+        Q_EMIT feedbackRequested(event.context, false);
+        return;
+    }
+    // Opens at once, so that there is a way back even if the plugin never answers.
+    showApp(event.context, {}, false);
+}
+
+void PluginBackend::showApp(const QString &context, const QString &page, bool returns)
+{
+    QList<ViewKey> keys;
+    const auto wanted = m_host->core().app_keys(text(context));
+    for (const core::AppKey &key : wanted) {
+        const QString title = text(key.title);
+        keys.append({
+            .id = text(key.id),
+            .image = text(key.image),
+            .name = key.name.empty() ? title.simplified() : text(key.name),
+            .actsOnPress = key.hold && !key.id.empty(),
+            .title = title,
+        });
+    }
+    // Never without a name, or it would be told apart by its first key.
+    Q_EMIT viewRequested(context, keys, u'/' + page, returns);
+}
+
+void PluginBackend::viewKeyDown(const QString &context, const QString &key)
+{
+    m_host->core().app_key_down(text(context), text(key), true);
+}
+
+void PluginBackend::viewKeyTapped(const QString &context, const QString &key)
+{
+    m_host->core().app_key_down(text(context), text(key), false);
+}
+
+void PluginBackend::viewKeyUp(const QString &context)
+{
+    m_host->core().app_key_up(text(context));
+}
+
+bool PluginBackend::viewBack(const QString &context)
+{
+    return m_host->core().app_back(text(context));
+}
+
+void PluginBackend::viewClosed(const QString &context)
+{
+    m_host->core().app_closed(text(context));
 }
 
 void PluginBackend::dialTurned(const ActionEvent &event, int ticks, bool pressed)

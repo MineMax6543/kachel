@@ -1,0 +1,4 @@
+/* Tables as on GitHub: all begin at the left and are as wide as the text. */
+.content table { width: 100%; margin: 1em 0; }
+.content table th { text-align: start; }
+.content img { max-width: 100%; }

@@ -37,5 +37,8 @@ struct ActionDefinition {
     bool visible = true;
     bool inMultiActions = true; ///< can be a step of a multi-action
     bool inKeyLogic = true; ///< the same for actions that depend on how the key or dial is used
-    bool opensView = false; ///< shows more keys when it is pressed
+    bool opensView = false; ///< a deck app, which fills the deck when it is pressed; not on small decks
+    /** Hears about a press at once, as it matters how long the key is held. Otherwise, keyDown() and
+     *  keyUp() both come when the key is released. Dials always act at once. */
+    bool actsOnPress = false;
 };

@@ -43,6 +43,8 @@ pub struct Controller {
     appeared: HashSet<String>,
     /// Key to context, as of the moment it went down.
     pressed: HashMap<i32, String>,
+    /// Those of them whose action comes with the release.
+    waiting: HashSet<i32>,
     /// Titles set by actions, by context and state. Has an empty one where there is only an image.
     titles: HashMap<String, BTreeMap<i32, String>>,
     overlays: HashMap<String, Overlay>,
@@ -106,6 +108,7 @@ impl Controller {
             last_pages: HashMap::new(),
             appeared: HashSet::new(),
             pressed: HashMap::new(),
+            waiting: HashSet::new(),
             titles: HashMap::new(),
             overlays: HashMap::new(),
             view: None,
@@ -239,7 +242,15 @@ impl Controller {
     /// of the doubt.
     fn fits(&self, slot: i32, action: &str) -> bool {
         let supported = |action: &Action| if model::is_dial(slot) { action.supports_dials } else { action.supports_keys };
-        self.deck.grid.has(slot) && self.definition(action).is_none_or(supported)
+        self.deck.grid.has(slot) && self.definition(action).is_none_or(|action| supported(action) && self.has_room(action))
+    }
+
+    fn has_room(&self, action: &Action) -> bool {
+        !action.opens_view || self.fits_deck_apps()
+    }
+
+    pub fn fits_deck_apps(&self) -> bool {
+        self.deck.grid.fits_deck_apps()
     }
 
     pub fn can_assign(&self, slot: i32, action: &str) -> bool {
@@ -387,6 +398,12 @@ impl Controller {
                     instance.replace_id(model::TARGET_PROFILE, &renamed);
                 }
             });
+        }
+        if self.settings.navigation_right {
+            let to = self.back_key();
+            for profile in &mut profiles {
+                view::move_back_keys(profile, 0, to);
+            }
         }
         let added = profiles.iter().map(|profile| profile.id.clone()).collect();
         for (offset, profile) in profiles.into_iter().enumerate() {
@@ -770,6 +787,9 @@ impl Controller {
 
     /// The deck is about to go.
     pub fn close(&mut self) {
+        if let Some(view) = self.view.take() {
+            self.effect_event(EffectKind::ViewClosed, view.owner); // nothing is left to draw on
+        }
         self.stop_all();
         self.hide_page();
     }
@@ -795,7 +815,7 @@ impl Controller {
         if action == model::FOLDER {
             let mut folder = Page::new(&self.page);
             if let Some(back) = self.definition(model::BACK) {
-                folder.keys.insert(0, Instance::new(model::BACK, Some(back)));
+                folder.keys.insert(self.back_key(), Instance::new(model::BACK, Some(back)));
             }
             instance.settings.insert(model::FOLDER_PAGE.to_owned(), folder.id.clone().into());
             if let Some(profile) = self.current_mut() {
@@ -1054,19 +1074,41 @@ impl Controller {
         };
         self.pressed.insert(key, context);
         self.update(key);
+        if model::is_dial(key) || self.instance(key).is_some_and(|instance| self.acts_on_press(&instance.action)) {
+            self.act(key);
+        } else {
+            self.waiting.insert(key);
+        }
+    }
+
+    /// Whether it matters how long a key with this action is held.
+    fn acts_on_press(&self, action: &str) -> bool {
+        action == model::KEY_LOGIC || self.definition(action).is_some_and(|definition| definition.acts_on_press)
+    }
+
+    fn act(&mut self, key: i32) {
         self.tell(EffectKind::KeyDown, key);
         self.press_steps(key);
     }
 
-    /// The release belongs to the action that got the press, even if the page changed since.
+    /// The release belongs to the action that got the press, even if the page changed since. One
+    /// that waited for it does nothing then, as the user sees something else now.
     pub fn release(&mut self, key: i32) {
         self.release_view(key);
+        let waited = self.waiting.remove(&key);
         let Some(context) = self.pressed.remove(&key) else {
             return;
         };
         let Some(location) = self.locate(&context) else {
             return;
         };
+        if waited {
+            if self.asleep || self.view.is_some() || self.instance(key).is_none_or(|instance| instance.context != context) {
+                self.effect_context(EffectKind::DrawIfShown, &context, key);
+                return;
+            }
+            self.act(key);
+        }
         self.release_steps(&context);
         let Some((_, _, instance)) = self.at(location) else {
             return;

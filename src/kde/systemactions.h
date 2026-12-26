@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include "core/actionbackend.h"
+#include "kde/deckapp.h"
 
 #include <QTimer>
 
@@ -12,7 +12,6 @@ namespace KSysGuard
 {
 class Sensor;
 }
-class TaskManager;
 
 /** Shows values that Plasma measures, such as load and temperatures, and what runs. */
 class SystemActions : public ActionBackend
@@ -36,6 +35,7 @@ public:
     void disappear(const ActionEvent &event) override;
     void keyDown(const ActionEvent &event) override;
     void viewKeyDown(const QString &context, const QString &key) override;
+    void viewKeyUp(const QString &context) override;
     bool viewBack(const QString &context) override;
     void viewClosed(const QString &context) override;
 
@@ -66,7 +66,7 @@ private:
     void removeUnused();
 
     std::map<QString, Source> m_sources; ///< by sensor ID
-    QHash<QString, TaskManager *> m_views; ///< the open ones, by context
+    DeckApps m_apps{this};
     QHash<QString, Key> m_keys; ///< the visible ones, by context
     QTimer m_clock;
     QTimer m_tidy;

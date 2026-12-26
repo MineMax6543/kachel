@@ -18,6 +18,7 @@ class RecordingBackend : public ActionBackend
     Q_OBJECT
 public:
     QStringList log;
+    std::function<bool()> back; ///< for viewBack()
 
     QString id() const override
     {
@@ -64,6 +65,18 @@ public:
     void dialTouched(const ActionEvent &e, bool hold, QPoint position) override
     {
         log << u"touch %1 %2 %3,%4"_s.arg(e.column).arg(hold).arg(position.x()).arg(position.y());
+    }
+    void viewKeyDown(const QString &, const QString &key) override
+    {
+        log << "view "_L1 + key;
+    }
+    void viewKeyUp(const QString &) override
+    {
+        log << u"view up"_s;
+    }
+    bool viewBack(const QString &) override
+    {
+        return back && back();
     }
     void settingsEdited(const ActionEvent &e) override
     {
@@ -218,38 +231,119 @@ private Q_SLOTS:
         QCOMPARE(deck->page().id, first);
     }
 
-    void largeViewOnSmallDeck()
+    void scrollingViews()
     {
-        open(u"mini"_s);
+        open(u"mk2"_s);
         QVERIFY(deck->assign(0, u"t.plain"_s));
         const QString context = deck->instance(0)->context;
-        QList<ViewKey> keys;
-        for (int i = 0; i < 7; ++i) {
-            keys.append(ViewKey{.id = QString::number(i), .name = QString::number(i)});
-        }
-        const auto names = [this] {
-            QStringList names;
-            for (int key = 1; key < 6; ++key) {
-                names.append(deck->viewKeyName(key));
+        const auto some = [](const QString &name, int count) {
+            QList<ViewKey> keys;
+            for (int i = 0; i < count; ++i) {
+                keys.append(ViewKey{.id = name + QString::number(i), .name = name + QString::number(i)});
             }
-            return names;
+            return keys;
         };
-        Q_EMIT backend->viewRequested(context, keys.first(5));
-        QCOMPARE(names(), (QStringList{u"0"_s, u"1"_s, u"2"_s, u"3"_s, u"4"_s}));
-        Q_EMIT backend->viewRequested(context, keys);
-        const QString more = names().last();
-        QCOMPARE(names(), (QStringList{u"0"_s, u"1"_s, u"2"_s, u"3"_s, more}));
-        QVERIFY(more != u"4"_s);
+        const auto first = [this] {
+            return deck->viewKeyName(1);
+        };
+        Q_EMIT backend->viewRequested(context, some(u"a"_s, 12)); // three rows of four
+        QCOMPARE(deck->viewKeyName(0), u"Back"_s);
+        QCOMPARE(deck->viewKeyName(14), u"a11"_s);
+        QVERIFY(deck->viewKeyName(5).isEmpty() && deck->viewKeyName(10).isEmpty());
+        const QImage empty = device->keyImage(10);
+        Q_EMIT backend->viewRequested(context, some(u"a"_s, 15));
+        QCOMPARE(deck->viewKeyName(5), u"Scroll Up"_s);
+        QCOMPARE(deck->viewKeyName(10), u"Scroll Down"_s);
+        const QImage down = device->keyImage(10);
+        QVERIFY(down != empty);
         tap(5);
-        QCOMPARE(names(), (QStringList{u"4"_s, u"5"_s, u"6"_s, QString(), more}));
-        Q_EMIT backend->viewRequested(context, keys); // an update does not turn the page
-        QCOMPARE(names().first(), u"4"_s);
-        tap(5);
-        QCOMPARE(names().first(), u"0"_s);
-        tap(5);
-        Q_EMIT backend->viewRequested(context, {ViewKey{.id = u"x"_s, .name = u"x"_s}});
-        QCOMPARE(names(), (QStringList{u"x"_s, QString(), QString(), QString(), QString()}));
+        QCOMPARE(first(), u"a0"_s);
+        device->press(10);
+        QCOMPARE(first(), u"a0"_s); // only when it is released
+        device->release(10);
+        QCOMPARE(first(), u"a12"_s);
+        QVERIFY(device->keyImage(10) != down); // dim now
+        QCOMPARE(device->keyImage(4), empty);
+        tap(10);
+        QCOMPARE(first(), u"a12"_s);
+        Q_EMIT backend->viewRequested(context, some(u"a"_s, 15)); // an update does not scroll
+        QCOMPARE(first(), u"a12"_s);
+
+        // Something else begins at its top, and the way back leads to where the user was.
+        Q_EMIT backend->viewRequested(context, some(u"b"_s, 30));
+        QCOMPARE(first(), u"b0"_s);
+        backend->back = [&] {
+            Q_EMIT backend->viewRequested(context, some(u"a"_s, 15));
+            return true;
+        };
         tap(0);
+        QCOMPARE(first(), u"a12"_s);
+        QVERIFY(deck->hasView());
+
+        // What was under the finger counts, even if something else is there in the end.
+        backend->log.clear();
+        device->press(1);
+        Q_EMIT backend->viewRequested(context, some(u"c"_s, 3));
+        QVERIFY(backend->log.isEmpty());
+        device->release(1);
+        QCOMPARE(backend->log, QStringList{u"view a12"_s});
+        QList<ViewKey> held = some(u"d"_s, 1);
+        held[0].actsOnPress = true;
+        Q_EMIT backend->viewRequested(context, held);
+        backend->log.clear();
+        device->press(1);
+        QCOMPARE(backend->log, QStringList{u"view d0"_s});
+        device->release(1);
+        QCOMPARE(backend->log, (QStringList{u"view d0"_s, u"view up"_s}));
+
+        // One key at a time: any other one ends it, and what was only touched does nothing.
+        QList<ViewKey> several = some(u"f"_s, 20);
+        several[0].actsOnPress = several[1].actsOnPress = true;
+        for (const int other : {2, 3, 10, 0}) { // held as well, a normal one, scroll, back
+            backend->back = [] {
+                return true;
+            };
+            Q_EMIT backend->viewRequested(context, several, u"several"_s);
+            const QImage normal = device->keyImage(1);
+            backend->log.clear();
+            device->press(1);
+            QVERIFY(device->keyImage(1) != normal || normal == empty);
+            device->press(other);
+            QCOMPARE(backend->log.count(u"view up"_s), 1);
+            QCOMPARE(device->keyImage(1), normal);
+            device->release(1);
+            device->release(other);
+            QCOMPARE(backend->log.count(u"view up"_s), other == 2 ? 2 : 1);
+            QCOMPARE(backend->log.contains(u"view f2"_s), other == 3);
+            Q_EMIT backend->viewRequested(context, some(u"g"_s, 1));
+        }
+        backend->back = nullptr;
+
+        // The screen is locked while a finger is on a key.
+        Q_EMIT backend->viewRequested(context, some(u"e"_s, 1));
+        deck->setScreensaver({.minutes = 0, .whenLocked = true, .picture = {}});
+        backend->log.clear();
+        for (const int key : {1, 0}) {
+            device->press(key);
+            deck->setLocked(true);
+            device->release(key);
+            deck->setLocked(false);
+            QVERIFY(backend->log.isEmpty() && deck->hasView());
+        }
+        Q_EMIT backend->viewRequested(context, held);
+        device->press(1);
+        deck->setLocked(true);
+        device->release(1);
+        QCOMPARE(backend->log.last(), u"view up"_s); // or it would go on forever
+        deck->setLocked(false);
+
+        deck->setNavigationRight(true);
+        QCOMPARE(deck->viewKeyName(4), u"Back"_s);
+        QCOMPARE(deck->viewKeyName(0), u"d0"_s);
+        backend->back = nullptr;
+        device->press(4);
+        QVERIFY(deck->hasView());
+        device->release(4);
         QVERIFY(!deck->hasView());
     }
 
@@ -447,10 +541,11 @@ private Q_SLOTS:
         const QString root = deck->page().id;
         backend->log.clear();
         device->press(3);
+        QVERIFY(!deck->page().isFolder());
+        device->release(3);
         QVERIFY(deck->page().isFolder());
         QCOMPARE(backend->log, QStringList{u"disappear 5,0"_s});
         QCOMPARE(deck->instance(0)->action, QString(CoreActions::Back));
-        device->release(3);
         deck->assign(7, u"t.plain"_s);
         QCOMPARE(deck->profile().pages.size(), 2);
         tap(0);
@@ -478,7 +573,7 @@ private Q_SLOTS:
         deck->goToPage(second);
         deck->assign(2, u"t.toggle"_s);
         device->release(2);
-        QCOMPARE(backend->log, (QStringList{u"down 0"_s, u"disappear 2,0"_s, u"appear 2,0"_s, u"up 0"_s}));
+        QCOMPARE(backend->log, (QStringList{u"disappear 2,0"_s, u"appear 2,0"_s}));
         QCOMPARE(deck->instance(2)->state, 0); // the new action must not toggle
     }
 
@@ -809,10 +904,10 @@ private Q_SLOTS:
         QCOMPARE(device->brightness(), 0);
         QVERIFY(device->keyImage(5).isNull());
         device->release(4);
-        QCOMPARE(backend->log, QStringList{u"up 0"_s});
+        QCOMPARE(backend->log, QStringList()); // nobody sees what it would do
         tap(5); // must do nothing on a locked computer
         QVERIFY(deck->isAsleep());
-        QCOMPARE(backend->log.size(), 1);
+        QCOMPARE(backend->log.size(), 0);
 
         // What happens meanwhile shows in the editor, but not on the deck.
         const QString context = deck->instance(5)->context;

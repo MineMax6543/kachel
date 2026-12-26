@@ -5,6 +5,7 @@
 #include "core/imageloader.h"
 
 #include <KConfigGroup>
+#include <KLocalizedString>
 #include <KSharedConfig>
 
 #include <algorithm>
@@ -38,7 +39,7 @@ void ActionListModel::rebuild()
 {
     const auto words = QStringView(m_text).split(u' ', Qt::SkipEmptyParts);
     const auto matches = [&words](const ActionRegistry::Entry &entry) {
-        const QString haystack = entry.definition.name + u' ' + entry.backend->category();
+        const QString haystack = entry.definition.name + u' ' + entry.backend->category() + (entry.definition.opensView ? u' ' + i18nc("@label:tag for an action that runs on the Stream Deck itself, keep it short", "Deck App") : QString());
         return std::ranges::all_of(words, [&haystack](QStringView word) {
             return haystack.contains(word, Qt::CaseInsensitive);
         });
@@ -94,6 +95,8 @@ QVariant ActionListModel::data(const QModelIndex &index, int role) const
         return isCategory;
     case ExpandedRole:
         return isExpanded(group);
+    case DeckAppRole:
+        return !isCategory && m_registry->entries().at(row.entry).definition.opensView;
     default:
         break;
     }
@@ -134,6 +137,7 @@ QHash<int, QByteArray> ActionListModel::roleNames() const
         {NameRole, "name"},
         {TooltipRole, "tooltip"},
         {ImageRole, "image"},
+        {DeckAppRole, "isDeckApp"},
     };
 }
 

@@ -29,6 +29,8 @@ class App : public QObject
     QML_ELEMENT
     QML_SINGLETON
     Q_PROPERTY(bool hasDeck READ hasDeck NOTIFY deckChanged)
+    /** Whether the deck is large enough for deck apps. */
+    Q_PROPERTY(bool fitsDeckApps READ fitsDeckApps NOTIFY deckChanged)
     Q_PROPERTY(QStringList deckNames READ deckNames NOTIFY decksChanged)
     Q_PROPERTY(int deckIndex READ deckIndex WRITE setDeckIndex NOTIFY deckChanged)
     Q_PROPERTY(QString problemTitle READ problemTitle NOTIFY problemChanged)
@@ -75,6 +77,7 @@ public:
     static App *create(QQmlEngine *engine, QJSEngine *);
 
     bool hasDeck() const;
+    bool fitsDeckApps() const;
     QStringList deckNames() const;
     int deckIndex() const;
     void setDeckIndex(int index);

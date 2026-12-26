@@ -61,7 +61,7 @@ A state has `Image` (a path relative to the page folder), `Title`, `TitleAlignme
 
 ## Not imported
 
-Key Logic and other actions without a counterpart keep their look and settings, but do nothing. The import names them. Backups of all profiles (`.streamDeckProfilesBackup`) are read the same way; this is untested, because no sample was available.
+Key Logic and other actions without a counterpart keep their look and settings, but do nothing. The import names them. Backups of all profiles (`.streamDeckProfilesBackup`) are read the same way: the same folders, for several profiles in one file. This was tested with backups of format version 3, made with two profiles for an XL.
 
 ## Export
 

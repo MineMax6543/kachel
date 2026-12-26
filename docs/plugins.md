@@ -9,6 +9,7 @@ Kachel runs plugins made for Elgato's Stream Deck SDK. A plugin is a program tha
 - [Starting and stopping](#starting-and-stopping)
 - [Events your plugin gets](#events-your-plugin-gets)
 - [Commands your plugin can send](#commands-your-plugin-can-send)
+- [Deck apps](#deck-apps)
 - [Dials](#dials)
 - [Settings pages](#settings-pages)
 - [Pictures and titles](#pictures-and-titles)
@@ -17,7 +18,7 @@ Kachel runs plugins made for Elgato's Stream Deck SDK. A plugin is a program tha
 
 ## Quick start
 
-[examples/dev.kachel.hello.sdPlugin](../examples/dev.kachel.hello.sdPlugin) is a complete plugin without dependencies: a key that counts, and a settings page. It needs Node.js 22 or newer.
+[examples/dev.kachel.hello.sdPlugin](https://github.com/MineMax6543/kachel/tree/main/examples/dev.kachel.hello.sdPlugin) is a complete plugin without dependencies: a key that counts, and a settings page. It needs Node.js 22 or newer.
 
 1. Pack it. A plugin file is a zip file with one `.sdPlugin` folder in it.
 
@@ -129,6 +130,7 @@ What to know about `-info`:
 | `application.version` | `7.1.0.0`, the version of Elgato's app whose behavior Kachel follows |
 | `application.language` | One of the languages above |
 | `colors.highlightColor` | The accent color of the desktop |
+| `deckApps.version` | The version of the [Deck App standard](deck-apps.md) |
 | `devices[].type` | The number of the model in Elgato's SDK, such as `2` for the XL |
 
 **The end:** Kachel sends `SIGTERM` and kills the program 1.5 seconds later if it still runs. If the connection closes, Kachel ends the program too.
@@ -140,8 +142,9 @@ What to know about `-info`:
 | Event | When |
 |---|---|
 | `willAppear`, `willDisappear` | A key with your action comes into view or goes away |
-| `keyDown`, `keyUp` | It is pressed and released |
+| `keyDown`, `keyUp` | It is pressed, and it is released. Each is sent the moment it happens, while most of Kachel's own actions wait for the release |
 | `dialDown`, `dialUp`, `dialRotate`, `touchTap` | The same for dials, see [Dials](#dials) |
+| `deckAppDidOpen`, `deckAppDidClose`, `deckAppDidGoBack`, `deckAppKeyTap`, `deckAppKeyDown`, `deckAppKeyUp` | Only for [deck apps](#deck-apps) |
 | `didReceiveSettings`, `didReceiveGlobalSettings` | Someone else changed the settings, or you asked for them |
 | `didReceiveResources` | The same for resources |
 | `titleParametersDidChange` | The user changed the title or its style |
@@ -179,11 +182,25 @@ Details that often matter:
 
 The four `get…` commands take an `id` and return it with the answer.
 
-Dynamic views, such as the task manager, are not open to plugins yet. See the [roadmap](roadmap.md).
+`setDeckApp`, `updateDeckAppKeys` and `closeDeckApp` fill the whole deck, see [Deck apps](#deck-apps).
 
 Ignored: requests for secrets.
 
 Your plugin can only read and change keys with its own actions. A message can have up to 32 MiB.
+
+## Deck apps
+
+An action can fill the whole deck with keys and react to them, like Kachel's task manager. Name it in a file `deck-apps.json` next to the manifest:
+
+```json
+{ "version": 1, "actions": ["com.example.radio.stations"] }
+```
+
+Your plugin then gets `deckAppDidOpen` in place of `keyDown` and answers with `setDeckApp`.
+
+- [Your first deck app](deck-app-tutorial.md) shows how, step by step.
+- The [Deck App standard](deck-apps.md) defines all events, commands and rules.
+- [examples/dev.kachel.scores.sdPlugin](https://github.com/MineMax6543/kachel/tree/main/examples/dev.kachel.scores.sdPlugin) is a complete example.
 
 ## Dials
 
@@ -238,7 +255,7 @@ All arguments are strings; `info` and `actionInfo` contain JSON. Register as a p
 ln -s "$PWD/com.example.weather.sdPlugin" ~/.local/share/kachel/plugins/
 ```
 
-- After changing code, press **Settings → Plugins → Restart Plugin**. After changing `manifest.json`, restart Kachel.
+- After changing code, press **Settings → Plugins → Restart Plugin**. After changing `manifest.json` or `deck-apps.json`, restart Kachel.
 - To remove it, quit Kachel and delete the link.
 
 **Without a deck:** `kachel --virtual-deck` shows a simulated one, and `--model` chooses which. Turn dials with the mouse wheel in the [deck on the screen](reference.md#deck-on-the-screen).

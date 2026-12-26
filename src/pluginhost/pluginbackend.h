@@ -50,6 +50,11 @@ public:
     QJsonObject dialLayout(const QString &file) const override;
     void settingsEdited(const ActionEvent &event) override;
     void titleEdited(const ActionEvent &event) override;
+    void viewKeyDown(const QString &context, const QString &key) override;
+    void viewKeyTapped(const QString &context, const QString &key) override;
+    void viewKeyUp(const QString &context) override;
+    bool viewBack(const QString &context) override;
+    void viewClosed(const QString &context) override;
 
     const PluginManifest &manifest() const;
     const QDir &dir() const;
@@ -57,6 +62,8 @@ public:
     /** Why the plugin is not running, for the user. */
     QString problem() const;
     PluginLog log() const;
+    /** Shows what the plugin has put on this page of its deck app. */
+    void showApp(const QString &context, const QString &page, bool returns);
     /** Starts over, also after giving up. Waits until the current program has ended. */
     void restart();
 
@@ -65,6 +72,8 @@ Q_SIGNALS:
 
 private:
     void sendKeyEvent(const char *name, const ActionEvent &event);
+    bool isDeckApp(const ActionEvent &event) const;
+    void openApp(const ActionEvent &event);
 
     const PluginManifest m_manifest;
     const QDir m_dir;

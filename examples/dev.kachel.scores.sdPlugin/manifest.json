@@ -1,0 +1,28 @@
+{
+    "UUID": "dev.kachel.scores",
+    "Name": "Score Board",
+    "Version": "1.0.0.0",
+    "Author": "Kachel",
+    "Description": "Keeps the score of a game on the whole deck. A starting point for deck apps of your own.",
+    "Icon": "key",
+    "Category": "Score Board",
+    "CategoryIcon": "key",
+    "SDKVersion": 2,
+    "Software": { "MinimumVersion": "7.1" },
+    "OS": [{ "Platform": "windows", "MinimumVersion": "10" }, { "Platform": "mac", "MinimumVersion": "12" }],
+    "Nodejs": { "Version": "24" },
+    "CodePath": "plugin.js",
+    "PropertyInspectorPath": "settings.html",
+    "Actions": [
+        {
+            "UUID": "dev.kachel.scores.board",
+            "Name": "Score Board",
+            "Tooltip": "Opens the score of a game on the whole deck",
+            "Icon": "key",
+            "Controllers": ["Keypad"],
+            "SupportedInMultiActions": false,
+            "DisableAutomaticStates": true,
+            "States": [{ "Image": "key" }]
+        }
+    ]
+}

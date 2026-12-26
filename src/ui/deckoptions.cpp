@@ -134,3 +134,15 @@ void DeckOptions::previewScreensaver()
         m_deck->previewScreensaver();
     }
 }
+
+bool DeckOptions::navigationRight() const
+{
+    return m_deck && m_deck->navigationRight();
+}
+
+void DeckOptions::setNavigationRight(bool right)
+{
+    if (m_deck) {
+        m_deck->setNavigationRight(right);
+    }
+}

@@ -302,6 +302,13 @@ bool KeyEditor::missing() const
     return current && !m_registry->find(current->action);
 }
 
+bool KeyEditor::isDeckApp() const
+{
+    const ActionInstance *current = instance();
+    const auto *entry = current ? m_registry->find(current->action) : nullptr;
+    return entry && entry->definition.opensView;
+}
+
 QStringList KeyEditor::stateNames() const
 {
     QStringList names;

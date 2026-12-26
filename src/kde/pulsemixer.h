@@ -3,6 +3,7 @@
 
 #include "kde/audiomixer.h"
 
+#include <QHash>
 #include <QTimer>
 
 namespace PulseAudioQt
@@ -28,6 +29,14 @@ private:
     /** An app can play several sounds at once. */
     QList<PulseAudioQt::VolumeObject *> find(const QString &target) const;
 
+    struct App {
+        QString name;
+        QString icon;
+    };
+    /** Some apps give their sounds the name of a library. Their process knows better. */
+    const App &appOf(const PulseAudioQt::VolumeObject *object) const;
+
+    mutable QHash<QString, App> m_apps; ///< by process and program
     QTimer m_changed; ///< joins changes that come together
     bool m_started = false;
 };

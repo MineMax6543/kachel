@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "kde/pulsemixer.h"
 
+#include "kde/installedapps.h"
+#include "kde/programs.h"
+
 #include <PulseAudioQt/Client>
 #include <PulseAudioQt/Context>
 #include <PulseAudioQt/Sink>
@@ -8,6 +11,9 @@
 #include <PulseAudioQt/Source>
 
 #include <PulseAudioQt/server.h>
+
+#include <QFile>
+#include <QFileInfo>
 
 #include <algorithm>
 #include <chrono>
@@ -109,7 +115,37 @@ std::optional<AudioMixer::Level> PulseMixer::level(const QString &target) const
         return std::nullopt;
     }
     const Pulse::VolumeObject *object = found.first();
-    return Level{int(qRound64(double(object->volume()) * 100 / double(Pulse::normalVolume()))), object->isMuted(), object->iconName()};
+    Level level{int(qRound64(double(object->volume()) * 100 / double(Pulse::normalVolume()))), object->isMuted(), object->iconName()};
+    if (target != Output && target != Input) {
+        const App &app = appOf(object);
+        level.name = app.name;
+        if (!app.icon.isEmpty()) {
+            level.icon = app.icon;
+        }
+    }
+    return level;
+}
+
+const PulseMixer::App &PulseMixer::appOf(const Pulse::VolumeObject *object) const
+{
+    const QVariantMap properties = object->properties();
+    const QString process = properties[u"application.process.id"_s].toString();
+    const QString program = properties[u"application.process.binary"_s].toString();
+    const QString id = process + u' ' + program;
+    if (const auto known = m_apps.constFind(id); known != m_apps.cend()) {
+        return *known;
+    }
+    App app;
+    // Apps in a sandbox count processes by themselves, so the number may belong to another one.
+    QFile group("/proc/"_L1 + process + "/cgroup"_L1);
+    if (process.toLongLong() > 0 && !program.isEmpty() && QFileInfo(QFile::symLinkTarget("/proc/"_L1 + process + "/exe"_L1)).fileName() == program && group.open(QFile::ReadOnly)) {
+        if (const QString found = Programs::appOf(QString::fromUtf8(group.readAll().trimmed())); !found.isEmpty()) {
+            if (const InstalledApps::Info info = InstalledApps::find(found); !info.icon.isEmpty()) {
+                app = {info.name, info.icon};
+            }
+        }
+    }
+    return *m_apps.insert(id, app);
 }
 
 void PulseMixer::setVolume(const QString &target, int percent)

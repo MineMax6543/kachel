@@ -7,6 +7,7 @@ use std::path::Path;
 use serde_json::Value;
 
 pub use crate::ffi::{BundledProfile, Manifest, ManifestError, PluginKind};
+use crate::deckapp;
 use crate::files;
 use crate::json::{self, Lenient, Object};
 use crate::model::{Action, State, find_action};
@@ -70,6 +71,8 @@ fn parse_action(json: &Value, default_inspector: &str) -> Action {
         visible: json.flag("VisibleInActionsList").unwrap_or(true),
         in_multi_actions: json.flag("SupportedInMultiActions").unwrap_or(true),
         in_key_logic: json.flag("SupportedInKeyLogicActions").unwrap_or(true),
+        opens_view: false, // see deckapp::mark
+        acts_on_press: true, // plugins measure how long a key is held
     }
 }
 
@@ -180,7 +183,11 @@ fn apps(json: &Object) -> Vec<String> {
 pub fn load(folder: &Path) -> Result<Manifest, Problem> {
     let text = fs::read(folder.join("manifest.json")).map_err(|error| problem(ManifestError::Missing, error.to_string()))?;
     let name = folder.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-    parse(&text, files::strip_suffix(&name, ".sdPlugin").unwrap_or(&name))
+    let mut manifest = parse(&text, files::strip_suffix(&name, ".sdPlugin").unwrap_or(&name))?;
+    if let Ok(apps) = fs::read(folder.join(deckapp::FILE)) {
+        deckapp::mark(&mut manifest.actions, &json::parse_object(&apps));
+    }
+    Ok(manifest)
 }
 
 /// Replaces names and tooltips with those of a translation file, such as de.json.

@@ -731,17 +731,21 @@ private Q_SLOTS:
         drag(u"action:kachel.sensor"_s, u"key12"_s);
         QVERIFY(!deck()->instance(12));
         const QImage before = controller->editor()->image();
-        click(u"key8"_s);
+        click(u"key8"_s); // stays free
+        QVERIFY(deck()->viewKeyName(8).isEmpty() && deck()->viewKeyName(1).startsWith("CPU "_L1));
+        click(u"key9"_s);
         QTest::qWait(300);
-        QVERIFY(!deck()->viewKeyName(1).isEmpty() && deck()->viewKeyName(20).isEmpty());
+        QVERIFY(!deck()->viewKeyName(1).isEmpty() && deck()->viewKeyName(15).isEmpty());
         QCOMPARE(controller->editor()->image(), before);
         shot(u"task-manager-program"_s);
         QCOMPARE(deck()->viewKeyName(2), u"CPU"_s);
         QCOMPARE(deck()->viewKeyName(10), u"Disk"_s); // right below
-        QVERIFY(deck()->viewKeyName(6).isEmpty() && deck()->viewKeyName(8).isEmpty());
-        QVERIFY(QStringList({QString(), u"Quit App"_s}).contains(deck()->viewKeyName(7))); // parts of the system stay
+        QVERIFY(deck()->viewKeyName(17).startsWith("CPU "_L1) && deck()->viewKeyName(23).startsWith("CPU "_L1)); // graphs over whole rows
+        QVERIFY(deck()->viewKeyName(25).startsWith("Memory "_L1) && deck()->viewKeyName(31).startsWith("Memory "_L1));
+        QVERIFY(deck()->viewKeyName(5).isEmpty() && deck()->viewKeyName(7).isEmpty());
+        QVERIFY(QStringList({QString(), u"Quit App"_s}).contains(deck()->viewKeyName(6))); // parts of the system stay
         click(u"key0"_s);
-        QVERIFY(deck()->hasView() && !deck()->viewKeyName(20).isEmpty());
+        QVERIFY(deck()->hasView() && !deck()->viewKeyName(15).isEmpty());
         click(u"key0"_s);
         QVERIFY(!deck()->hasView());
         QCOMPARE(device->keyImage(1), deck()->render(1, device->pictureSize(1).width()));
@@ -779,6 +783,181 @@ private Q_SLOTS:
         QCOMPARE(deck()->viewKeyName(7), u"Sorted by CPU"_s);
     }
 
+    void deckApps()
+    {
+        mixer.levels[u"Browser"_s] = {65, false, u"firefox"_s};
+        mixer.levels[u"Call"_s] = {80, true, {}};
+        for (const auto &[model, name] : {std::pair(u"xl"_s, u"xl"_s), std::pair(u"mk2"_s, u"mk2"_s), std::pair(u"plus-xl"_s, u"plus-xl"_s)}) {
+            decks->addVirtualDeck(model);
+            controller->setDeckIndex(int(decks->decks().size()) - 1);
+            DeckController *const deck = decks->decks().last();
+            controller->assign(4, u"kachel.mixer"_s);
+            controller->openKey(4);
+            QVERIFY(deck->hasView());
+            QTest::qWait(600);
+            mixer.names = {u"Browser"_s, u"Call"_s, u"Music"_s};
+            Q_EMIT mixer.changed();
+            QCOMPARE(deck->viewKeyName(1), u"Speakers 40%"_s);
+            shot(u"mixer-"_s + name);
+            if (name == "xl"_L1) {
+                // The key goes on while it is held.
+                auto *device = static_cast<FakeDevice *>(deck->device());
+                device->press(17);
+                QTest::qWait(900);
+                device->release(17);
+                const int percent = mixer.levels[AudioMixer::Output].percent;
+                QVERIFY(percent <= 30);
+                QTest::qWait(300);
+                QCOMPARE(mixer.levels[AudioMixer::Output].percent, percent);
+                // A click in the window lets go again.
+                mixer.levels[AudioMixer::Output].percent = 40;
+                click(u"key17"_s);
+                QTest::qWait(700);
+                QCOMPARE(mixer.levels[AudioMixer::Output].percent, 35);
+                mixer.levels[AudioMixer::Output].percent = 40;
+            }
+            click(u"key0"_s);
+            QVERIFY(!deck->hasView());
+        }
+
+        controller->setDeckIndex(0);
+        const QString home = controller->profileId();
+        controller->createProfile(u"Terminal"_s);
+        const QString other = controller->profileId();
+        controller->switchProfile(home);
+        click(u"key6"_s);
+        controller->assign(6, u"kachel.windows"_s);
+        QVERIFY(controller->editor()->isDeckApp());
+        controller->openKey(6);
+        QVERIFY(deck()->hasView());
+        // What KWin would say.
+        for (ActionBackend *backend : registry->backends()) {
+            if (auto *actions = qobject_cast<DesktopActions *>(backend)) {
+                auto *list = actions->findChild<WindowList *>();
+                QVERIFY(list);
+                list->report(uR"([{"id": "1", "title": "Roadmap — Kate", "app": "org.kde.kate", "windowClass": "kate", "active": true},
+                    {"id": "2", "title": "~/Projects : fish — Konsole", "app": "org.kde.konsole", "windowClass": "konsole", "desktop": "Desktop 2"},
+                    {"id": "3", "title": "Downloads", "app": "org.kde.dolphin", "windowClass": "dolphin", "minimized": true}])"_s);
+            }
+        }
+        QCOMPARE(deck()->viewKeyName(2), u"~/Projects : fish"_s);
+        // Another app comes to the front, and with it another profile.
+        controller->addProfileApp(other, u"org.kde.konsole"_s);
+        controller->setActiveApp(u"org.kde.konsole"_s, u"konsole"_s);
+        QCOMPARE(controller->profileId(), other);
+        QVERIFY(deck()->hasView());
+        QCOMPARE(deck()->viewKeyName(2), u"~/Projects : fish"_s);
+        shot(u"windows"_s);
+        click(u"key0"_s);
+        type(u""_s);
+        controller->actions()->setFilterText(u"deck app"_s);
+        QCOMPARE(controller->actions()->rowCount(), 6); // with their categories
+        shot(u"deck-app-tag"_s);
+    }
+
+    void navigationSide()
+    {
+        decks->addVirtualDeck();
+        controller->assign(4, u"kachel.folder"_s);
+        controller->assign(5, u"kachel.taskmanager"_s);
+        controller->showSettings(u"deck"_s);
+        QTRY_VERIFY(settingsWindow() && settingsWindow()->isVisible());
+        QTest::qWait(200);
+        shot(u"settings-navigation"_s, settingsWindow());
+        QQuickItem *side = item(u"navigationSide"_s);
+        QVERIFY(side);
+        QCOMPARE(side->property("currentIndex").toInt(), 0);
+        QVERIFY(QMetaObject::invokeMethod(side, "activated", Q_ARG(int, 1)));
+        QVERIFY(deck()->navigationRight());
+        QCOMPARE(side->property("currentIndex").toInt(), 1);
+        settingsWindow()->close();
+        controller->openKey(4);
+        QVERIFY(controller->inFolder());
+        QCOMPARE(deck()->instance(7)->action, QString(CoreActions::Back));
+        deck()->tap(7);
+        QVERIFY(!controller->inFolder());
+        controller->openKey(5);
+        QCOMPARE(deck()->viewKeyName(7), u"Back"_s);
+        QTest::qWait(3000);
+        shot(u"task-manager-right"_s);
+        click(u"key7"_s);
+        QVERIFY(!deck()->hasView());
+    }
+
+    void deckAppsNeedRoom_data()
+    {
+        QTest::addColumn<bool>("fits");
+        for (const auto &[model, fits] : {std::pair("xl", true), std::pair("plus-xl", true), std::pair("mk2", true), std::pair("original", true), std::pair("mini", false), std::pair("neo", false), std::pair("plus", false), std::pair("pedal", false)}) {
+            QTest::newRow(model) << fits;
+        }
+    }
+
+    void deckAppsNeedRoom()
+    {
+        QFETCH(const bool, fits);
+        const QString model = QString::fromUtf8(QTest::currentDataTag());
+        decks->addVirtualDeck(model);
+        QCOMPARE(controller->fitsDeckApps(), fits);
+        QCOMPARE(controller->canAssign(1, u"kachel.mixer"_s), fits);
+        QVERIFY(controller->canAssign(1, u"kachel.multi"_s) || model == "pedal"_L1);
+        for (const QString &app : {u"kachel.mixer"_s, u"kachel.windows"_s, u"kachel.taskmanager"_s}) {
+            controller->assign(1, app);
+            QCOMPARE(deck()->instance(1) != nullptr, fits);
+            if (!fits) {
+                // It came with an imported profile, say. It stays, but does not open.
+                Profile profile = deck()->profile();
+                ActionInstance key;
+                key.context = u"brought-"_s + app;
+                key.action = app;
+                key.appearance.append(KeyAppearance());
+                profile.pages.first().keys.insert(1, key);
+                deck()->importProfiles({profile});
+                controller->switchProfile(deck()->profiles().last().id);
+                QVERIFY(deck()->instance(1));
+                controller->openKey(1);
+                deck()->tap(1);
+                QVERIFY(!deck()->hasView());
+                controller->editor()->setKey(1);
+                QTest::qWait(50);
+                shot(u"deck-app-"_s + model);
+            } else {
+                controller->openKey(1);
+                QVERIFY(deck()->hasView());
+                deck()->closeView();
+            }
+            controller->clearKey(1);
+        }
+    }
+
+    void unplugWithDeckApp()
+    {
+        decks->addVirtualDeck();
+        controller->assign(4, u"kachel.mixer"_s);
+        controller->openKey(4);
+        static_cast<FakeDevice *>(deck()->device())->press(17); // and it is never released
+        QTRY_VERIFY(mixer.levels[AudioMixer::Output].percent <= 35);
+        Q_EMIT deck()->device()->disconnected();
+        QTRY_VERIFY(!controller->hasDeck());
+        const int percent = mixer.levels[AudioMixer::Output].percent;
+        QTest::qWait(700);
+        QCOMPARE(mixer.levels[AudioMixer::Output].percent, percent);
+
+        decks->addVirtualDeck();
+        controller->assign(5, u"kachel.windows"_s);
+        controller->openKey(5);
+        const auto apps = [this] {
+            qsizetype count = 0;
+            for (const ActionBackend *backend : registry->backends()) {
+                count += backend->findChildren<DeckApp *>().size();
+            }
+            return count;
+        };
+        QTRY_COMPARE(apps(), 1);
+        Q_EMIT deck()->device()->disconnected();
+        QTRY_VERIFY(!controller->hasDeck());
+        QTRY_COMPARE(apps(), 0);
+    }
+
     void taskManagerOnSmallDeck()
     {
         Statistics statistics;
@@ -789,19 +968,19 @@ private Q_SLOTS:
         controller->assign(9, u"kachel.taskmanager"_s);
         controller->openKey(9);
         QTest::qWait(500);
-        QCOMPARE(deck()->viewKeyName(14), u"More"_s);
-        click(u"key14"_s);
-        QVERIFY(deck()->viewKeyName(1) != "CPU"_L1);
-        for (int i = 0; i < 5 && !deck()->viewKeyName(1).startsWith("CPU"_L1); ++i) {
-            click(u"key14"_s); // back to the start in the end
-        }
-        QVERIFY(deck()->viewKeyName(1).startsWith("CPU"_L1));
-        click(u"key8"_s); // a program
+        QCOMPARE(deck()->viewKeyName(10), u"Scroll Down"_s);
+        click(u"key10"_s);
+        QVERIFY(!deck()->viewKeyName(1).startsWith("CPU"_L1));
+        click(u"key1"_s); // a program
         QCOMPARE(deck()->viewKeyName(2), u"CPU"_s);
-        QCOMPARE(deck()->viewKeyName(7), u"Disk"_s);
-        QVERIFY(deck()->viewKeyName(14).isEmpty()); // all fits
+        QCOMPARE(deck()->viewKeyName(12), u"Disk"_s);
+        QVERIFY(deck()->viewKeyName(5).isEmpty() && deck()->viewKeyName(10).isEmpty()); // all fits
         click(u"key0"_s);
+        QVERIFY(!deck()->viewKeyName(1).startsWith("CPU"_L1)); // where it was
         click(u"key5"_s);
+        QVERIFY(deck()->viewKeyName(1).startsWith("CPU"_L1));
+        shot(u"task-manager-small-first"_s);
+        click(u"key6"_s);
         QTRY_VERIFY(deck()->viewKeyName(1).startsWith("Read"_L1));
         QTest::qWait(2500);
         shot(u"task-manager-small"_s);
@@ -1248,7 +1427,7 @@ private Q_SLOTS:
         QTest::qWait(100);
         shot(u"categories"_s);
         click(u"category:kachel.media"_s);
-        QCOMPARE(actions->rowCount(), backends.size() + 3);
+        QCOMPARE(actions->rowCount(), backends.size() + 4);
         drag(u"action:kachel.volume"_s, u"key0"_s);
         QVERIFY(deck()->instance(0));
         actions->setFilterText(u"cpu load"_s);
@@ -1256,7 +1435,7 @@ private Q_SLOTS:
         actions->setFilterText(u"hotkey"_s); // opens what it finds
         QCOMPARE(actions->rowCount(), 3);
         actions->setFilterText({});
-        QCOMPARE(actions->rowCount(), backends.size() + 3);
+        QCOMPARE(actions->rowCount(), backends.size() + 4);
         click(u"category:kachel.media"_s);
         QCOMPARE(actions->rowCount(), backends.size());
     }

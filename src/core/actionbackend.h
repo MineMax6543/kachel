@@ -24,8 +24,12 @@ public:
     virtual bool switchProfile(const QString &profile) = 0;
     /** Until the next key press, as if nobody had used the deck for a while. */
     virtual void sleep() = 0;
-    /** How many keys are next to each other. */
-    virtual int columns() const = 0;
+    /** The room for keys of an action that fills the deck, without the column to go back and to
+     *  scroll. It may ask for more rows; the user scrolls by as many as there are. */
+    virtual int viewColumns() const = 0;
+    virtual int viewRows() const = 0;
+    /** Whether there is room for actions that fill the deck. */
+    virtual bool fitsDeckApps() const = 0;
     virtual int brightness() const = 0;
     virtual void setBrightness(int percent) = 0;
 };
@@ -51,6 +55,8 @@ struct ViewKey {
     QString id;
     QString image; ///< an ImageLoader reference
     QString name; ///< for those who cannot see the picture
+    bool actsOnPress = false; ///< as in ActionDefinition; viewKeyUp() only comes for these
+    QString title; ///< drawn onto the picture
 
     bool operator==(const ViewKey &) const = default;
 };
@@ -143,11 +149,22 @@ public:
         Q_UNUSED(device)
         Q_UNUSED(percent)
     }
-    /** The user pressed a key of the view that belongs to the key with this context. */
+    /** The user pressed and released a key of the view that belongs to the key with this context,
+     *  or only pressed it if it has ViewKey::actsOnPress. */
     virtual void viewKeyDown(const QString &context, const QString &key)
     {
         Q_UNUSED(context)
         Q_UNUSED(key)
+    }
+    /** In place of viewKeyDown() for keys without ViewKey::actsOnPress, if that makes a difference. */
+    virtual void viewKeyTapped(const QString &context, const QString &key)
+    {
+        viewKeyDown(context, key);
+    }
+    /** The key that viewKeyDown() told about is no longer held. */
+    virtual void viewKeyUp(const QString &context)
+    {
+        Q_UNUSED(context)
     }
     /** The user wants to go back. Returns whether there is still something to show. */
     virtual bool viewBack(const QString &context)
@@ -161,9 +178,13 @@ public:
     }
 
 Q_SIGNALS:
-    /** Opens a view in place of the page, or changes what is on it. The key that leads back is
-     *  not among @p keys. If this is refused, viewClosed() follows. */
-    void viewRequested(const QString &context, const QList<ViewKey> &keys);
+    /** Opens a view in place of the page, or changes what is on it. The keys to go back
+     *  and to scroll are not among @p keys. If this is refused, viewClosed() follows.
+     *  Every @p page is scrolled by itself; without a name, the first key tells them apart. It is
+     *  shown as the user left it if it @p returns, which goes without saying in viewBack(). */
+    void viewRequested(const QString &context, const QList<ViewKey> &keys, const QString &page = {}, bool returns = false);
+    /** Closes the view of this key, if it is open. viewClosed() follows. */
+    void viewCloseRequested(const QString &context);
     // A state of -1 means every state. An empty title or image restores the default.
     void titleRequested(const QString &context, const QString &title, int state);
     void imageRequested(const QString &context, const QString &image, int state);

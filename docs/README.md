@@ -1,15 +1,33 @@
 # Kachel documentation
 
-| If you want to | Read |
-|---|---|
-| install Kachel and get started | [README](../README.md) |
-| see what makes Kachel special | [features.md](features.md) |
-| know how it compares with Elgato's app | [parity.md](parity.md) |
-| see what is planned | [roadmap.md](roadmap.md) |
-| write a plugin or bring one to Linux | [plugins.md](plugins.md) |
-| build Kachel, or find its files and settings | [reference.md](reference.md) |
-| make or understand icon packs | [icon-packs.md](icon-packs.md) |
-| understand profile files | [profile-format.md](profile-format.md) |
-| read the notes on the deck and plugin protocols | [protocol.md](protocol.md) |
+Kachel lets you use your Stream Deck on KDE Plasma, with the plugins you know.
 
-[plan.md](plan.md) is the original plan, kept for the record.
+![How Kachel works](images/overview.svg)
+
+**New here?** [Install Kachel](https://github.com/MineMax6543/kachel#install), then see [what makes it special](features.md).
+
+## Use Kachel
+
+| Page | What you find there |
+|---|---|
+| [What makes Kachel special](features.md) | Deck apps, the deck on the screen, and what it does with Plasma |
+| [Comparison with Elgato's app](parity.md) | What works, what is different and what is missing |
+| [Reference](reference.md) | Every option, files and settings, and how to build Kachel |
+| [Roadmap](roadmap.md) | What is planned |
+
+## Make something for it
+
+| Page | What you find there |
+|---|---|
+| [Writing plugins](plugins.md) | Make a plugin, or bring one to Linux |
+| [Your first deck app](deck-app-tutorial.md) | A plugin that fills the whole deck, step by step |
+| [Deck App standard](deck-apps.md) | All events, commands and rules for deck apps |
+| [Icon packs](icon-packs.md) | What icon packs look like |
+
+## Look inside
+
+| Page | What you find there |
+|---|---|
+| [Profile files](profile-format.md) | Elgato's files and Kachel's own |
+| [Protocol notes](protocol.md) | How the deck and plugins talk |
+| [The original plan](plan.md) | Kept for the record |

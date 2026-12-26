@@ -31,6 +31,8 @@ class KeyEditor : public QObject
     Q_PROPERTY(QString actionName READ actionName NOTIFY changed)
     Q_PROPERTY(QString category READ category NOTIFY changed)
     Q_PROPERTY(bool missing READ missing NOTIFY changed)
+    /** Whether pressing the key opens an app on the deck itself. */
+    Q_PROPERTY(bool isDeckApp READ isDeckApp NOTIFY changed)
     Q_PROPERTY(QStringList stateNames READ stateNames NOTIFY changed)
     Q_PROPERTY(int stateIndex READ stateIndex WRITE setStateIndex NOTIFY changed)
     Q_PROPERTY(bool titleEditable READ titleEditable NOTIFY changed)
@@ -71,6 +73,7 @@ public:
     QString actionName() const;
     QString category() const;
     bool missing() const;
+    bool isDeckApp() const;
     QStringList stateNames() const;
     int stateIndex() const;
     void setStateIndex(int index);

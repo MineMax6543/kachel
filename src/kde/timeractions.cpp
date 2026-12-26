@@ -56,7 +56,6 @@ TimerActions::TimerActions(QObject *parent)
     m_hold.setSingleShot(true);
     m_hold.setInterval(700ms);
     connect(&m_hold, &QTimer::timeout, this, [this] {
-        // Starting or pausing it happened with the press already.
         if (const auto countdown = m_countdowns.find(m_held); countdown != m_countdowns.end()) {
             countdown->end = 0;
             countdown->left = countdown->length;
@@ -88,6 +87,7 @@ QList<ActionDefinition> TimerActions::actions() const
     action.icon = u"icon:tabler-hourglass"_s;
     action.tooltip = i18n("Counts down. Press to start or pause, hold to start over.");
     action.states = {StateDefinition{.image = action.icon}};
+    action.actsOnPress = true;
     return {action};
 }
 
@@ -160,6 +160,16 @@ void TimerActions::disappear(const ActionEvent &event)
 
 void TimerActions::keyDown(const ActionEvent &event)
 {
+    m_held = event.context;
+    m_hold.start();
+}
+
+void TimerActions::keyUp(const ActionEvent &event)
+{
+    if (m_held != event.context || !m_hold.isActive()) {
+        return; // it was held, and starts over
+    }
+    m_hold.stop();
     Countdown &countdown = m_countdowns[event.context];
     countdown.name = event.title;
     countdown.device = event.device;
@@ -174,16 +184,7 @@ void TimerActions::keyDown(const ActionEvent &event)
         countdown.end = QDateTime::currentMSecsSinceEpoch() + left;
         m_tick.start();
     }
-    m_held = event.context;
-    m_hold.start();
     show(event.context, countdown);
-}
-
-void TimerActions::keyUp(const ActionEvent &event)
-{
-    if (m_held == event.context) {
-        m_hold.stop();
-    }
 }
 
 void TimerActions::update()

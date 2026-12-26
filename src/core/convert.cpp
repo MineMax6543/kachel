@@ -44,6 +44,8 @@ core::Action Convert::action(const ActionDefinition &action, const QString &back
         .visible = action.visible,
         .in_multi_actions = action.inMultiActions,
         .in_key_logic = action.inKeyLogic,
+        .opens_view = action.opensView,
+        .acts_on_press = action.actsOnPress,
     };
     for (const StateDefinition &each : action.states) {
         converted.states.push_back(convert(each));
@@ -70,6 +72,8 @@ ActionDefinition Convert::action(const core::Action &action)
         .visible = action.visible,
         .inMultiActions = action.in_multi_actions,
         .inKeyLogic = action.in_key_logic,
+        .opensView = action.opens_view,
+        .actsOnPress = action.acts_on_press,
     };
     for (const core::State &state : action.states) {
         converted.states.append({

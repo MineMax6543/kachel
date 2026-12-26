@@ -2,6 +2,7 @@
 #include "kde/mediaactions.h"
 
 #include "kde/audiomixer.h"
+#include "kde/mixerapp.h"
 
 #include <KLocalizedString>
 
@@ -9,6 +10,7 @@
 #include <QNetworkReply>
 
 #include <algorithm>
+#include <utility>
 #include <chrono>
 
 using namespace Qt::StringLiterals;
@@ -43,6 +45,7 @@ MediaActions::MediaActions(AudioMixer *mixer, QObject *parent)
     connect(&m_players, &MediaPlayers::changed, this, qOverload<>(&MediaActions::refresh));
     connect(&m_repeat, &QTimer::timeout, this, [this] {
         m_repeat.setInterval(120ms);
+        m_went = true;
         changeVolume(m_repeated);
     });
 }
@@ -72,23 +75,33 @@ QList<ActionDefinition> MediaActions::actions() const
     playing.dialHints = {i18nc("what turning a dial does", "Next or previous title"), i18nc("what pressing a dial does", "Play or pause"), i18nc("what touching the strip above a dial does", "Play or pause")};
     ActionDefinition volume = define(Volume, i18n("Volume"), u"tabler-volume"_s, i18n("Changes or mutes the speakers, the microphone or a single app"));
     volume.supportsDials = true;
+    volume.actsOnPress = true;
     volume.dialLayout = u"$B1"_s;
     volume.dialHints = {i18nc("what turning a dial does", "Change the volume"), i18nc("what pressing a dial does", "Mute or unmute"), i18nc("what touching the strip above a dial does", "Mute or unmute")};
+    ActionDefinition mixer = define(Mixer, i18n("Mixer"), u"tabler-adjustments"_s, i18n("Shows the speakers, the microphone and all apps that play something, to change and mute their volume"));
+    mixer.opensView = true;
     return {
         define(Media, i18n("Media Control"), u"tabler-player-play"_s, i18n("Plays, pauses or skips what the current player plays")),
         playing,
         volume,
+        mixer,
     };
 }
 
 QUrl MediaActions::settingsComponent(const QString &action) const
 {
+    if (action == Mixer) {
+        return {};
+    }
     const QString name = action == Media ? u"Media"_s : action == NowPlaying ? u"NowPlaying"_s : u"Volume"_s;
     return QUrl(u"qrc:/qt/qml/org/kachel/ui/settings/%1Settings.qml"_s.arg(name));
 }
 
 void MediaActions::appear(const ActionEvent &event)
 {
+    if (event.action == Mixer) {
+        return;
+    }
     // Not before they are needed.
     event.action == Volume ? m_mixer->start() : m_players.start();
     refresh(event.context, m_keys[event.context] = {.action = event.action, .settings = event.settings, .isDial = event.isDial});
@@ -231,8 +244,32 @@ bool MediaActions::changeVolume(const QJsonObject &settings)
     return true;
 }
 
+void MediaActions::viewKeyDown(const QString &context, const QString &key)
+{
+    m_apps.press(context, key);
+}
+
+void MediaActions::viewKeyUp(const QString &context)
+{
+    m_apps.release(context);
+}
+
+bool MediaActions::viewBack(const QString &context)
+{
+    return m_apps.back(context);
+}
+
+void MediaActions::viewClosed(const QString &context)
+{
+    m_apps.close(context);
+}
+
 void MediaActions::keyDown(const ActionEvent &event)
 {
+    if (event.action == Mixer) {
+        m_apps.open<MixerApp>(event, m_mixer, event.deck ? event.deck->viewColumns() : 7, event.deck ? event.deck->viewRows() : 4);
+        return;
+    }
     bool ok = false;
     const QString command = event.settings["command"_L1].toString();
     if (event.action == Volume && event.isDial) {
@@ -240,11 +277,14 @@ void MediaActions::keyDown(const ActionEvent &event)
         mute["command"_L1] = u"mute"_s;
         ok = changeVolume(mute);
     } else if (event.action == Volume) {
-        ok = changeVolume(event.settings);
-        if (ok && (command.isEmpty() || command == "up"_L1 || command == "down"_L1)) {
+        // The first change comes with the release, unless the key is held.
+        m_went = false;
+        m_repeat.stop();
+        if (command.isEmpty() || command == "up"_L1 || command == "down"_L1) {
             m_repeated = event.settings;
             m_repeat.start(450ms);
         }
+        return;
     } else if (event.action == NowPlaying) {
         ok = m_players.send(u"PlayPause"_s);
     } else {
@@ -281,6 +321,11 @@ void MediaActions::dialTouched(const ActionEvent &event, bool hold, QPoint posit
 
 void MediaActions::keyUp(const ActionEvent &event)
 {
-    Q_UNUSED(event)
+    if (event.action != Volume || event.isDial) {
+        return;
+    }
     m_repeat.stop();
+    if (!std::exchange(m_went, false) && !changeVolume(event.settings)) {
+        Q_EMIT feedbackRequested(event.context, false);
+    }
 }

@@ -1,0 +1,17 @@
+# The website with the documentation. See "Website" in docs/reference.md.
+[book]
+title = "Kachel"
+description = "Use your Stream Deck on KDE Plasma, with the plugins you know"
+language = "en"
+src = "docs"
+
+[build]
+build-dir = "build/website"
+create-missing = false
+
+[output.html]
+site-url = "/kachel/"
+no-section-label = true
+additional-css = ["theme/kachel.css"]
+git-repository-url = "https://github.com/MineMax6543/kachel"
+edit-url-template = "https://github.com/MineMax6543/kachel/edit/main/{path}"

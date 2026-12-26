@@ -209,7 +209,9 @@ fn key_logic() {
     // Without the others, there is nothing to wait for.
     with_steps(&mut deck, 1, model::KEY_LOGIC, &[(0, "a")]);
     deck.press(1);
-    assert!(told(&mut deck).ends_with("va"));
+    assert!(!told(&mut deck).contains("va"));
+    deck.release(1);
+    assert_eq!(told(&mut deck), format!("va ^{}", model::KEY_LOGIC));
 }
 
 #[test]
@@ -436,6 +438,114 @@ fn upgrades_old_imports() {
     assert_eq!(key.steps[1].settings, json!({"duration": 1500}).as_object().unwrap().clone());
     deck.save();
     assert_eq!(controller(dir.path()).instance(4), Some(&key));
+}
+
+#[test]
+fn navigation() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut deck = controller(dir.path());
+    deck.assign(3, "a");
+    let owner = deck.instance(3).unwrap().context.clone();
+    let row = |deck: &Controller, row: i32| (0..8).map(|column| deck.view_key(row * 8 + column)).collect::<Vec<_>>();
+    // With room for all, there is nothing to scroll.
+    assert!(deck.open_view(&owner, 28));
+    assert_eq!((row(&deck, 0), row(&deck, 3)), (vec![0, 1, 2, 3, 4, 5, 6, 7], vec![-1, 22, 23, 24, 25, 26, 27, 28]));
+    assert!(deck.open_view(&owner, 30));
+    assert_eq!([0, 8, 16, 24].map(|key| deck.view_key(key)), [0, -1, -4, -3]);
+    deck.scroll_view_to(28);
+    assert_eq!((row(&deck, 0), [16, 24].map(|key| deck.view_key(key))), (vec![0, 29, 30, -1, -1, -1, -1, -1], [-2, -5]));
+    deck.open_view(&owner, 20); // what was there is gone
+    assert_eq!((deck.view_start(), deck.view_key(1)), (0, 1));
+    deck.open_view(&owner, 30);
+    deck.set_navigation_right(true);
+    assert_eq!((row(&deck, 0), row(&deck, 3)), (vec![1, 2, 3, 4, 5, 6, 7, 0], vec![22, 23, 24, 25, 26, 27, 28, -3]));
+    deck.close_view();
+
+    // Folders have their way out on the same side.
+    deck.assign(0, model::FOLDER);
+    let folder = deck.instance(0).unwrap().settings.text(model::FOLDER_PAGE).unwrap().to_owned();
+    let action = |deck: &Controller, key: i32| deck.current().page(&folder).unwrap().keys.get(&key).map(|key| key.action.clone()).unwrap_or_default();
+    assert_eq!(action(&deck, 7), model::BACK);
+    deck.go_to_page(&folder);
+    deck.assign(0, "b");
+    deck.assign(5, "c");
+    deck.set_navigation_right(false);
+    assert_eq!((action(&deck, 0).as_str(), action(&deck, 7).as_str(), action(&deck, 5).as_str()), (model::BACK, "b", "c"));
+    deck.undo();
+    deck.undo(); // the one that was at the other corner back then
+    assert_eq!((action(&deck, 0).as_str(), action(&deck, 7).as_str(), action(&deck, 5).as_str()), (model::BACK, "", ""));
+    deck.redo();
+    assert_eq!(action(&deck, 7), "b");
+    // Wherever the user put it, it stays.
+    deck.swap(0, 12);
+    deck.set_navigation_right(true);
+    assert_eq!((action(&deck, 12).as_str(), action(&deck, 7).as_str()), (model::BACK, "b"));
+    // Profiles from elsewhere have it at the left.
+    let mut profile = Profile::new("Other");
+    let mut page = Page::new(&profile.pages[0].id);
+    let id = page.id.clone();
+    page.keys.insert(0, Instance::new(model::BACK, None));
+    profile.pages.push(page);
+    let imported = deck.import_profiles(vec![profile]).remove(0);
+    let imported = deck.profiles.iter().find(|profile| profile.id == imported).unwrap();
+    assert_eq!(imported.page(&id).unwrap().keys.keys().collect::<Vec<_>>(), [&7]);
+}
+
+#[test]
+fn keys_act_when_released() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut deck = controller(dir.path());
+    deck.actions.push(Action { acts_on_press: true, ..action("held", 1) });
+    for (key, uuid) in [(0, "a"), (1, "held"), (2, "two")] {
+        deck.assign(key, uuid);
+    }
+    log(&mut deck);
+    let mut does = |change: &dyn Fn(&mut Controller)| {
+        change(&mut deck);
+        told(&mut deck)
+    };
+    assert_eq!(does(&|deck| deck.press(0)), "");
+    assert_eq!(does(&|deck| deck.release(0)), "va ^a");
+    assert_eq!(does(&|deck| deck.release(0)), "");
+    assert_eq!(does(&|deck| deck.press(1)), "vheld");
+    assert_eq!(does(&|deck| deck.release(1)), "^held");
+    assert_eq!(does(&|deck| deck.press(2)), "");
+    assert!(does(&|deck| deck.release(2)).starts_with("vtwo ^two"));
+
+    // Not if there is something else under the finger by then.
+    does(&|deck| deck.press(0));
+    assert!(!does(&|deck| deck.add_page()).contains("va"));
+    assert_eq!(does(&|deck| deck.release(0)), "");
+    does(&|deck| deck.turn_page(-1));
+    // Or if an app has opened meanwhile.
+    does(&|deck| deck.press(0));
+    does(&|deck| {
+        let owner = context(deck, 2);
+        assert!(deck.open_view(&owner, 1));
+    });
+    assert_eq!(does(&|deck| deck.release(0)), "");
+    does(&|deck| deck.close_view());
+    does(&|deck| deck.press(0));
+    assert!(!does(&|deck| {
+        deck.set_screensaver(Screensaver { when_locked: true, ..Screensaver::default() });
+        deck.set_locked(true);
+        deck.release(0);
+    })
+    .contains("va"));
+}
+
+#[test]
+fn deck_apps_need_room() {
+    for (columns, rows, fits) in [(8, 4, true), (9, 4, true), (5, 3, true), (4, 2, false), (3, 2, false), (3, 1, false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut deck = controller(dir.path());
+        deck.deck.grid = Grid { columns, rows, dials: 0 };
+        deck.actions.push(Action { opens_view: true, ..action("app", 1) });
+        assert_eq!((deck.can_assign(1, "app"), deck.can_assign(1, "a")), (fits, true));
+        deck.assign(1, model::MULTI);
+        let parent = deck.instance(1).unwrap().context.clone();
+        assert_eq!(deck.add_step(&parent, 0, "app").is_empty(), !fits);
+    }
 }
 
 #[test]

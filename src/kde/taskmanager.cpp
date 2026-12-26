@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "kde/taskmanager.h"
 
-#include "core/imageloader.h"
+#include "kde/keyart.h"
 #include "kde/systemactions.h"
 
 #include <KLocalizedString>
@@ -10,14 +10,12 @@
 #include <sensors/Sensor.h>
 #include <sensors/SensorQuery.h>
 
-#include <QBuffer>
 #include <QCollator>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QFontMetricsF>
 #include <QGuiApplication>
-#include <QIcon>
 #include <QRegularExpression>
 
 #include <algorithm>
@@ -29,8 +27,9 @@ using namespace std::chrono_literals;
 
 namespace
 {
-constexpr int HistoryLength = 60;
-constexpr double KeySize = 96;
+constexpr qsizetype KeyLength = 60; ///< of the graph on one key
+constexpr qsizetype StripLength = 120; ///< and of one over a whole row
+using KeyArt::key, KeyArt::line, KeyArt::picture;
 constexpr QLatin1StringView ProgramPrefix{"program:"};
 const QString CpuColor = u"#3daee9"_s;
 const QString MemoryColor = u"#9b59b6"_s;
@@ -39,10 +38,10 @@ const QString DiskColor = u"#f67400"_s;
 const QString NetworkColor = u"#1abc9c"_s;
 const QString HeatColor = u"#da4453"_s;
 
-void append(QList<double> &history, double value)
+void append(QList<double> &history, double value, qsizetype length)
 {
     history.append(value);
-    if (history.size() > HistoryLength) {
+    if (history.size() > length) {
         history.removeFirst();
     }
 }
@@ -60,41 +59,12 @@ QString format(double value, KSysGuard::Unit unit)
     return KSysGuard::Formatter::formatValue(value, unit, KSysGuard::MetricPrefixAutoAdjust, KSysGuard::FormatOptionShowNull, whole ? 0 : 1).remove(QChar(0x200b));
 }
 
-/** A line of text in the middle of the key. What does not fit becomes smaller, and is cut off in the end. */
-QString line(const QString &text, double baseline, double size, bool bold = false)
-{
-    constexpr double Width = KeySize - 8;
-    QFont font = QGuiApplication::font();
-    font.setBold(bold);
-    font.setPixelSize(100);
-    const QFontMetricsF metrics(font);
-    const double wanted = metrics.horizontalAdvance(text) / 100;
-    const double fitting = std::clamp(Width / std::max(wanted, 0.01), size * 0.8, size);
-    const QString shown = metrics.elidedText(text, Qt::ElideRight, Width / fitting * 100);
-    return uR"(<text x="48" y="%1" font-size="%2" font-weight="%3">%4</text>)"_s.arg(baseline).arg(fitting, 0, 'f', 1).arg(bold ? u"bold"_s : u"normal"_s, shown.toHtmlEscaped());
-}
-
-/** A key with @p color over the black, as strong as @p strength from 0 to 1. */
-QString key(const QString &content, const QString &color = u"#000000"_s, double strength = 0)
-{
-    return uR"(<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 96 96"><rect width="96" height="96"/><rect width="96" height="96" fill="%1" fill-opacity="%2"/><g fill="white" text-anchor="middle" font-family="%3">)"_s
-               .arg(color)
-               .arg(strength, 0, 'f', 2)
-               .arg(QGuiApplication::font().family().toHtmlEscaped())
-        + content + "</g></svg>"_L1;
-}
-
-QString picture(const QString &data, double y, double size)
-{
-    return data.isEmpty() ? QString() : uR"(<image x="%1" y="%2" width="%3" height="%3" xlink:href="%4"/>)"_s.arg((KeySize - size) / 2).arg(y).arg(size).arg(data);
-}
-
 /** Shortens names of devices, which can be very long. */
 QString shortened(const QString &text)
 {
     QFont font = QGuiApplication::font();
     font.setPixelSize(12);
-    return QFontMetricsF(font).elidedText(text, Qt::ElideRight, KeySize - 10);
+    return QFontMetricsF(font).elidedText(text, Qt::ElideRight, KeyArt::Size - 10);
 }
 
 /** What the kernel calls a drive. */
@@ -151,13 +121,34 @@ QString mountPointOf(const QString &uuid)
     return best;
 }
 
+double highest(const QList<double> &history)
+{
+    return history.isEmpty() ? 0 : *std::ranges::max_element(history);
+}
+
+/** The part that fits on one key. */
+QList<double> recent(const QList<double> &history)
+{
+    return history.last(std::min(history.size(), KeyLength));
+}
+
+QList<double> scaled(const QList<double> &history, double top)
+{
+    QList<double> parts;
+    for (const double one : history) {
+        parts.append(std::clamp(one / std::max(top, 1e-9), 0.0, 1.0));
+    }
+    return parts;
+}
+
+QString peak(const QString &value)
+{
+    return i18nc("the highest value of a graph, on a key", "Peak %1", value);
+}
+
 QString graph(const QString &label, const QString &value, const QList<double> &history, double top, const QString &color, const QString &note = {})
 {
-    SystemActions::Graph graph{label, value, {}, color, note};
-    for (const double one : history) {
-        graph.history.append(std::clamp(one / std::max(top, 1e-9), 0.0, 1.0));
-    }
-    return SystemActions::draw(graph);
+    return SystemActions::draw({label, value, scaled(recent(history), top), color, note});
 }
 }
 
@@ -166,9 +157,11 @@ TaskManager::Tile::Tile(Tile &&) noexcept = default;
 TaskManager::Tile &TaskManager::Tile::operator=(Tile &&) noexcept = default;
 TaskManager::Tile::~Tile() = default;
 
-TaskManager::TaskManager(int columns, QObject *parent)
-    : QObject(parent)
+TaskManager::TaskManager(int columns, int rows, QObject *parent)
+    : DeckApp(parent)
     , m_columns(columns)
+    , m_rows(rows)
+    , m_isLarge(columns >= 7 && rows >= 4)
 {
     m_tiles.push_back(makeTile(u"cpu"_s, i18nc("processor, short", "CPU"), CpuColor, {u"cpu/all/usage"_s}));
     m_tiles.push_back(makeTile(u"temperature"_s, i18nc("temperature of the processor, short", "CPU temp."), HeatColor, {u"cpu/all/averageTemperature"_s}));
@@ -176,10 +169,15 @@ TaskManager::TaskManager(int columns, QObject *parent)
     m_tiles.push_back(makeTile(u"gpu"_s, i18nc("graphics card, short", "GPU"), GpuColor, {u"gpu/all/usage"_s}));
     m_tiles.push_back(makeTile(u"disk"_s, i18nc("storage, short", "Disk"), DiskColor, {u"disk/all/read"_s, u"disk/all/write"_s}));
     m_tiles.push_back(makeTile(u"network"_s, i18nc("short", "Network"), NetworkColor, {u"network/all/download"_s, u"network/all/upload"_s}));
+    if (m_isLarge) {
+        m_stripTiles.push_back(makeTile(u"download"_s, i18nc("on a key", "Download"), NetworkColor, {u"network/all/download"_s}));
+        m_stripTiles.push_back(makeTile(u"upload"_s, i18nc("on a key", "Upload"), NetworkColor, {u"network/all/upload"_s}));
+    }
 
     m_tileTimer.setInterval(1s);
     connect(&m_tileTimer, &QTimer::timeout, this, [this] {
         measure(m_tiles);
+        measure(m_stripTiles);
         measure(m_pageTiles);
         publish();
     });
@@ -278,10 +276,7 @@ void TaskManager::fillPage()
         add(u"cpu/all/maximumTemperature"_s, i18nc("the hottest core, on a key", "Hottest"), HeatColor);
         add(u"cpu/all/averageFrequency"_s, i18nc("speed of the processor, on a key", "Clock"), u"#fdbc4b"_s);
         add(u"cpu/all/maximumFrequency"_s, i18nc("the fastest core, on a key", "Fastest"), u"#fdbc4b"_s);
-        const QStringList cores = devices(u"cpu"_s, u"usage"_s);
-        for (qsizetype i = 0; i < cores.size(); ++i) {
-            add("cpu/"_L1 + cores[i] + "/usage"_L1, i18nc("part of a processor, on a key", "Core %1", i + 1), CpuColor);
-        }
+        fillCores(tiles);
         break;
     }
     case Page::Memory:
@@ -302,7 +297,7 @@ void TaskManager::fillPage()
         add(u"network/all/upload"_s, i18nc("on a key", "Upload"), NetworkColor);
         add(u"network/all/totalDownload"_s, i18nc("amount of data, on a key", "Downloaded"), NetworkColor, Look::Text);
         add(u"network/all/totalUpload"_s, i18nc("amount of data, on a key", "Uploaded"), NetworkColor, Look::Text);
-        tiles.resize(FirstProgram);
+        endRow(tiles);
         for (const QString &device : devices(u"network"_s, u"download"_s)) {
             const QString path = "network/"_L1 + device;
             tiles.push_back(makeTile(path, shortened(device), NetworkColor, {path + "/download"_L1, path + "/upload"_L1}));
@@ -322,6 +317,25 @@ void TaskManager::fillPage()
     m_pageTiles = std::move(tiles);
 }
 
+void TaskManager::fillCores(std::vector<Tile> &tiles) const
+{
+    const QStringList cores = devices(u"cpu"_s, u"usage"_s);
+    // On a large deck, several share a key if that makes all of them fit above the graph.
+    constexpr qsizetype Most = 4;
+    const qsizetype room = std::max(m_columns * (m_rows - 1) - int(tiles.size()), 1);
+    const qsizetype needed = (cores.size() + room - 1) / room;
+    const qsizetype together = m_isLarge && needed <= Most ? std::max<qsizetype>(needed, 1) : 1;
+    for (qsizetype i = 0; i < cores.size(); i += together) {
+        const qsizetype end = std::min(i + together, cores.size());
+        QStringList sensors;
+        for (qsizetype core = i; core < end; ++core) {
+            sensors.append("cpu/"_L1 + cores[core] + "/usage"_L1);
+        }
+        const QString label = end - i > 1 ? i18nc("parts of a processor, on a key", "Cores %1–%2", i + 1, end) : i18nc("part of a processor, on a key", "Core %1", i + 1);
+        tiles.push_back(makeTile(sensors.first(), label, CpuColor, sensors, end - i > 1 ? Look::Cores : Look::Graph));
+    }
+}
+
 void TaskManager::fillGpus(std::vector<Tile> &tiles) const
 {
     for (const QString &card : devices(u"gpu"_s, u"usage"_s)) {
@@ -331,9 +345,7 @@ void TaskManager::fillGpus(std::vector<Tile> &tiles) const
                 tiles.push_back(makeTile(path + sensor, label, color, {path + sensor}, look));
             }
         };
-        if (!tiles.empty()) {
-            tiles.resize((tiles.size() / 8 + 1) * 8 - 1); // the next card gets a row of its own on a Stream Deck XL
-        }
+        endRow(tiles);
         add("name"_L1, i18nc("graphics card, short", "GPU"), GpuColor, Look::Text);
         add("usage"_L1, i18nc("load, on a key", "Load"), GpuColor);
         add("usedVram"_L1, i18nc("memory of a graphics card, on a key", "VRAM"), MemoryColor);
@@ -360,9 +372,7 @@ void TaskManager::fillDisks(std::vector<Tile> &tiles) const
         const QString system = i18nc("the drive with the system, on a key", "System");
         return std::pair(a.label != system, a.label) < std::pair(b.label != system, b.label);
     });
-    if (tiles.size() < FirstProgram) {
-        tiles.resize(FirstProgram);
-    }
+    endRow(tiles);
     for (const QString &drive : devices(u"disk"_s, u"read"_s)) {
         if (!volumes.contains(drive)) {
             const QString path = "disk/"_L1 + drive;
@@ -386,6 +396,7 @@ void TaskManager::start()
     // The first measurement has nothing to compare with, so the load comes with the second.
     QTimer::singleShot(500ms, this, [this] {
         measure(m_tiles);
+        measure(m_stripTiles);
         measurePrograms();
         publish();
     });
@@ -408,7 +419,7 @@ void TaskManager::measure(std::vector<Tile> &tiles)
                 break; // the other one is the total
             }
         }
-        known ? append(tile.history, sum) : tile.history.clear();
+        known ? append(tile.history, sum, StripLength) : tile.history.clear();
         if (QFile file(tile.temperature); !tile.temperature.isEmpty()) {
             bool isNumber = false;
             const double degrees = file.open(QFile::ReadOnly) ? file.readAll().trimmed().toDouble(&isNumber) / 1000 : 0;
@@ -420,13 +431,18 @@ void TaskManager::measure(std::vector<Tile> &tiles)
 void TaskManager::measurePrograms()
 {
     m_programs.update();
-    if (const Programs::Program *program = m_programs.find(m_selected)) {
-        append(m_cpuHistory, program->cpu);
-        append(m_memoryHistory, program->memory);
-        append(m_diskHistory, program->disk);
-        append(m_gpuHistory, program->gpu);
-        append(m_gpuMemoryHistory, program->gpuMemory);
-    } else {
+    QHash<QString, Past> pasts;
+    for (const Programs::Program &program : m_programs.all()) {
+        Past past = m_past.take(program.id);
+        append(past.cpu, program.cpu, KeyLength);
+        append(past.memory, program.memory, KeyLength);
+        append(past.disk, program.disk, KeyLength);
+        append(past.gpu, program.gpu, KeyLength);
+        append(past.gpuMemory, program.gpuMemory, KeyLength);
+        pasts.insert(program.id, std::move(past));
+    }
+    m_past = std::move(pasts); // without those that ended
+    if (!m_programs.find(m_selected)) {
         m_selected.clear(); // it has ended
     }
 }
@@ -445,12 +461,28 @@ ViewKey TaskManager::draw(const Tile &tile)
     const KSysGuard::Sensor &sensor = *tile.sensors.front();
     const KSysGuard::Unit unit = sensor.unit();
     const bool known = !tile.history.isEmpty();
+    if (tile.look == Look::Cores) {
+        const double height = 70.0 / double(tile.sensors.size());
+        QString bars;
+        QStringList values;
+        double top = 25;
+        for (const auto &core : tile.sensors) {
+            const double part = core->value().toDouble() / 100;
+            values.append(percent(part));
+            if (tile.sensors.size() == 2) {
+                bars += line(values.last(), top + 19, 18, true);
+            }
+            bars += KeyArt::bar(top + height - 11, part, tile.color);
+            top += height;
+        }
+        return {tile.id, key(line(tile.label, 18, 14) + bars), tile.label + u' ' + values.join(u", "_s)};
+    }
     if (tile.look == Look::Level) {
         const double total = tile.sensors.back()->value().toDouble();
         const double part = known && total > 0 ? std::clamp(tile.history.last() / total, 0.0, 1.0) : 0;
         const QString value = known && total > 0 ? percent(part) : u"–"_s;
         const QString left = known && total > 0 ? i18nc("space on a drive, on a key", "%1 free", format(total - tile.history.last(), unit)) : QString();
-        const QString bar = uR"(<rect x="10" y="62" width="76" height="8" rx="4" fill-opacity="0.2"/><rect x="10" y="62" width="%1" height="8" rx="4" fill="%2"/>)"_s.arg(76 * part, 0, 'f', 1).arg(part > 0.9 ? HeatColor : tile.color);
+        const QString bar = KeyArt::bar(62, part, part > 0.9 ? HeatColor : tile.color);
         return {tile.id, key(line(tile.label, 20, 15) + line(value, 52, 28, true) + bar + line(left, 87, 13)), tile.label + u' ' + value};
     }
     if (tile.look == Look::Text && !known) { // such as the name of a graphics card
@@ -472,7 +504,7 @@ ViewKey TaskManager::draw(const Tile &tile)
         } else {
             // Little should look like little.
             const double least = unit == KSysGuard::UnitWatt ? 100 : unit == KSysGuard::UnitMegaHertz ? 4000 : 1024.0 * 1024.0;
-            top = std::max(*std::ranges::max_element(tile.history), least);
+            top = std::max(highest(recent(tile.history)), least);
         }
     }
     return {tile.id, graph(tile.label, value, tile.look == Look::Graph ? tile.history : QList<double>(), top, tile.color, note), tile.label + u' ' + value};
@@ -498,15 +530,25 @@ QList<ViewKey> TaskManager::page()
     }
     switch (m_page) {
     case Page::Memory:
-        addPrograms(keys, Resource::Memory);
+        addPrograms(keys, Resource::Memory, 1);
+        addStrips(keys, {stripOf(u"memory"_s)});
         break;
     case Page::Gpu:
-        addPrograms(keys, Resource::Gpu);
+        addPrograms(keys, Resource::Gpu, 1);
+        addStrips(keys, {stripOf(u"gpu"_s)});
         break;
     case Page::Disk:
-        addPrograms(keys, Resource::Disk);
+        addPrograms(keys, Resource::Disk, 1);
+        addStrips(keys, {stripOf(u"disk"_s)});
         break;
-    default: // nothing tells about programs and the network, and the first page has those with most load
+    // Nothing tells about programs and the network, and the first page has those with most load.
+    case Page::Cpu:
+        addStrips(keys, {stripOf(u"cpu"_s)}); // unless there are too many cores
+        break;
+    case Page::Network:
+        addStrips(keys, {stripOf(u"download"_s), stripOf(u"upload"_s)});
+        break;
+    case Page::Overview:
         break;
     }
     return keys;
@@ -521,11 +563,46 @@ double amountOf(const Programs::Program &program, int resource)
 }
 }
 
-void TaskManager::addPrograms(QList<ViewKey> &keys, Resource resource)
+KeyArt::Strip TaskManager::stripOf(const QString &id) const
 {
-    // On a Stream Deck XL, they begin with a new row.
-    const qsizetype start = std::max<qsizetype>((keys.size() + 8) / 8 * 8 - 1, FirstProgram);
-    const qsizetype room = std::clamp<qsizetype>(FirstProgram + ProgramCount - start, 8, ProgramCount);
+    auto tile = std::ranges::find(m_tiles, id, &Tile::id);
+    if (tile == m_tiles.end()) {
+        tile = std::ranges::find(m_stripTiles, id, &Tile::id);
+        if (tile == m_stripTiles.end()) {
+            return {}; // small decks do not show it
+        }
+    }
+    const KSysGuard::Unit unit = tile->sensors.front()->unit();
+    const double most = highest(tile->history);
+    const double top = unit == KSysGuard::UnitPercent ? 100 : std::max(most, 1024.0 * 1024.0); // little should look like little
+    const bool known = !tile->history.isEmpty();
+    return {tile->label, known ? format(tile->history.last(), unit) : u"–"_s, known ? peak(format(most, unit)) : QString(), tile->color, scaled(tile->history, top), StripLength};
+}
+
+void TaskManager::addStrips(QList<ViewKey> &keys, const QList<KeyArt::Strip> &strips) const
+{
+    const qsizetype start = (m_rows - strips.size()) * m_columns;
+    if (!m_isLarge || keys.size() > start) {
+        return;
+    }
+    keys.resize(start);
+    for (qsizetype i = 0; i < strips.size(); ++i) {
+        const QStringList pictures = KeyArt::strip(strips[i], m_columns);
+        for (const QString &picture : pictures) {
+            keys.append({u"strip:%1"_s.arg(i), picture, strips[i].label + u' ' + strips[i].value});
+        }
+    }
+}
+
+void TaskManager::addPrograms(QList<ViewKey> &keys, Resource resource, int below) const
+{
+    keys.resize(std::max<qsizetype>(keys.size(), FirstProgram));
+    endRow(keys);
+    const qsizetype start = keys.size();
+    // Either above what follows, or as many as can be scrolled to in a moment.
+    const qsizetype above = m_isLarge && below > 0 ? (m_rows - below) * m_columns - start : 0;
+    const qsizetype all = m_columns * m_rows * (m_isLarge ? 2 : 3) - start;
+    const qsizetype room = above > 0 ? above : std::max<qsizetype>(all, m_columns);
     QList<Programs::Program> programs = m_programs.all();
     if (resource == Resource::Gpu || resource == Resource::Disk) {
         programs.removeIf([resource](const Programs::Program &program) {
@@ -540,15 +617,12 @@ void TaskManager::addPrograms(QList<ViewKey> &keys, Resource resource)
         };
         return rank(a) < rank(b);
     });
-    if (shown != programs.begin()) {
-        keys.resize(start);
-    }
     for (auto program = programs.begin(); program != shown; ++program) {
         keys.append({ProgramPrefix + program->id, drawProgram(*program, resource), program->name});
     }
 }
 
-QString TaskManager::drawProgram(const Programs::Program &program, Resource resource)
+QString TaskManager::drawProgram(const Programs::Program &program, Resource resource) const
 {
     // A quarter of the computer is a lot for one program.
     double part = program.cpu;
@@ -574,17 +648,18 @@ QString TaskManager::drawProgram(const Programs::Program &program, Resource reso
         color = DiskColor;
         break;
     }
-    return key(picture(iconOf(program.icon), 6, 38) + line(value, 65, 19, true) + line(program.name, 85, 14), color, std::min(part * 4, 1.0) * 0.55);
+    return key(picture(KeyArt::iconData(program.icon, u"tabler-settings"_s), 6, 38) + line(value, 65, 19, true) + line(program.name, 85, 14), color, std::min(part * 4, 1.0) * 0.55);
 }
 
 QList<ViewKey> TaskManager::details(const Programs::Program &program)
 {
     QList<ViewKey> keys;
-    keys.append({u"name"_s, key(picture(iconOf(program.icon), 8, 52) + line(program.name, 82, 15, true)), program.name});
-    const double most = m_cpuHistory.isEmpty() ? 0 : *std::ranges::max_element(m_cpuHistory);
-    keys.append({u"program-cpu"_s, graph(i18nc("processor, short", "CPU"), percent(program.cpu), m_cpuHistory, std::max(most, 0.1), CpuColor), i18nc("processor, short", "CPU")});
-    const double largest = m_memoryHistory.isEmpty() ? 0 : *std::ranges::max_element(m_memoryHistory);
-    keys.append({u"program-memory"_s, graph(i18nc("RAM, short", "Memory"), format(program.memory, KSysGuard::UnitByte), m_memoryHistory, largest * 1.25, MemoryColor), i18nc("RAM, short", "Memory")});
+    keys.append({u"name"_s, key(picture(KeyArt::iconData(program.icon, u"tabler-settings"_s), 8, 52) + line(program.name, 82, 15, true)), program.name});
+    const Past past = m_past.value(program.id);
+    const KeyArt::Strip cpu{i18nc("processor, short", "CPU"), percent(program.cpu), peak(percent(highest(past.cpu))), CpuColor, scaled(past.cpu, std::max(highest(past.cpu), 0.1)), KeyLength};
+    const KeyArt::Strip memory{i18nc("RAM, short", "Memory"), format(program.memory, KSysGuard::UnitByte), peak(format(highest(past.memory), KSysGuard::UnitByte)), MemoryColor, scaled(past.memory, highest(past.memory) * 1.25), KeyLength};
+    keys.append({u"program-cpu"_s, SystemActions::draw({cpu.label, cpu.value, cpu.history, cpu.color, {}}), cpu.label});
+    keys.append({u"program-memory"_s, SystemActions::draw({memory.label, memory.value, memory.history, memory.color, {}}), memory.label});
     keys.append({u"processes"_s, key(line(i18nc("parts of a program, on a key", "Processes"), 36, 15) + line(QLocale().toString(program.processes.size()), 68, 28, true)), i18n("Processes")});
     // Apart from each other, so that nobody kills an app by pressing twice. Not at the end of a row,
     // where small decks have the key that leads to more.
@@ -593,39 +668,20 @@ QList<ViewKey> TaskManager::details(const Programs::Program &program)
     if (mayEnd) {
         keys.append({u"end"_s, key(m_asked ? line(i18nc("an app was asked to end, on a key", "Quitting…"), 54, 18, true) : line(i18nc("end an app, on a key", "Quit"), 45, 22, true) + line(i18nc("end an app, on a key", "app"), 67, 16), u"#da4453"_s, m_asked ? 0.2 : 0.45), i18n("Quit App")});
     }
-    // Below the processor, which is the third key with the one that leads back.
-    constexpr int Column = 2;
+    // Below the processor.
+    constexpr int Column = 1;
     qsizetype next = 6;
-    while (m_columns > Column && (next + 1) % m_columns != Column) {
+    while (next % m_columns != Column) {
         ++next;
     }
     keys.resize(next);
-    const auto highest = [](const QList<double> &history) {
-        return history.isEmpty() ? 0 : *std::ranges::max_element(history);
-    };
-    keys.append({u"program-disk"_s, graph(i18nc("storage, short", "Disk"), format(program.disk, KSysGuard::UnitByteRate), m_diskHistory, std::max(highest(m_diskHistory), 1024.0 * 1024.0), DiskColor), i18nc("storage, short", "Disk")});
-    if (highest(m_gpuMemoryHistory) > 0) {
-        keys.append({u"program-gpu"_s, graph(i18nc("graphics card, short", "GPU"), percent(program.gpu), m_gpuHistory, std::max(highest(m_gpuHistory), 0.1), GpuColor), i18nc("graphics card, short", "GPU")});
-        keys.append({u"program-vram"_s, graph(i18nc("memory of a graphics card, on a key", "VRAM"), format(program.gpuMemory, KSysGuard::UnitByte), m_gpuMemoryHistory, highest(m_gpuMemoryHistory) * 1.25, MemoryColor), i18nc("memory of a graphics card, on a key", "VRAM")});
+    keys.append({u"program-disk"_s, graph(i18nc("storage, short", "Disk"), format(program.disk, KSysGuard::UnitByteRate), past.disk, std::max(highest(past.disk), 1024.0 * 1024.0), DiskColor), i18nc("storage, short", "Disk")});
+    if (highest(past.gpuMemory) > 0) {
+        keys.append({u"program-gpu"_s, graph(i18nc("graphics card, short", "GPU"), percent(program.gpu), past.gpu, std::max(highest(past.gpu), 0.1), GpuColor), i18nc("graphics card, short", "GPU")});
+        keys.append({u"program-vram"_s, graph(i18nc("memory of a graphics card, on a key", "VRAM"), format(program.gpuMemory, KSysGuard::UnitByte), past.gpuMemory, highest(past.gpuMemory) * 1.25, MemoryColor), i18nc("memory of a graphics card, on a key", "VRAM")});
     }
+    addStrips(keys, {cpu, memory});
     return keys;
-}
-
-QString TaskManager::iconOf(const QString &name)
-{
-    const auto known = m_icons.constFind(name);
-    if (known != m_icons.cend()) {
-        return *known;
-    }
-    const QIcon icon = QFileInfo(name).isAbsolute() ? QIcon(name) : QIcon::fromTheme(name);
-    QByteArray data;
-    QBuffer buffer(&data);
-    QImage image = icon.pixmap(QSize(104, 104), 1.0).toImage();
-    if (image.isNull()) {
-        image = ImageLoader::load(u"icon:tabler-settings"_s, 104); // for parts of the system
-    }
-    const QString address = image.isNull() || !image.save(&buffer, "PNG") ? QString() : "data:image/png;base64,"_L1 + QString::fromLatin1(data.toBase64());
-    return *m_icons.insert(name, address);
 }
 
 void TaskManager::press(const QString &key)
@@ -643,16 +699,6 @@ void TaskManager::press(const QString &key)
         m_selected = key.sliced(ProgramPrefix.size());
         m_asked = false;
         m_opened.start();
-        for (QList<double> *history : {&m_cpuHistory, &m_memoryHistory, &m_diskHistory, &m_gpuHistory, &m_gpuMemoryHistory}) {
-            history->clear();
-        }
-        if (const Programs::Program *program = m_programs.find(m_selected)) {
-            m_cpuHistory.append(program->cpu);
-            m_memoryHistory.append(program->memory);
-            m_diskHistory.append(program->disk);
-            m_gpuHistory.append(program->gpu);
-            m_gpuMemoryHistory.append(program->gpuMemory);
-        }
     } else if (m_page != Page::Overview) {
         return;
     } else if (key == "sort"_L1) {

@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use super::Controller;
+use super::view::exchange;
 use crate::ffi::EffectKind;
 use crate::model::{Instance, Page, Profile};
 
@@ -133,6 +134,26 @@ fn renewed(new: &Instance, old: &[Instance], live: &[Instance]) -> Instance {
             live
         }
         _ => new.clone(),
+    }
+}
+
+impl History {
+    /// Two keys were exchanged on these pages, so what is remembered about them moves as well.
+    pub(super) fn move_keys(&mut self, pages: &[String], from: i32, to: i32) {
+        for change in self.undo.iter_mut().chain(&mut self.redo) {
+            for page in change.pages.iter_mut().flat_map(|pair| [&mut pair.0, &mut pair.1]).flatten().filter(|page| pages.contains(&page.id)) {
+                exchange(page, from, to);
+            }
+            for ((_, key), _) in change.keys.iter_mut().filter(|((page, _), _)| pages.contains(page)) {
+                *key = if *key == from {
+                    to
+                } else if *key == to {
+                    from
+                } else {
+                    *key
+                };
+            }
+        }
     }
 }
 

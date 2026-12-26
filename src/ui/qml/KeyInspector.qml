@@ -52,8 +52,21 @@ Item {
             }
             QQC2.Label {
                 Layout.fillWidth: true
+                Layout.maximumWidth: Math.ceil(implicitWidth)
                 elide: Text.ElideRight
                 text: root.editor.actionName
+            }
+            DeckAppTag {
+                visible: root.editor.isDeckApp
+            }
+            DeckAppTag {
+                Layout.fillWidth: true
+                Layout.maximumWidth: Math.ceil(implicitWidth)
+                visible: root.editor.isDeckApp
+                aboutSize: true
+            }
+            Item {
+                Layout.fillWidth: true
             }
             IconButton {
                 icon.name: "tabler-trash"
@@ -71,6 +84,14 @@ Item {
             visible: root.editor.missing
             type: Kirigami.MessageType.Warning
             text: i18n("The plugin for this key is not installed. The key keeps its settings and works again once the plugin is back.")
+        }
+
+        Kirigami.InlineMessage {
+            objectName: "deckTooSmall"
+            Layout.fillWidth: true
+            visible: root.editor.isDeckApp && !App.fitsDeckApps
+            type: Kirigami.MessageType.Warning
+            text: i18n("This deck has too few keys for deck apps. They need 5 × 3 keys or more, as on Stream Deck, XL and + XL.")
         }
 
         RowLayout {

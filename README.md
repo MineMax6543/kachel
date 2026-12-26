@@ -49,7 +49,7 @@ Other distributions: [build it yourself](docs/reference.md#build-and-run).
 | 🖥️ **Desktop** | apps, files, websites, commands, hotkeys, text, KDE shortcuts, virtual desktops, activities |
 | 🎵 **Media and sound** | play, pause, skip, covers, volume and mute for each device and app, sound files |
 | 📈 **System** | load, temperatures, network speed and other sensors, with a graph |
-| 🗃️ **Task manager** | fills the deck with the load and the busiest programs, shows processor, memory, graphics card, drives and network in detail, and quits apps |
+| 🗃️ **Deck apps** | fill the whole deck: a task manager for programs, processor, graphics card, drives and network, a mixer for all apps with sound, and all open windows |
 | ⏲️ **Timer** | counts down on the key and notifies you at the end |
 | 🖱️ **Deck on the screen** | your keys above all windows, for the mouse |
 | 🎨 **Look** | almost 6,000 icons, icon packs, own titles and pictures, animated ones too, one picture behind all keys, a screensaver, a picture for when Kachel is not running |
@@ -99,7 +99,9 @@ personal data into their logs.
 **[Comparison with Elgato's app](docs/parity.md)** ·
 **[Roadmap](docs/roadmap.md)** ·
 **[Writing plugins](docs/plugins.md)** ·
-**[Building and reference](docs/reference.md)**
+**[Deck App standard](docs/deck-apps.md)** ·
+**[Building and reference](docs/reference.md)** ·
+**[Website](https://minemax6543.github.io/kachel/)**
 
 <sub>Not affiliated with Elgato. Stream Deck is a trademark of Corsair Memory, Inc. Icons by
 [Tabler Icons](https://tabler.io/icons), MIT license.</sub>

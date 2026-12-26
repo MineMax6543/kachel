@@ -75,6 +75,11 @@ impl Grid {
         self.is_key(slot) || self.dial(slot - FIRST_DIAL).is_some()
     }
 
+    /// Whether there is room for apps that fill the deck: not on Mini, Neo, + and Pedal.
+    pub fn fits_deck_apps(self) -> bool {
+        self.columns >= 5 && self.rows >= 3
+    }
+
     /// All keys, then all dials.
     pub fn slots(self) -> impl Iterator<Item = i32> {
         (0..self.columns * self.rows).chain(FIRST_DIAL..FIRST_DIAL + self.dials)

@@ -33,7 +33,7 @@ As of 26 December 2026. The Kachel column comes from its code and tests. The Elg
 | Icon library | ✅ | Almost 6,000 icons come with Kachel |
 | Icon packs | ✅ | `.streamDeckIconPack` files that are not encrypted |
 | Import `.streamDeckProfile` | 🟡 | Not Key Logic, or actions unknown to Kachel. Dials are 🧪 |
-| Import a backup of all profiles | 🟡 | Untested, for lack of a sample |
+| Import a backup of all profiles | 🟡 | Same limits as a single profile |
 | Export `.streamDeckProfile` | 🧪 | Leaves out what Elgato's app does not have, and lists it. Kachel also has its own format |
 
 ## Built-in actions
@@ -51,7 +51,7 @@ As of 26 December 2026. The Kachel column comes from its code and tests. The Elg
 | Several actions on one dial | 🧪 | **Dial Actions**: turn left, turn right, press, touch |
 | Play a sound file | ✅ | Without fading or a choice of the output device |
 | Run a command | ✅ | |
-| Task manager on the deck | ✅ | Only in Kachel |
+| Deck apps: task manager, mixer, windows, and those of plugins | ✅ | Only in Kachel. For Stream Deck, XL and + XL |
 | KDE shortcuts, virtual desktops, activities, sensors | ✅ | Only in Kachel, see [features](features.md) |
 
 ## Plugins

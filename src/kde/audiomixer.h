@@ -20,6 +20,7 @@ public:
         int percent = 0;
         bool muted = false;
         QString icon; ///< of an app; may be empty
+        QString name = {}; ///< what people call the app, if that is not the target; may be empty
     };
 
     using QObject::QObject;

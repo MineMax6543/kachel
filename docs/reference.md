@@ -1,6 +1,6 @@
 # Reference
 
-Everything the [README](../README.md) leaves out.
+Everything the [README](https://github.com/MineMax6543/kachel#readme) leaves out.
 
 ## Multi-actions and key logic
 
@@ -30,6 +30,49 @@ On a deck with dials, drag an action onto the strip above a dial. Actions that d
 
 **Show Deck on Screen** in the tray menu, or `kachel --screen-deck`, shows the connected deck above all windows. Keys stay pressed for as long as you hold the mouse button. Drag the empty space to move it, and use the wheel on dials. It needs Wayland.
 
+## Mixer
+
+| Key | What happens |
+|---|---|
+| The one with the level | Mutes, or turns the sound on again |
+| **+** and **−** | 5% louder or quieter, and on while you hold them. Louder stops at 100% and also turns the sound on again. |
+| Loudspeaker, on decks with four rows | Mutes as well |
+
+- Each app has a column. More than fit are below: scroll down with the [navigation](#navigation) keys.
+- An app is listed from the first sound it plays while the mixer is open. It then stays until you close the mixer.
+
+## Windows
+
+- Lists what the taskbar would show, in the order in which the windows were opened.
+- With several virtual desktops, a window tells on which one it is. Pressing it takes you there.
+- Windows cannot be closed here, so that no work is lost by accident.
+
+## Navigation
+
+| Key of the column | What it does |
+|---|---|
+| Top | Leads back, and out of the app in the end |
+| Second from the bottom | Scrolls up |
+| Bottom | Scrolls down |
+
+- The others stay empty, which is the second one from the top on an XL. The keys for scrolling only appear if there is more than fits, and are dim at the end.
+- **Settings → Deck → Navigation** puts the column at the left or right, for each deck on its own. The keys that lead out of folders move to the same side and change places with the key that was there. One that you put somewhere else stays.
+- The keys that turn the pages of a profile stay in the lower corners.
+
+## When a key acts
+
+Keys do what they do when you **release** them. Some have to know how long you hold them:
+
+| Action | While you hold it |
+|---|---|
+| Hotkey, Hotkey Switch | Keeps the key combination pressed, for example for push to talk |
+| Volume, and **+** and **−** in the mixer | Go on after half a second. A short press changes the volume once, on release. |
+| Timer | Starts over after 0.7 seconds. A short press starts or pauses it, on release. |
+| Key Logic | Does the steps for holding after half a second |
+| Actions of plugins | Hear about the press at once, as plugins expect. What they do then is up to them. |
+
+Dials act as soon as you press them. If another page or profile appears while you hold a key, it does nothing.
+
 ## Task Manager
 
 | Press | What happens |
@@ -39,7 +82,7 @@ On a deck with dials, drag an action onto the strip above a dial. Actions that d
 | **CPU**, **Memory**, **GPU**, **Disk** or **Network** | Opens the page of that part, see below |
 | A program | Shows its processor load, memory, number of processes and disk use, and what it takes of the graphics card once the **GPU** page was open |
 | **Quit app** | Tells the app to end. **Force to quit** then appears in case it does not react. |
-| The key at the top left | Leads back |
+| The column at the edge | Leads back and scrolls, see [navigation](#navigation) |
 
 | Page | What it shows |
 |---|---|
@@ -56,7 +99,10 @@ On a deck with dials, drag an action onto the strip above a dial. Actions that d
 - Only apps can be quit, including helpers that start with Plasma. Parts of the system and Kachel itself are shown without that key.
 - All processes of an app end together. For a terminal, that includes what runs inside it.
 - Save your work first. Many apps end without asking about unsaved changes, and a forced app never asks.
-- The view shows as many programs as fit on the deck, 24 on a Stream Deck XL.
+- The first page shows 21 programs at a time on an XL, and 24 on a + XL. Scroll for more.
+- The graphs over whole rows of an XL or + XL show the last two minutes, those on single keys the last one. Those of a program show two minutes everywhere and already know what it did before you opened its page.
+- If a processor has many cores, up to four share a key on an XL or + XL, so that all fit on one page.
+- Needs a deck with at least 5 × 3 keys, as all [deck apps](features.md#deck-apps) do.
 - To open it without the deck, right-click the key in the window and choose **Show on Deck**.
 
 ## Undo
@@ -91,7 +137,7 @@ Plugins written for Node.js, as HTML pages or as Linux programs work. Plugins th
 
 ## Build and run
 
-Needs Rust, Qt 6, KDE Frameworks 6, CMake, Ninja and the packages listed in [packaging/PKGBUILD](../packaging/PKGBUILD).
+Needs Rust, Qt 6, KDE Frameworks 6, CMake, Ninja and the packages listed in [packaging/PKGBUILD](https://github.com/MineMax6543/kachel/blob/main/packaging/PKGBUILD).
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
@@ -117,7 +163,7 @@ A plugin, profile or icon pack file or a `streamdeck://` address can follow. The
 | Folder | Content |
 |---|---|
 | `rust/` | The core in Rust: talks to the deck, keeps profiles, runs plugins and their WebSocket server, reads plugin packages and Elgato profiles |
-| `src/bridge/` | Connects the core to the C++ code. [rust/src/bridge.rs](../rust/src/bridge.rs) lists everything the two exchange |
+| `src/bridge/` | Connects the core to the C++ code. [rust/src/bridge.rs](https://github.com/MineMax6543/kachel/blob/main/rust/src/bridge.rs) lists everything the two exchange |
 | `src/device/`, `src/core/`, `src/import/`, `src/pluginhost/` | Thin C++ classes around the core, and the drawing of keys |
 | `src/kde/`, `src/actions/` | The built-in actions, which use Plasma's own C++ libraries |
 | `src/ui/`, `src/app/` | The window, made with Qt Quick and Kirigami |
@@ -134,11 +180,20 @@ ctest --test-dir build -j12 --output-on-failure
 
 CTest runs the tests of the core, too. The tests use a simulated deck, their own settings folder, their own D-Bus and a sound server without sound cards, so they do not touch the running desktop. `KACHEL_SHOTS=<folder>` saves pictures of the window.
 
+## Website
+
+The pages in `docs/` are also a [website](https://minemax6543.github.io/kachel/), made with [mdBook](https://rust-lang.github.io/mdBook/). GitHub builds it from `main` whenever they change.
+
+- **Look at it on your computer:** `mdbook serve` in the folder of the source code.
+- **New pages** have to be listed in `docs/SUMMARY.md`.
+- **Links to files outside of `docs/`** need the full address on GitHub, or they do not work on the website.
+
 ## More
 
+- [deck-apps.md](deck-apps.md): the standard for deck apps
 - [profile-format.md](profile-format.md): Elgato's profile files, what is imported, and Kachel's own `.kachelProfile` files
 - [icon-packs.md](icon-packs.md): what icon packs look like
 - [protocol.md](protocol.md): the protocols of the deck and of plugins
 - [plan.md](plan.md): the original plan
 
-Kachel is under [GPL-3.0-or-later](../LICENSE). The icons are from [Tabler Icons](https://tabler.io/icons) and have the MIT license.
+Kachel is under [GPL-3.0-or-later](https://github.com/MineMax6543/kachel/blob/main/LICENSE). The icons are from [Tabler Icons](https://tabler.io/icons) and have the MIT license.

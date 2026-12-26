@@ -9,6 +9,7 @@
 
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QPainter>
 #include <QSignalSpy>
 #include <QProcess>
 #include <QStandardPaths>
@@ -25,6 +26,21 @@ namespace
 {
 const QString One = u"dev.kachel.scripted.one"_s;
 const QString Two = u"dev.kachel.scripted.two"_s;
+const QString App = u"dev.kachel.deckapp.app"_s;
+
+/** A command that fills the deck app with these keys. */
+QJsonObject fill(const QString &page, const QJsonArray &keys, bool back = false)
+{
+    return {{u"event"_s, u"setDeckApp"_s}, {u"context"_s, u"$context"_s}, {u"payload"_s, QJsonObject{{u"page"_s, page}, {u"back"_s, back}, {u"keys"_s, keys}}}};
+}
+QJsonArray some(const QString &name, int count)
+{
+    QJsonArray keys;
+    for (int i = 0; i < count; ++i) {
+        keys.append(QJsonObject{{u"id"_s, name + QString::number(i)}, {u"title"_s, name + QString::number(i)}});
+    }
+    return keys;
+}
 
 void copyFolder(const QString &from, const QString &to)
 {
@@ -47,6 +63,7 @@ class TestPluginHost : public QObject
     std::unique_ptr<ActionRegistry> registry;
     std::unique_ptr<PluginHost> host;
     std::unique_ptr<DeckManager> decks;
+    QString folder; ///< of the plugin that writes down what it gets
 
     DeckController *deck() const
     {
@@ -63,7 +80,8 @@ class TestPluginHost : public QObject
 
     void setUp(const QString &name = u"dev.kachel.scripted"_s)
     {
-        copyFolder(QStringLiteral(TEST_PLUGINS "/") + name + ".sdPlugin"_L1, dir->filePath(u"plugins/"_s + name + ".sdPlugin"_L1));
+        folder = dir->filePath(u"plugins/"_s + name + ".sdPlugin"_L1);
+        copyFolder(QStringLiteral(TEST_PLUGINS "/") + name + ".sdPlugin"_L1, folder);
         createHost();
     }
 
@@ -88,7 +106,7 @@ class TestPluginHost : public QObject
     QList<QJsonObject> received() const
     {
         QList<QJsonObject> messages;
-        QFile file(dir->filePath(u"plugins/dev.kachel.scripted.sdPlugin/received.jsonl"_s));
+        QFile file(folder + "/received.jsonl"_L1);
         if (file.open(QIODevice::ReadOnly)) {
             const auto lines = file.readAll().split('\n');
             for (const QByteArray &line : lines) {
@@ -166,6 +184,267 @@ private Q_SLOTS:
         QCOMPARE(plugin()->status(), PluginBackend::Status::Running);
         QFile log(plugin()->log().path());
         QVERIFY(log.open(QIODevice::ReadOnly) && log.readAll().contains("scripted plugin says hello"));
+    }
+
+    /** Puts the deck app of the plugin on key 0 and opens it. */
+    void openApp(const QJsonObject &settings)
+    {
+        setUp(u"dev.kachel.deckapp"_s);
+        decks->addVirtualDeck(u"mk2"_s);
+        QVERIFY(deck()->assign(0, App));
+        deck()->setSettings(0, settings);
+        host->start();
+        QTRY_VERIFY(events().contains(u"willAppear"_s));
+        tap(0);
+    }
+
+    void deckAppMessages()
+    {
+        const QJsonArray second{QJsonObject{{u"id"_s, u"hold"_s}, {u"hold"_s, true}, {u"name"_s, u"Hold me"_s}}, QJsonValue(), QJsonObject{{u"title"_s, u"label"_s}}};
+        openApp({{u"open"_s, QJsonArray{fill(u"list"_s, some(u"a"_s, 15))}},
+                 {u"a12"_s, QJsonArray{fill(u"detail"_s, second, true)}},
+                 {u"back"_s, QJsonArray{fill(u"list"_s, some(u"a"_s, 15))}},
+                 {u"a13"_s, QJsonArray{QJsonObject{{u"event"_s, u"updateDeckAppKeys"_s}, {u"context"_s, u"$context"_s}, {u"payload"_s, QJsonObject{{u"keys"_s, QJsonArray{QJsonObject{{u"id"_s, u"a13"_s}, {u"title"_s, u"new"_s}}}}}}}}},
+                 {u"a14"_s, QJsonArray{QJsonObject{{u"event"_s, u"closeDeckApp"_s}, {u"context"_s, u"$context"_s}}}}});
+        QVERIFY(deck()->hasView()); // at once, with the key to go back
+        QCOMPARE(deck()->viewKeyName(0), u"Back"_s);
+        QTRY_COMPARE(deck()->viewKeyName(1), u"a0"_s);
+        QVERIFY(!events().contains(u"keyDown"_s) && !events().contains(u"keyUp"_s));
+        const QJsonObject opened = last(u"deckAppDidOpen"_s);
+        QCOMPARE(opened["action"_L1], App);
+        QCOMPARE(opened["device"_L1], device()->id());
+        const QJsonObject payload = opened["payload"_L1].toObject();
+        QCOMPARE(payload["version"_L1].toInt(), 1);
+        QCOMPARE(payload["size"_L1].toObject(), (QJsonObject{{u"columns"_s, 4}, {u"rows"_s, 3}}));
+        QVERIFY(payload["settings"_L1].toObject().contains("open"_L1));
+        QCOMPARE(received().first()["info"_L1].toObject()["deckApps"_L1].toObject(), (QJsonObject{{u"version"_s, 1}}));
+
+        tap(10); // scrolls
+        QCOMPARE(deck()->viewKeyName(1), u"a12"_s);
+        const QImage before = device()->keyImage(2);
+        tap(2);
+        QTRY_COMPARE(deck()->viewKeyName(2), u"new"_s);
+        QVERIFY(device()->keyImage(2) != before);
+        QCOMPARE(deck()->viewKeyName(1), u"a12"_s);
+        tap(1);
+        QTRY_COMPARE(deck()->viewKeyName(1), u"Hold me"_s);
+        QCOMPARE(deck()->viewKeyName(3), u"label"_s);
+        device()->press(1);
+        QTRY_VERIFY(events().contains(u"deckAppKeyDown"_s));
+        QCOMPARE(last(u"deckAppKeyDown"_s)["payload"_L1].toObject(), (QJsonObject{{u"key"_s, u"hold"_s}}));
+        QVERIFY(!events().contains(u"deckAppKeyUp"_s));
+        device()->release(1);
+        QTRY_COMPARE(last(u"deckAppKeyUp"_s)["payload"_L1].toObject(), (QJsonObject{{u"key"_s, u"hold"_s}}));
+        const qsizetype taps = events().count(u"deckAppKeyTap"_s);
+        tap(2); // nothing there
+        tap(3); // only text
+        tap(0);
+        QTRY_COMPARE(deck()->viewKeyName(1), u"a12"_s); // where the user was
+        QCOMPARE(last(u"deckAppDidGoBack"_s)["payload"_L1].toObject(), (QJsonObject{{u"page"_s, u"detail"_s}}));
+        QCOMPARE(events().count(u"deckAppKeyTap"_s), taps);
+        tap(3);
+        QTRY_VERIFY(!deck()->hasView());
+        QTRY_VERIFY(events().contains(u"deckAppDidClose"_s));
+
+        // Opens anew, and the way back closes the first page without asking.
+        tap(0);
+        QTRY_COMPARE(deck()->viewKeyName(1), u"a0"_s);
+        tap(0);
+        QVERIFY(!deck()->hasView());
+        QTRY_COMPARE(events().count(u"deckAppDidClose"_s), 2);
+        QCOMPARE(events().count(u"deckAppDidGoBack"_s), 1);
+    }
+
+    void deckAppDoesNotKeepAnybody()
+    {
+        const QJsonObject refresh = fill(u"list"_s, some(u"b"_s, 3), true);
+        openApp({{u"open"_s, QJsonArray{fill(u"list"_s, some(u"a"_s, 3), true)}}, {u"back"_s, QJsonArray{refresh}}, {u"b0"_s, QJsonArray{QJsonObject{{u"event"_s, u"closeDeckApp"_s}, {u"context"_s, u"$context"_s}}, refresh}}});
+        QTRY_COMPARE(deck()->viewKeyName(1), u"a0"_s);
+        tap(0);
+        QTRY_COMPARE(deck()->viewKeyName(1), u"b0"_s);
+        QVERIFY(deck()->hasView());
+        tap(0); // the plugin only showed the same page again
+        QVERIFY(!deck()->hasView());
+
+        // What comes after the app was closed does not open it again.
+        tap(0);
+        QTRY_COMPARE(deck()->viewKeyName(1), u"a0"_s);
+        tap(0);
+        QTRY_COMPARE(deck()->viewKeyName(1), u"b0"_s);
+        tap(1);
+        QTRY_VERIFY(!deck()->hasView());
+        QTRY_COMPARE(events().count(u"deckAppDidClose"_s), 2);
+        QTest::qWait(60);
+        QVERIFY(!deck()->hasView());
+
+        // Neither does a normal key, or one that nobody pressed.
+        QVERIFY(deck()->assign(1, u"dev.kachel.deckapp.key"_s));
+        QJsonObject other = refresh;
+        other[u"context"_s] = deck()->instance(0)->context;
+        command(1, {refresh, other});
+        QVERIFY(!deck()->hasView());
+
+        // The key is deleted while its app is open.
+        tap(0);
+        QTRY_COMPARE(deck()->viewKeyName(1), u"a0"_s);
+        deck()->clear(0);
+        QVERIFY(!deck()->hasView());
+        QTRY_COMPARE(events().count(u"deckAppDidClose"_s), 3);
+        QCOMPARE(last(u"deckAppDidClose"_s)["action"_L1], App);
+
+        // The deck is unplugged.
+        QVERIFY(deck()->assign(0, App));
+        deck()->setSettings(0, {{u"open"_s, QJsonArray{refresh}}});
+        tap(0);
+        QTRY_COMPARE(deck()->viewKeyName(1), u"b0"_s);
+        Q_EMIT device()->disconnected();
+        QTRY_COMPARE(events().count(u"deckAppDidClose"_s), 4);
+        QTRY_VERIFY(!deck());
+    }
+
+    void deckAppIgnoresNonsense()
+    {
+        const QJsonArray twins{QJsonObject{{u"id"_s, u"x"_s}}, QJsonObject{{u"id"_s, u"x"_s}}};
+        openApp({{u"open"_s, QJsonArray{fill(u"list"_s, some(u"a"_s, 3)), fill(u"twins"_s, twins)}}});
+        QTRY_COMPARE(deck()->viewKeyName(1), u"a0"_s);
+        QTest::qWait(60);
+        QCOMPARE(deck()->viewKeyName(1), u"a0"_s);
+        QFile log(plugin()->log().path());
+        QVERIFY(log.open(QIODevice::ReadOnly) && log.readAll().contains("Ignored setDeckApp: Two keys have the ID “x”."));
+    }
+
+    void deckAppOfACrashedPlugin()
+    {
+        openApp({{u"open"_s, QJsonArray{fill(u"list"_s, QJsonArray{QJsonObject{{u"id"_s, u"exit"_s}, {u"name"_s, u"exit"_s}}})}}});
+        QTRY_COMPARE(deck()->viewKeyName(1), u"exit"_s);
+        tap(1);
+        QTRY_VERIFY(!deck()->hasView());
+        QTRY_COMPARE(plugin()->status(), PluginBackend::Status::Running); // again
+        QTRY_COMPARE(events().count(u"willAppear"_s), 2);
+        tap(0);
+        QTRY_COMPARE(deck()->viewKeyName(1), u"exit"_s);
+        host->remove(u"dev.kachel.deckapp"_s);
+        QVERIFY(!deck()->hasView());
+    }
+
+    void deckAppThatCannotOpen()
+    {
+        setUp(u"dev.kachel.deckapp"_s);
+        decks->addVirtualDeck(u"mk2"_s);
+        QVERIFY(deck()->assign(0, App));
+        const QImage before = device()->keyImage(0);
+        tap(0); // the plugin was not started
+        QVERIFY(!deck()->hasView());
+        QVERIFY(device()->keyImage(0) != before); // a warning
+
+        host->start();
+        QTRY_VERIFY(events().contains(u"willAppear"_s));
+        Q_EMIT device()->disconnected();
+        QTRY_VERIFY(!deck());
+        decks->addVirtualDeck(u"neo"_s);
+        QVERIFY(!deck()->assign(0, App)); // too small, but it may come with a profile
+        QSignalSpy feedback(plugin(), &ActionBackend::feedbackRequested);
+        ActionEvent event;
+        event.context = u"some key"_s;
+        event.action = App;
+        event.deck = deck();
+        plugin()->keyDown(event);
+        plugin()->keyUp(event);
+        QCOMPARE(feedback.count(), 1);
+        QCOMPARE(feedback.first().at(1), QVariant(false));
+        QTest::qWait(60);
+        QVERIFY(!events().contains(u"deckAppDidOpen"_s) && !events().contains(u"keyDown"_s) && !events().contains(u"keyUp"_s));
+    }
+
+    void exampleDeckApp()
+    {
+        copyFolder(QStringLiteral(EXAMPLES "/dev.kachel.scores.sdPlugin"), dir->filePath(u"plugins/dev.kachel.scores.sdPlugin"_s));
+        createHost();
+        decks->addVirtualDeck(u"mk2"_s);
+        QVERIFY(deck()->assign(0, u"dev.kachel.scores.board"_s));
+        host->start();
+        QTRY_COMPARE(plugin()->status(), PluginBackend::Status::Running);
+        QTest::qWait(60);
+        tap(0);
+        QTRY_COMPARE(deck()->viewKeyName(1), u"Red, 0 points"_s);
+        QCOMPARE(deck()->viewKeyName(4), u"Yellow, 0 points"_s);
+        const QString shots = qEnvironmentVariable("KACHEL_SHOTS");
+        const auto shoot = [&](const QString &name) {
+            if (!shots.isEmpty()) {
+                QImage all(5 * 110, 3 * 110, QImage::Format_RGB32);
+                all.fill(QColor(40, 40, 40));
+                QPainter painter(&all);
+                for (int key = 0; key < 15; ++key) {
+                    painter.drawImage(QRect(key % 5 * 110 + 7, key / 5 * 110 + 7, 96, 96), device()->keyImage(key));
+                }
+                painter.end();
+                all.save(shots + u'/' + name);
+            }
+        };
+        tap(2);
+        QTRY_COMPARE(deck()->viewKeyName(2), u"Add 1 point"_s);
+        tap(3);
+        QTRY_COMPARE(deck()->viewKeyName(1), u"Green 5"_s);
+        tap(2);
+        QTRY_COMPARE(deck()->viewKeyName(1), u"Green 6"_s);
+        shoot(u"scores-player.png"_s);
+        tap(0);
+        QTRY_COMPARE(deck()->viewKeyName(2), u"Green, 6 points"_s);
+        shoot(u"scores.png"_s);
+        QCOMPARE(deck()->instance(0)->settings["points"_L1].toObject()["Green"_L1].toInt(), 6);
+        tap(2);
+        QTRY_COMPARE(deck()->viewKeyName(6), u"Hold to reset"_s);
+        tap(6); // too short
+        device()->press(6);
+        QTRY_COMPARE(deck()->viewKeyName(1), u"Green 0"_s);
+        device()->release(6);
+        tap(0);
+        QTRY_COMPARE(deck()->viewKeyName(2), u"Green, 0 points"_s);
+        tap(0);
+        QVERIFY(!deck()->hasView());
+    }
+
+    /** What people copy from the tutorial has to work. */
+    void tutorialDeckApp()
+    {
+        QFile page(QStringLiteral(DOCS "/deck-app-tutorial.md"));
+        QVERIFY(page.open(QIODevice::ReadOnly));
+        const QString content = QString::fromUtf8(page.readAll());
+        const auto code = [&content](const QString &language) {
+            QStringList blocks;
+            for (qsizetype from = 0; (from = content.indexOf("\n```"_L1 + language + u'\n', from)) >= 0;) {
+                from += language.size() + 5;
+                blocks.append(content.mid(from, content.indexOf("\n```"_L1, from) + 1 - from));
+            }
+            return blocks;
+        };
+        const QStringList json = code(u"json"_s);
+        QCOMPARE(json.size(), 2);
+        const QString target = dir->filePath(u"plugins/com.example.lights.sdPlugin"_s);
+        QVERIFY(QDir().mkpath(target));
+        const auto write = [&target](const QString &name, const QString &text) {
+            QFile file(target + u'/' + name);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(text.toUtf8());
+        };
+        write(u"manifest.json"_s, json[0]);
+        write(u"deck-apps.json"_s, json[1]);
+        write(u"key.svg"_s, code(u"xml"_s).value(0));
+        write(u"plugin.js"_s, code(u"js"_s).join(u'\n'));
+        createHost();
+        decks->addVirtualDeck(u"mk2"_s);
+        QVERIFY(deck()->assign(0, u"com.example.lights.rooms"_s));
+        host->start();
+        QTRY_COMPARE(plugin()->status(), PluginBackend::Status::Running);
+        QTest::qWait(60);
+        tap(0);
+        QTRY_COMPARE(deck()->viewKeyName(1), u"Kitchen on"_s);
+        tap(2);
+        QTRY_COMPARE(deck()->viewKeyName(1), u"Office"_s);
+        tap(3);
+        QTRY_COMPARE(deck()->viewKeyName(3), u"Turn off"_s);
+        tap(0);
+        QTRY_COMPARE(deck()->viewKeyName(2), u"Office on"_s);
     }
 
     void insideMultiAction()
@@ -248,7 +527,17 @@ private Q_SLOTS:
     void appsStartAndQuit()
     {
         setUp();
-        const QString program = dir->filePath(u"kachel-test-app"_s);
+        tearDown();
+        // A name of its own, or the plugins of other tests hear about it, too.
+        const QString name = u"kachel-%1"_s.arg(QCoreApplication::applicationPid());
+        QFile manifest(folder + "/manifest.json"_L1);
+        QVERIFY(manifest.open(QIODevice::ReadWrite));
+        const QByteArray content = manifest.readAll().replace("kachel-test-app", name.toUtf8());
+        manifest.resize(0);
+        manifest.write(content);
+        manifest.close();
+        createHost();
+        const QString program = dir->filePath(name);
         QVERIFY(QFile::copy(QStandardPaths::findExecutable(u"sleep"_s), program));
         host->start();
         QTRY_COMPARE(plugin()->status(), PluginBackend::Status::Running);
@@ -258,7 +547,7 @@ private Q_SLOTS:
         app.start(program, {u"60"_s});
         QVERIFY(app.waitForStarted());
         QTRY_VERIFY(events().contains(u"applicationDidLaunch"_s));
-        QCOMPARE(last(u"applicationDidLaunch"_s)["payload"_L1].toObject(), (QJsonObject{{u"application"_s, u"kachel-test-app.exe"_s}}));
+        QCOMPARE(last(u"applicationDidLaunch"_s)["payload"_L1].toObject(), (QJsonObject{{u"application"_s, name + ".exe"_L1}}));
         // Also hears about those that were running first.
         host->restart(*plugin());
         QTRY_COMPARE(events().count(u"applicationDidLaunch"_s), 2);

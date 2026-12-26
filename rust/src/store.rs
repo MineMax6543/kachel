@@ -32,6 +32,8 @@ pub struct DeckSettings {
     pub default_profile: String,
     /// Left on the deck while the app is not running. The deck shows its logo without one.
     pub exit_picture: String,
+    /// Whether the keys to go back and to scroll are at the right edge instead of the left one.
+    pub navigation_right: bool,
 }
 
 pub struct Store {
@@ -170,6 +172,7 @@ impl Store {
                 picture: screensaver.string("picture"),
             },
             exit_picture: json.string("exitPicture"),
+            navigation_right: json.string("navigation") == "right",
             default_profile: json.string("defaultProfile"),
         }
     }
@@ -182,6 +185,7 @@ impl Store {
             "order": settings.order,
             "screensaver": {"minutes": screensaver.minutes, "whenLocked": screensaver.when_locked, "picture": screensaver.picture},
             "exitPicture": settings.exit_picture,
+            "navigation": if settings.navigation_right { "right" } else { "left" },
             "defaultProfile": settings.default_profile,
         });
         json.as_object().is_some_and(|json| write(&self.device_folder(device).join("deck.json"), json))
@@ -218,6 +222,7 @@ mod tests {
         assert_eq!(settings, DeckSettings { brightness: 40, profile: "p".into(), ..DeckSettings::default() });
         settings.screensaver = Screensaver { minutes: 5, when_locked: true, picture: "/a.png".into() };
         settings.exit_picture = "/b.png".into();
+        settings.navigation_right = true;
         settings.order = vec!["b".into(), "a".into()];
         assert!(store.save_settings("A", &settings));
         assert_eq!(store.load_settings("A"), settings);

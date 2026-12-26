@@ -178,6 +178,11 @@ void App::setWatching(bool watching)
     }
 }
 
+bool App::fitsDeckApps() const
+{
+    return !m_deck || m_deck->fitsDeckApps();
+}
+
 bool App::hasDeck() const
 {
     return m_deck;

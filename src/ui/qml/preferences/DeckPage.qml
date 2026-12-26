@@ -48,6 +48,22 @@ PreferencePage {
     }
 
     FormCard.FormHeader {
+        title: i18nc("@title:group", "Navigation")
+    }
+    FormCard.FormCard {
+        FormCard.FormComboBoxDelegate {
+            objectName: "navigationSide"
+            text: i18nc("@label:listbox", "Keys to go back and to scroll")
+            model: [i18nc("@item:inlistbox side of the deck", "Left"), i18nc("@item:inlistbox side of the deck", "Right")]
+            currentIndex: App.options.navigationRight ? 1 : 0
+            onActivated: index => App.options.navigationRight = index === 1
+        }
+    }
+    FormCard.FormSectionText {
+        text: i18n("Deck apps keep the whole column free for them. In folders, only the key that leads back moves. It changes places with the key in the other corner.")
+    }
+
+    FormCard.FormHeader {
         visible: App.options.hasScreen
         title: i18nc("@title:group", "Picture While Kachel Is Not Running")
     }

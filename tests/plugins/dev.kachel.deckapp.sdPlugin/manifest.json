@@ -1,0 +1,15 @@
+{
+    "UUID": "dev.kachel.deckapp",
+    "Name": "Deck App",
+    "Version": "1.0.0.0",
+    "Author": "Kachel",
+    "Description": "Test plugin with a deck app that does what its settings say",
+    "Icon": "imgs/key",
+    "CodePath": "plugin.js",
+    "SDKVersion": 2,
+    "Nodejs": { "Version": "20" },
+    "Actions": [
+        { "UUID": "dev.kachel.deckapp.app", "Name": "App", "Icon": "imgs/key", "States": [{ "Image": "imgs/key" }] },
+        { "UUID": "dev.kachel.deckapp.key", "Name": "Key", "Icon": "imgs/key", "States": [{ "Image": "imgs/key" }] }
+    ]
+}
