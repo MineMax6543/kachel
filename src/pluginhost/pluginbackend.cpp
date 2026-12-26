@@ -113,20 +113,35 @@ void PluginBackend::openApp(const ActionEvent &event)
 
 void PluginBackend::showApp(const QString &context, const QString &page, bool returns)
 {
-    QList<ViewKey> keys;
-    const auto wanted = m_host->core().app_keys(text(context));
-    for (const core::AppKey &key : wanted) {
-        const QString title = text(key.title);
-        keys.append({
-            .id = text(key.id),
-            .image = text(key.image),
-            .name = key.name.empty() ? title.simplified() : text(key.name),
-            .actsOnPress = key.hold && !key.id.empty(),
-            .title = title,
-        });
-    }
+    const auto convert = [](const rust::Vec<core::AppKey> &wanted) {
+        QList<ViewKey> keys;
+        for (const core::AppKey &key : wanted) {
+            const QString title = text(key.title);
+            keys.append({
+                .id = text(key.id),
+                .image = text(key.image),
+                .name = key.name.empty() ? title.simplified() : text(key.name),
+                .actsOnPress = key.hold && !key.id.empty(),
+                .title = title,
+                .longPress = key.long_press && !key.id.empty(),
+            });
+        }
+        return keys;
+    };
+    const QList<ViewKey> keys = convert(m_host->core().app_keys(text(context)));
+    const core::AppPopout popout = m_host->core().app_popout(text(context));
     // Never without a name, or it would be told apart by its first key.
-    Q_EMIT viewRequested(context, keys, u'/' + page, returns);
+    Q_EMIT viewRequested(context, keys, u'/' + page, returns, {.anchor = popout.anchor, .options = convert(popout.options)});
+}
+
+void PluginBackend::viewKeyLongPressed(const QString &context, const QString &key)
+{
+    m_host->core().app_key_long_pressed(text(context), text(key));
+}
+
+void PluginBackend::viewPopoutClosed(const QString &context)
+{
+    m_host->core().app_popout_closed(text(context));
 }
 
 void PluginBackend::viewKeyDown(const QString &context, const QString &key)

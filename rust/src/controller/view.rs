@@ -15,6 +15,12 @@ const DOWN: i32 = -3;
 /// The same if there is nothing more in this direction.
 const UP_END: i32 = -4;
 const DOWN_END: i32 = -5;
+/// Pressing this closes the popout.
+const DISMISS: i32 = -6;
+/// The options of a popout count from the one after this.
+const OPTION: i32 = 1000;
+/// An open popout takes up to this many columns beside its key.
+const POPOUT_COLUMNS: i32 = 2;
 
 pub struct View {
     /// The key it belongs to.
@@ -24,6 +30,14 @@ pub struct View {
     /// How many of them are above the ones shown.
     start: i32,
     pressed: Option<i32>,
+    popout: Option<Popout>,
+}
+
+/// Options beside a key of the view. All others are dark until it is closed.
+struct Popout {
+    /// The key of the action that it belongs to, counted from 1.
+    anchor: i32,
+    count: i32,
 }
 
 impl Controller {
@@ -39,7 +53,7 @@ impl Controller {
             return false;
         }
         self.close_view();
-        self.view = Some(View { owner: self.find(context), count, start: 0, pressed: None });
+        self.view = Some(View { owner: self.find(context), count, start: 0, pressed: None, popout: None });
         self.draw_all();
         self.effect(EffectKind::ViewChanged);
         true
@@ -75,6 +89,49 @@ impl Controller {
         }
     }
 
+    /// Opens a popout with @p count options at a key of the action, counted from 0, or closes it if
+    /// there is no such key. Returns whether one is open. The caller draws what changes.
+    pub fn set_view_popout(&mut self, anchor: i32, count: i32) -> bool {
+        let size = self.view_size();
+        let Some(view) = &mut self.view else {
+            return false;
+        };
+        let shown = view.start..view.count.min(view.start + size);
+        view.popout = (count > 0 && shown.contains(&anchor)).then_some(Popout { anchor: anchor + 1, count });
+        view.popout.is_some()
+    }
+
+    pub fn has_view_popout(&self) -> bool {
+        self.view.as_ref().is_some_and(|view| view.popout.is_some())
+    }
+
+    /// Whether an open popout makes this key dark.
+    pub fn view_dimmed(&self, key: i32) -> bool {
+        let number = self.view_key(key);
+        let popout = self.view.as_ref().and_then(|view| view.popout.as_ref());
+        popout.is_some_and(|popout| (1..=OPTION).contains(&number) && number != popout.anchor)
+    }
+
+    /// The option of the popout at this place of the content area, counted from 0. The block is on
+    /// the side with more room, and as close to the height of its key as possible.
+    fn popout_option(&self, view: &View, column: i32, row: i32) -> Option<i32> {
+        let popout = view.popout.as_ref()?;
+        let (columns, rows) = (self.deck.grid.columns - 1, self.deck.grid.rows);
+        let at = popout.anchor - 1 - view.start;
+        let (left, right) = (at % columns, columns - 1 - at % columns);
+        let on_right = if left == right { !self.settings.navigation_right } else { right > left };
+        let first = if on_right { at % columns + 1 } else { at % columns - POPOUT_COLUMNS };
+        let count = popout.count.min(POPOUT_COLUMNS * rows);
+        let needed = (count + POPOUT_COLUMNS - 1) / POPOUT_COLUMNS;
+        let top = (at / columns - (needed - 1) / 2).clamp(0, rows - needed);
+        let option = (row - top) * POPOUT_COLUMNS + column - first;
+        ((0..POPOUT_COLUMNS).contains(&(column - first)) && row >= top && option < count).then_some(option)
+    }
+
+    fn is_navigation(&self, key: i32) -> bool {
+        key % self.deck.grid.columns == self.back_key()
+    }
+
     /// What is on @p key of the deck, as in the constants above.
     pub fn view_key(&self, key: i32) -> i32 {
         let Some(view) = self.view.as_ref().filter(|_| self.deck.grid.is_key(key)) else {
@@ -87,14 +144,19 @@ impl Controller {
             return match rows - row {
                 _ if row == 0 => BACK,
                 _ if view.count <= size => NOTHING,
-                1 if view.start + size < view.count => DOWN,
+                // Scrolling waits until the popout is closed.
+                1 if view.start + size < view.count && view.popout.is_none() => DOWN,
                 1 => DOWN_END,
-                2 if view.start > 0 => UP,
+                2 if view.start > 0 && view.popout.is_none() => UP,
                 2 => UP_END,
                 _ => NOTHING,
             };
         }
-        let number = view.start + row * (columns - 1) + column - i32::from(!right);
+        let column = column - i32::from(!right);
+        if let Some(option) = self.popout_option(view, column, row) {
+            return OPTION + 1 + option;
+        }
+        let number = view.start + row * (columns - 1) + column;
         if number < view.count { number + 1 } else { NOTHING }
     }
 
@@ -103,8 +165,11 @@ impl Controller {
     }
 
     pub(super) fn press_view(&mut self, key: i32) {
-        let number = self.view_key(key);
-        let Some(view) = self.view.as_mut().filter(|_| number >= BACK || matches!(number, UP | DOWN)) else {
+        let mut number = self.view_key(key);
+        if self.has_view_popout() && number <= OPTION && (number == BACK || !self.is_navigation(key)) {
+            number = DISMISS;
+        }
+        let Some(view) = self.view.as_mut().filter(|_| number >= BACK || matches!(number, UP | DOWN | DISMISS)) else {
             return;
         };
         // One at a time: whatever was pressed before is over.

@@ -492,6 +492,43 @@ fn navigation() {
 }
 
 #[test]
+fn popouts() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut deck = controller(dir.path());
+    deck.assign(3, "a");
+    let owner = deck.instance(3).unwrap().context.clone();
+    // The keys of the deck with the options in their order, and those that are dark.
+    let options = |deck: &Controller| (1..=8).map_while(|option| (0..32).find(|key| deck.view_key(*key) == 1000 + option)).collect::<Vec<_>>();
+    assert!(!deck.set_view_popout(0, 8));
+    deck.open_view(&owner, 40);
+    assert!(deck.set_view_popout(0, 8));
+    assert_eq!(options(&deck), [2, 3, 10, 11, 18, 19, 26, 27]);
+    assert_eq!([0, 1, 4, 9, 24].map(|key| deck.view_dimmed(key)), [false, false, true, true, false]);
+    assert_eq!([16, 24].map(|key| deck.view_key(key)), [-4, -5]); // no scrolling meanwhile
+    deck.set_view_popout(6, 3); // at the other edge
+    assert_eq!(options(&deck), [5, 6, 13]);
+    deck.set_view_popout(3 + 14, 4); // in the middle
+    assert_eq!(options(&deck), [21, 22, 29, 30]);
+    deck.set_view_popout(27, 2); // at the bottom
+    assert_eq!(options(&deck), [29, 30]);
+    assert!(!deck.set_view_popout(28, 2)); // is not shown
+    assert!(!deck.has_view_popout() && !deck.view_dimmed(4));
+
+    // What else is pressed closes it, but keys that do nothing still do nothing.
+    deck.set_view_popout(0, 2);
+    let pressed = |deck: &mut Controller, key: i32| {
+        deck.press(key);
+        deck.release(key);
+        deck.take_effects().iter().filter(|effect| effect.kind == EffectKind::ViewKeyDown).map(|effect| effect.value).collect::<Vec<_>>()
+    };
+    log(&mut deck);
+    assert_eq!([0, 1, 2, 3, 4, 8, 24].map(|key| pressed(&mut deck, key)), [vec![-6], vec![-6], vec![1001], vec![1002], vec![-6], vec![], vec![]]);
+    deck.set_navigation_right(true);
+    deck.set_view_popout(3, 2); // as much room on both sides
+    assert_eq!(options(&deck), [1, 2]);
+}
+
+#[test]
 fn keys_act_when_released() {
     let dir = tempfile::tempdir().unwrap();
     let mut deck = controller(dir.path());

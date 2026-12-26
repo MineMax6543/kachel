@@ -17,7 +17,7 @@ use tokio::task::JoinHandle;
 
 use crate::apps;
 use crate::deckapp::{self, Session};
-use crate::ffi::{AppKey, HostEffect, HostEffectKind, HostPaths, PluginStatus, SettingsPage, StartProblem};
+use crate::ffi::{AppKey, AppPopout, HostEffect, HostEffectKind, HostPaths, PluginStatus, SettingsPage, StartProblem};
 use crate::files;
 use crate::json::{self, Lenient, Object};
 use crate::log::Log;
@@ -571,6 +571,33 @@ impl Host {
         }
     }
 
+    pub fn app_key_long_pressed(&mut self, context: &str, key: &str) {
+        if let Some(session) = self.sessions.get_mut(context) {
+            session.long_press();
+        }
+        if let Some(session) = self.sessions.get(context) {
+            self.tell_app(session, "deckAppKeyLongPress", Some(&json!({"key": key})));
+        }
+    }
+
+    pub fn app_popout(&self, context: &str) -> AppPopout {
+        self.sessions.get(context).map_or(AppPopout { anchor: -1, options: Vec::new() }, Session::popout)
+    }
+
+    pub fn app_popout_closed(&mut self, context: &str) {
+        if self.sessions.get_mut(context).is_some_and(Session::close_popout) {
+            self.tell_popout_closed(context);
+        }
+    }
+
+    fn tell_popout_closed(&mut self, context: &str) {
+        if let Some(key) = self.sessions.get_mut(context).and_then(|session| session.closed.take())
+            && let Some(session) = self.sessions.get(context)
+        {
+            self.tell_app(session, "deckAppPopoutDidClose", Some(&json!({"key": key})));
+        }
+    }
+
     pub fn app_back(&mut self, context: &str) -> bool {
         if !self.sessions.get_mut(context).is_some_and(Session::back) {
             return false;
@@ -595,12 +622,15 @@ impl Host {
         let result = match request.name.as_str() {
             "setDeckApp" => session.set(&request.payload).map(Some),
             "updateDeckAppKeys" => session.update(&request.payload).map(|changed| changed.then_some(false)),
+            "openDeckAppPopout" => session.open_popout(&request.payload).map(|()| Some(false)),
+            "closeDeckAppPopout" => Ok(session.close_popout().then_some(false)),
             _ => {
                 self.key_effect(HostEffectKind::CloseApp, &request.uuid, context, String::new(), 0);
                 return;
             }
         };
         let page = session.page.clone();
+        self.tell_popout_closed(context);
         match result {
             Ok(Some(returns)) => self.key_effect(HostEffectKind::ShowApp, &request.uuid, context, page, i32::from(returns)),
             Ok(None) => {}
@@ -795,7 +825,7 @@ impl Host {
             });
             return;
         }
-        if matches!(request.name.as_str(), "setDeckApp" | "updateDeckAppKeys" | "closeDeckApp") {
+        if matches!(request.name.as_str(), "setDeckApp" | "updateDeckAppKeys" | "closeDeckApp" | "openDeckAppPopout" | "closeDeckAppPopout") {
             self.handle_app(request, &event.context);
             return;
         }

@@ -218,7 +218,7 @@ private Q_SLOTS:
         QCOMPARE(payload["size"_L1].toObject(), (QJsonObject{{u"columns"_s, 4}, {u"rows"_s, 3}}));
         QCOMPARE(payload["navigation"_L1].toString(), u"left"_s);
         QVERIFY(payload["settings"_L1].toObject().contains("open"_L1));
-        QCOMPARE(received().first()["info"_L1].toObject()["deckApps"_L1].toObject(), (QJsonObject{{u"version"_s, 1}}));
+        QCOMPARE(received().first()["info"_L1].toObject()["deckApps"_L1].toObject(), (QJsonObject{{u"version"_s, 1}, {u"minor"_s, 1}}));
 
         tap(10); // scrolls
         QCOMPARE(deck()->viewKeyName(1), u"a12"_s);
@@ -254,6 +254,59 @@ private Q_SLOTS:
         QVERIFY(!deck()->hasView());
         QTRY_COMPARE(events().count(u"deckAppDidClose"_s), 2);
         QCOMPARE(events().count(u"deckAppDidGoBack"_s), 1);
+    }
+
+    void deckAppPopout()
+    {
+        const auto send = [](const QString &event, const QJsonObject &payload) {
+            return QJsonObject{{u"event"_s, event}, {u"context"_s, u"$context"_s}, {u"payload"_s, payload}};
+        };
+        const QJsonArray keys{QJsonObject{{u"id"_s, u"a"_s}, {u"title"_s, u"a"_s}, {u"longPress"_s, true}}, QJsonObject{{u"id"_s, u"b"_s}, {u"title"_s, u"b"_s}}, QJsonObject{{u"id"_s, u"c"_s}, {u"title"_s, u"c"_s}}, QJsonObject{{u"id"_s, u"d"_s}, {u"title"_s, u"d"_s}}};
+        const QJsonArray options{QJsonObject{{u"id"_s, u"x"_s}, {u"title"_s, u"x"_s}}, QJsonObject{{u"id"_s, u"y"_s}, {u"title"_s, u"y"_s}}};
+        openApp({{u"open"_s, QJsonArray{fill(u"list"_s, keys)}},
+                 {u"long a"_s, QJsonArray{send(u"openDeckAppPopout"_s, {{u"key"_s, u"a"_s}, {u"options"_s, options}})}},
+                 {u"x"_s, QJsonArray{send(u"updateDeckAppKeys"_s, {{u"keys"_s, QJsonArray{QJsonObject{{u"id"_s, u"y"_s}, {u"title"_s, u"new"_s}}}}})}},
+                 {u"y"_s, QJsonArray{send(u"closeDeckAppPopout"_s, {})}},
+                 {u"a"_s, QJsonArray{send(u"openDeckAppPopout"_s, {{u"key"_s, u"gone"_s}, {u"options"_s, options}})}}});
+        QTRY_COMPARE(deck()->viewKeyName(1), u"a"_s);
+        const QImage beside = device()->keyImage(4);
+        const auto open = [this] {
+            device()->press(1);
+            QTRY_COMPARE(deck()->viewKeyName(2), u"x"_s); // while it is held
+            device()->release(1);
+        };
+        open();
+        QCOMPARE(last(u"deckAppKeyLongPress"_s)["payload"_L1].toObject(), (QJsonObject{{u"key"_s, u"a"_s}}));
+        QVERIFY(device()->keyImage(4) != beside); // dark
+        tap(2);
+        QTRY_COMPARE(deck()->viewKeyName(3), u"new"_s);
+        QCOMPARE(events().count(u"deckAppKeyTap"_s), 1); // the long press was none
+        tap(3);
+        QTRY_COMPARE(deck()->viewKeyName(2), u"b"_s);
+        QCOMPARE(device()->keyImage(4), beside);
+        QTRY_COMPARE(last(u"deckAppPopoutDidClose"_s)["payload"_L1].toObject(), (QJsonObject{{u"key"_s, u"a"_s}}));
+
+        // Going back only closes the popout, and so does any other key.
+        open();
+        tap(0);
+        QVERIFY(deck()->hasView());
+        QCOMPARE(deck()->viewKeyName(2), u"b"_s);
+        open();
+        tap(4);
+        QCOMPARE(deck()->viewKeyName(2), u"b"_s);
+        QTRY_COMPARE(events().count(u"deckAppPopoutDidClose"_s), 3);
+        QCOMPARE(events().count(u"deckAppKeyTap"_s), 2);
+        QVERIFY(!events().contains(u"deckAppDidGoBack"_s));
+
+        tap(1); // short
+        QTRY_COMPARE(events().count(u"deckAppKeyTap"_s), 3);
+        QTRY_VERIFY([this] {
+            QFile log(plugin()->log().path());
+            return log.open(QIODevice::ReadOnly) && log.readAll().contains("Ignored openDeckAppPopout: There is no key with the ID “gone”.");
+        }());
+        QCOMPARE(deck()->viewKeyName(2), u"b"_s);
+        tap(0);
+        QVERIFY(!deck()->hasView());
     }
 
     void deckAppDoesNotKeepAnybody()

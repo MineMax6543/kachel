@@ -144,7 +144,7 @@ What to know about `-info`:
 | `willAppear`, `willDisappear` | A key with your action comes into view or goes away |
 | `keyDown`, `keyUp` | It is pressed, and it is released. Each is sent the moment it happens, while most of Kachel's own actions wait for the release |
 | `dialDown`, `dialUp`, `dialRotate`, `touchTap` | The same for dials, see [Dials](#dials) |
-| `deckAppDidOpen`, `deckAppDidClose`, `deckAppDidGoBack`, `deckAppKeyTap`, `deckAppKeyDown`, `deckAppKeyUp` | Only for [deck apps](#deck-apps) |
+| `deckAppDidOpen`, `deckAppDidClose`, `deckAppDidGoBack`, `deckAppKeyTap`, `deckAppKeyDown`, `deckAppKeyUp`, `deckAppKeyLongPress`, `deckAppPopoutDidClose` | Only for [deck apps](#deck-apps) |
 | `didReceiveSettings`, `didReceiveGlobalSettings` | Someone else changed the settings, or you asked for them |
 | `didReceiveResources` | The same for resources |
 | `titleParametersDidChange` | The user changed the title or its style |
@@ -182,7 +182,7 @@ Details that often matter:
 
 The four `get…` commands take an `id` and return it with the answer.
 
-`setDeckApp`, `updateDeckAppKeys` and `closeDeckApp` fill the whole deck, see [Deck apps](#deck-apps).
+`setDeckApp`, `updateDeckAppKeys`, `closeDeckApp`, `openDeckAppPopout` and `closeDeckAppPopout` fill the whole deck, see [Deck apps](#deck-apps).
 
 Ignored: requests for secrets.
 

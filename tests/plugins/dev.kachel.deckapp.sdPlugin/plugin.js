@@ -38,6 +38,8 @@ socket.onmessage = ({ data }) => {
             process.exit(1);
         }
         sendAll(apps[message.context][message.payload.key], message.context);
+    } else if (message.event === "deckAppKeyLongPress") {
+        sendAll(apps[message.context][`long ${message.payload.key}`], message.context);
     } else if (message.event === "sendToPlugin") {
         send({ event: "sendToPropertyInspector", context: message.context, payload: { echo: message.payload } });
     }

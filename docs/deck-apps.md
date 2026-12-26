@@ -169,6 +169,22 @@ The user wants to leave a page that has `back`. `page` is the page to leave.
 
 The app is closed. There is no payload.
 
+### deckAppKeyLongPress
+
+*Since 1.1.* The user has held a key with `longPress` for half a second. It comes while the key is still held, so that something can appear under the finger. No `deckAppKeyTap` follows.
+
+```json
+{ "event": "deckAppKeyLongPress", "action": "…", "context": "…", "device": "…", "payload": { "key": "station:4" } }
+```
+
+### deckAppPopoutDidClose
+
+*Since 1.1.* The [popout](#popouts) at `key` is closed, for whatever reason. If the whole app closes, only `deckAppDidClose` comes.
+
+```json
+{ "event": "deckAppPopoutDidClose", "action": "…", "context": "…", "device": "…", "payload": { "key": "station:4" } }
+```
+
 ### Other events
 
 `didReceiveSettings`, `titleParametersDidChange` and all others are sent as usual, also while the app is open.
@@ -217,6 +233,37 @@ Every entry must have an `id`. The other fields are those of a key. Fields that 
 
 Closes the app. `deckAppDidClose` follows. There is no payload.
 
+### openDeckAppPopout
+
+*Since 1.1.* Opens a [popout](#popouts) at a key of the shown page, or replaces the one that is open.
+
+```json
+{
+    "event": "openDeckAppPopout",
+    "context": "…",
+    "payload": {
+        "key": "station:4",
+        "options": [
+            { "id": "favorite", "title": "Favorite" },
+            { "id": "remove", "title": "Remove" },
+            { "id": "quieter", "title": "−", "hold": true },
+            { "id": "louder", "title": "+", "hold": true }
+        ]
+    }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `key` | The `id` of the key that the options belong to. Required |
+| `options` | 1 to 8 [keys](#keys), or `null` for a gap. Their IDs must differ from those on the page. Required |
+
+`updateDeckAppKeys` changes options in the same way as other keys. Use it for changes, and `openDeckAppPopout` only when the user did something: otherwise, a late message opens again what the user has just closed.
+
+### closeDeckAppPopout
+
+*Since 1.1.* Closes the popout. `deckAppPopoutDidClose` follows. There is no payload.
+
 ### Other commands
 
 `setTitle`, `setImage`, `showOk` and the others change the key that opened the app, not the app itself. The user sees that after closing it. `setSettings` works as usual.
@@ -231,13 +278,39 @@ An entry in `keys` is an object, or `null` for an empty key.
 | `image` | The same as in `setImage`: a data address, SVG text, or a path in the plugin. Shown over the whole key |
 | `title` | Text that the host draws, with `\n` between lines. At the bottom, or in the middle if there is no picture |
 | `name` | What the key is, for people who cannot see it. If it is missing, `title` is used |
+| `longPress` | *Since 1.1.* `true` if something else happens when the key is held for half a second. The plugin then gets `deckAppKeyLongPress` in place of `deckAppKeyTap`. If it is released sooner, the tap comes as usual |
 | `hold` | `true` if it matters how long the key is held. The plugin then gets `deckAppKeyDown` and `deckAppKeyUp` in place of `deckAppKeyTap` |
 
+- **`longPress`** has no effect together with `hold`.
 - **Animated pictures** stand still. Only the first picture is shown.
 - **Pressing** is shown by the host, which makes the key a little smaller. The plugin does not have to do anything.
 - **Unchanged keys** are not drawn again, so sending a whole page often is fine.
 
 **Tap or hold?** Use tap for everything that is done once. It acts when the key is released, as the host's own keys do, so all deck apps feel the same. Use `hold` only if the length matters, such as for a volume that keeps rising.
+
+**Long press** *(since 1.1)* is for what is needed less often, such as a popout. Nobody can see that a key has one, so everything important should be possible without it.
+
+## Popouts
+
+*Since 1.1.* A popout is a menu for one key, like the one that a right click opens. The key stays where it is, up to 8 options appear beside it, and all other keys become dark.
+
+![A deck with a popout: the key that was pressed, eight options in two columns to its right, and all other keys dark](images/deck-app-popout.svg)
+
+The host places the options. The plugin does not have to know where its key is:
+
+- They take **two columns** beside the key, row by row from the top left.
+- They are on the side with **more room**. If both have the same, they are on the side away from the navigation column.
+- With fewer than 8 options, the block is only as high as needed, and as close to the height of its key as possible.
+- A deck with 3 rows shows only the **first 6**, so put the most important first.
+- The third and fourth option are beside each other, which is a good place for less and more.
+
+While a popout is open,
+
+- the plugin gets the usual events for the options. It stays open afterwards, until the plugin sends `closeDeckAppPopout`,
+- **pressing any other key closes it** and does nothing else. The same goes for the key to go back, without `deckAppDidGoBack`,
+- the user cannot scroll,
+- the plugin can still change the page below. The popout closes if its key is gone or cannot be seen, or if `page` changes, and
+- the key it belongs to can show a value, such as the volume that the options change.
 
 ## Pages, going back and scrolling
 
@@ -260,7 +333,7 @@ So `page` must change when the content is about something else, and must not cha
 ## Errors and limits
 
 - A command is used completely or not at all. A host must ignore one with a mistake and should write the reason into the log of the plugin.
-- Mistakes are: `keys` is missing or not a list, an entry is neither an object nor `null`, two keys have the same `id`, or an entry of `updateDeckAppKeys` has no `id`.
+- Mistakes are: `keys` is missing or not a list, an entry is neither an object nor `null`, two keys have the same `id`, an entry of `updateDeckAppKeys` has no `id`, or `openDeckAppPopout` names a key that is not on the page or has no options or more than 8.
 - A field of a key with the wrong type counts as missing.
 - A mistake in `deck-apps.json` should be written into the log, too. Actions that are not named correctly are normal ones.
 - A host must accept 500 keys on a page, and may refuse more. Kachel does.
@@ -270,15 +343,22 @@ So `page` must change when the content is about something else, and must not cha
 ## Versions and other apps
 
 - **The version** is a whole number. It goes up only if plugins for the older one would no longer work.
-- **Additions** do not change it. Hosts and plugins must ignore fields and events that they do not know.
+- **Additions** do not change it. Hosts and plugins must ignore fields and events that they do not know. They are counted in `minor` instead. `deck-apps.json` has only `version`.
 - **A host that does not know the version** in `deck-apps.json` treats the actions as normal ones, and sends `keyDown` and `keyUp`.
   A plugin should do something sensible on `keyDown` then, such as `showAlert`.
 - **Elgato's app** has no deck apps. It does not open `.kachelPlugin` files, see [The file to share](#the-file-to-share).
 - **To find out in advance,** look for `deckApps` in `-info`. Its `version` is the highest that the host knows:
 
   ```json
-  "deckApps": { "version": 1 }
+  "deckApps": { "version": 1, "minor": 1 }
   ```
+
+  If `minor` is missing, it is 0. Such a host has no popouts, and sends a tap for keys with `longPress`.
+
+| Version | What is new |
+|---|---|
+| 1.0 | The first one |
+| 1.1 | [Popouts](#popouts), `longPress`, and `navigation` in `deckAppDidOpen` |
 
 Elgato's SDK for Node.js (`@elgato/streamdeck`, looked at in version 3.0.9) offers no way to send commands of one's own. Talk to the WebSocket directly, as in the [example](https://github.com/MineMax6543/kachel/tree/main/examples/dev.kachel.scores.sdPlugin).
 
@@ -290,6 +370,8 @@ Elgato's SDK for Node.js (`@elgato/streamdeck`, looked at in version 3.0.9) offe
 - **Put the most important first,** at the top. Not everybody scrolls.
 - **One page for one thing.** One level below the first page is easy to follow; more than two are not.
 - **Large and short.** A key is about 1.5 cm wide. Use one symbol, or a value with a short word.
+- **Long presses are for extras.** Offer the same in another place, too, or do without.
+- **Fill the whole key.** The deck has its own frame around every key, and Kachel rounds the corners in its window. A picture with round corners of its own looks rounded twice.
 - **Do not rely on color alone.** Add a symbol or a word.
 - **Always send a `name`** if the picture says more than the title.
 - **No back or scroll keys of your own.** They are in the navigation column.
@@ -321,5 +403,6 @@ Elgato's SDK for Node.js (`@elgato/streamdeck`, looked at in version 3.0.9) offe
 - [ ] sends taps on release, with the `id` from when the key was pressed,
 - [ ] sends `deckAppKeyUp` for every `deckAppKeyDown`, also when another key is pressed, unless the app closes,
 - [ ] keeps the scroll position as described,
+- [ ] places popouts as described, and closes them when any other key is pressed,
 - [ ] ignores wrong commands as a whole, and
 - [ ] offers `name` to screen readers where it shows the deck on the screen.

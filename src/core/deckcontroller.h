@@ -12,6 +12,7 @@
 #include <QElapsedTimer>
 #include <QHash>
 #include <QMap>
+#include <QSet>
 #include <QTimer>
 
 #include <chrono>
@@ -217,7 +218,13 @@ private:
     void run();
     void carryOut(const core::Effect &effect);
     void draw(int key);
-    void showView(ActionBackend *backend, const QString &context, const QList<ViewKey> &keys, const QString &page, bool returns);
+    void showView(ActionBackend *backend, const QString &context, const QList<ViewKey> &keys, const QString &page, bool returns, const ViewPopout &popout);
+    void closePopout();
+    /** The options of the popout and the keys of the view by their number in the core. */
+    std::pair<ViewKey, QImage> viewKey(int number) const;
+    /** What is on every key of the deck, and whether it is dark. */
+    QList<std::pair<int, bool>> viewPlaces() const;
+    void drawViewChanges(const QList<std::pair<int, bool>> &before, const QSet<int> &changed = {});
     /** Starts, goes on with, or ends the animation of a key, depending on what it shows. */
     void animate(int key);
     void showNextFrames();
@@ -243,6 +250,9 @@ private:
     ActionRegistry *const m_registry;
     rust::Box<core::Controller> m_core;
     QList<std::pair<ViewKey, QImage>> m_view; ///< what the action filled the view with, also what is not shown
+    QList<std::pair<ViewKey, QImage>> m_popout; ///< the options beside one of these keys
+    QTimer m_longPressTimer;
+    std::function<void()> m_viewLongPress; ///< what it does if it is held until then
     std::function<void()> m_viewPress; ///< what the pressed key of the view does once it is released
     bool m_viewHolds = false; ///< the action waits for viewKeyUp()
     QString m_viewPage; ///< its name, or the ID of its first key

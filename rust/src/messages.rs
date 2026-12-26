@@ -70,7 +70,7 @@ pub fn info(manifest: &Manifest, devices: &[Device], desktop: &Desktop) -> Value
             "buttonPressedTextColor": "#969696FF",
             "highlightColor": format!("{}FF", desktop.accent.to_uppercase()),
         },
-        "deckApps": {"version": deckapp::VERSION},
+        "deckApps": {"version": deckapp::VERSION, "minor": deckapp::MINOR},
         "devicePixelRatio": 2,
         "devices": devices,
         "plugin": {"uuid": manifest.uuid, "version": manifest.version},

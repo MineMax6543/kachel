@@ -52,6 +52,8 @@ public:
     void titleEdited(const ActionEvent &event) override;
     void viewKeyDown(const QString &context, const QString &key) override;
     void viewKeyTapped(const QString &context, const QString &key) override;
+    void viewKeyLongPressed(const QString &context, const QString &key) override;
+    void viewPopoutClosed(const QString &context) override;
     void viewKeyUp(const QString &context) override;
     bool viewBack(const QString &context) override;
     void viewClosed(const QString &context) override;

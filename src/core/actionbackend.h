@@ -59,8 +59,15 @@ struct ViewKey {
     QString name; ///< for those who cannot see the picture
     bool actsOnPress = false; ///< as in ActionDefinition; viewKeyUp() only comes for these
     QString title; ///< drawn onto the picture
+    bool longPress = false; ///< viewKeyLongPressed() comes in place of viewKeyTapped() if it is held for a while
 
     bool operator==(const ViewKey &) const = default;
+};
+
+/** Up to 8 options beside a key of a view, while the others are dark. */
+struct ViewPopout {
+    int anchor = -1; ///< number of the key that it belongs to
+    QList<ViewKey> options;
 };
 
 /**
@@ -163,6 +170,17 @@ public:
     {
         viewKeyDown(context, key);
     }
+    /** Only for keys with ViewKey::longPress. Comes while the key is still held. */
+    virtual void viewKeyLongPressed(const QString &context, const QString &key)
+    {
+        Q_UNUSED(context)
+        Q_UNUSED(key)
+    }
+    /** The user closed the popout, or its key cannot be seen. */
+    virtual void viewPopoutClosed(const QString &context)
+    {
+        Q_UNUSED(context)
+    }
     /** The key that viewKeyDown() told about is no longer held. */
     virtual void viewKeyUp(const QString &context)
     {
@@ -183,8 +201,9 @@ Q_SIGNALS:
     /** Opens a view in place of the page, or changes what is on it. The keys to go back
      *  and to scroll are not among @p keys. If this is refused, viewClosed() follows.
      *  Every @p page is scrolled by itself; without a name, the first key tells them apart. It is
-     *  shown as the user left it if it @p returns, which goes without saying in viewBack(). */
-    void viewRequested(const QString &context, const QList<ViewKey> &keys, const QString &page = {}, bool returns = false);
+     *  shown as the user left it if it @p returns, which goes without saying in viewBack().
+     *  Without a @p popout, one that is open is closed. */
+    void viewRequested(const QString &context, const QList<ViewKey> &keys, const QString &page = {}, bool returns = false, const ViewPopout &popout = {});
     /** Closes the view of this key, if it is open. viewClosed() follows. */
     void viewCloseRequested(const QString &context);
     // A state of -1 means every state. An empty title or image restores the default.

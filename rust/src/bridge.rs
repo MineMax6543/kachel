@@ -484,6 +484,15 @@ pub mod ffi {
         name: String,
         /// The plugin wants to know how long it is held.
         hold: bool,
+        /// Something else happens if it is held for a while.
+        long_press: bool,
+    }
+
+    /// Options beside a key of a deck app.
+    struct AppPopout {
+        /// Counts from 0; -1 if none is open.
+        anchor: i32,
+        options: Vec<AppKey>,
     }
 
     #[derive(Default)]
@@ -621,6 +630,9 @@ pub mod ffi {
         fn view_owner(self: &Controller) -> String;
         fn view_key(self: &Controller, key: i32) -> i32;
         fn view_pressed(self: &Controller, key: i32) -> bool;
+        fn set_view_popout(self: &mut Controller, anchor: i32, count: i32) -> bool;
+        fn has_view_popout(self: &Controller) -> bool;
+        fn view_dimmed(self: &Controller, key: i32) -> bool;
         fn is_shown(self: &Controller, context: &str) -> bool;
         fn folder_size(self: &Controller, key: i32) -> i32;
         fn create_profile(self: &mut Controller, name: &str) -> String;
@@ -766,6 +778,10 @@ pub mod ffi {
         fn app_keys(self: &Host, context: &str) -> Vec<AppKey>;
         fn app_key_down(self: &mut Host, context: &str, key: &str, held: bool);
         fn app_key_up(self: &mut Host, context: &str);
+        fn app_key_long_pressed(self: &mut Host, context: &str, key: &str);
+        fn app_popout(self: &Host, context: &str) -> AppPopout;
+        /// The popout is not shown any more, or could not be.
+        fn app_popout_closed(self: &mut Host, context: &str);
         /// Returns false if the app has nothing to go back to.
         fn app_back(self: &mut Host, context: &str) -> bool;
         fn app_closed(self: &mut Host, context: &str);

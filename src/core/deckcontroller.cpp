@@ -28,7 +28,7 @@ Q_LOGGING_CATEGORY(lcKeys, "kachel.keys", QtInfoMsg)
 namespace
 {
 /** What a key of a view is, as in rust/src/controller/view.rs. Above 0, it is one of the action. */
-enum ViewPlace { ViewBack = 0, ViewNothing = -1, ViewUp = -2, ViewDown = -3, ViewUpEnd = -4, ViewDownEnd = -5 };
+enum ViewPlace { ViewBack = 0, ViewNothing = -1, ViewUp = -2, ViewDown = -3, ViewUpEnd = -4, ViewDownEnd = -5, ViewDismiss = -6, ViewOption = 1000 };
 
 rust::Box<core::Controller> createCore(const DeckDevice &device, const ProfileStore &store, const ActionRegistry &registry)
 {
@@ -61,6 +61,14 @@ DeckController::DeckController(std::unique_ptr<DeckDevice> device, ProfileStore 
     m_idleTimer.setSingleShot(true);
     connect(&m_idleTimer, &QTimer::timeout, this, [this] {
         setIdle(true);
+    });
+    m_longPressTimer.setSingleShot(true);
+    m_longPressTimer.setInterval(500ms);
+    connect(&m_longPressTimer, &QTimer::timeout, this, [this] {
+        m_viewPress = nullptr; // it was no short press
+        if (const auto act = std::exchange(m_viewLongPress, nullptr); act && !m_core->is_asleep()) {
+            act();
+        }
     });
     m_previewTimer.setSingleShot(true);
     m_previewTimer.setInterval(10s);
@@ -144,8 +152,8 @@ void DeckController::attach(ActionBackend *backend)
         core::controller_resources_requested(*m_core, text(context), Bridge::json(resources));
         run();
     });
-    connect(backend, &ActionBackend::viewRequested, this, [this, backend](const QString &context, const QList<ViewKey> &keys, const QString &page, bool returns) {
-        showView(backend, context, keys, page, returns);
+    connect(backend, &ActionBackend::viewRequested, this, [this, backend](const QString &context, const QList<ViewKey> &keys, const QString &page, bool returns, const ViewPopout &popout) {
+        showView(backend, context, keys, page, returns, popout);
     });
     connect(backend, &ActionBackend::viewCloseRequested, this, [this](const QString &context) {
         if (m_core->view_owner() == text(context)) {
@@ -269,10 +277,15 @@ void DeckController::carryOut(const core::Effect &effect)
             const QString context = text(effect.event.context);
             ActionBackend *const backend = entry->backend;
             m_viewPress = nullptr;
+            m_longPressTimer.stop();
             if (std::exchange(m_viewHolds, false)) {
                 backend->viewKeyUp(context); // another key ends it
             }
-            if (effect.value < 0) {
+            if (effect.value == ViewDismiss) {
+                m_viewPress = [this] {
+                    closePopout();
+                };
+            } else if (effect.value < 0) {
                 m_viewPress = [this, down = effect.value == ViewDown] {
                     const int page = viewColumns() * viewRows();
                     m_core->scroll_view_to(m_core->view_start() + (down ? page : -page));
@@ -282,7 +295,7 @@ void DeckController::carryOut(const core::Effect &effect)
                 };
             } else if (effect.value > 0) {
                 // Whatever is there when it is released: the user meant what was there before.
-                const ViewKey key = m_view.value(effect.value - 1).first;
+                const ViewKey key = viewKey(effect.value).first;
                 if (key.actsOnPress) {
                     m_viewHolds = true;
                     backend->viewKeyDown(context, key.id);
@@ -290,6 +303,12 @@ void DeckController::carryOut(const core::Effect &effect)
                     m_viewPress = [backend, context, id = key.id] {
                         backend->viewKeyTapped(context, id);
                     };
+                    if (key.longPress) {
+                        m_viewLongPress = [backend, context, id = key.id] {
+                            backend->viewKeyLongPressed(context, id);
+                        };
+                        m_longPressTimer.start();
+                    }
                 }
             } else {
                 m_viewPress = [this, backend, context] {
@@ -304,6 +323,7 @@ void DeckController::carryOut(const core::Effect &effect)
         }
         break;
     case core::EffectKind::ViewKeyUp:
+        m_longPressTimer.stop();
         if (const auto *entry = m_registry->find(text(effect.event.action))) {
             if (const auto act = std::exchange(m_viewPress, nullptr)) {
                 if (!m_core->is_asleep()) { // nobody may control a locked computer
@@ -315,6 +335,7 @@ void DeckController::carryOut(const core::Effect &effect)
         }
         break;
     case core::EffectKind::ViewClosed:
+        m_longPressTimer.stop();
         m_viewPress = nullptr;
         m_viewHolds = false;
         if (const auto *entry = m_registry->find(text(effect.event.action))) {
@@ -377,17 +398,10 @@ void DeckController::draw(int key)
     Q_EMIT keyUpdated(key);
 }
 
-void DeckController::showView(ActionBackend *backend, const QString &context, const QList<ViewKey> &keys, const QString &page, bool returns)
+void DeckController::showView(ActionBackend *backend, const QString &context, const QList<ViewKey> &keys, const QString &page, bool returns, const ViewPopout &popout)
 {
     const bool isOpen = m_core->view_owner() == text(context);
-    const auto places = [this] {
-        QList<int> numbers;
-        for (int key = 0; key < m_device->keyCount(); ++key) {
-            numbers.append(m_core->view_key(key));
-        }
-        return numbers;
-    };
-    const QList<int> before = places();
+    const auto before = viewPlaces();
     const int start = m_core->view_start();
     if (!m_core->open_view(text(context), int(keys.size()))) {
         if (find(context)) { // or it belongs to another deck
@@ -398,6 +412,7 @@ void DeckController::showView(ActionBackend *backend, const QString &context, co
     const QString next = page.isEmpty() ? keys.value(0).id : page;
     if (!isOpen) {
         m_view.clear();
+        m_popout.clear();
         m_viewStarts.clear();
     } else if (next != m_viewPage) {
         // This is about something else, but whoever comes back wants to go on where they were.
@@ -406,23 +421,65 @@ void DeckController::showView(ActionBackend *backend, const QString &context, co
     }
     m_viewPage = next;
     QSet<int> changed;
-    m_view.resize(std::max(keys.size(), m_view.size()));
-    for (qsizetype i = 0; i < m_view.size(); ++i) {
-        if (const ViewKey key = keys.value(i); key != m_view[i].first) {
-            m_view[i] = {key, ImageLoader::load(backend->resolveImage(key.image), keyPixels() * 2)};
-            changed.insert(int(i) + 1);
-        }
-    }
-    m_view.resize(keys.size());
-    if (isOpen) { // or all keys are drawn anyway
-        const QList<int> after = places();
-        for (int key = 0; key < after.size(); ++key) {
-            if (after[key] != before[key] || changed.contains(after[key])) {
-                draw(key);
+    const auto take = [this, backend, &changed](QList<std::pair<ViewKey, QImage>> &shown, const QList<ViewKey> &wanted, int first) {
+        shown.resize(std::max(wanted.size(), shown.size()));
+        for (qsizetype i = 0; i < shown.size(); ++i) {
+            if (const ViewKey key = wanted.value(i); key != shown[i].first) {
+                shown[i] = {key, ImageLoader::load(backend->resolveImage(key.image), keyPixels() * 2)};
+                changed.insert(first + int(i));
             }
         }
+        shown.resize(wanted.size());
+    };
+    take(m_view, keys, 1);
+    take(m_popout, popout.options, ViewOption + 1);
+    const bool refused = !m_core->set_view_popout(popout.anchor, int(popout.options.size())) && popout.anchor >= 0;
+    if (isOpen) { // or all keys are drawn anyway
+        drawViewChanges(before, changed);
     }
     run();
+    if (refused) {
+        backend->viewPopoutClosed(context);
+    }
+}
+
+void DeckController::closePopout()
+{
+    const auto before = viewPlaces();
+    if (!m_core->has_view_popout()) {
+        return; // the plugin was faster
+    }
+    m_core->set_view_popout(-1, 0);
+    m_popout.clear();
+    drawViewChanges(before);
+    const QString context = text(m_core->view_owner());
+    if (const auto *entry = m_registry->find(viewAction())) {
+        entry->backend->viewPopoutClosed(context);
+    }
+}
+
+std::pair<ViewKey, QImage> DeckController::viewKey(int number) const
+{
+    return number > ViewOption ? m_popout.value(number - ViewOption - 1) : m_view.value(number - 1);
+}
+
+QList<std::pair<int, bool>> DeckController::viewPlaces() const
+{
+    QList<std::pair<int, bool>> places;
+    for (int key = 0; key < m_device->keyCount(); ++key) {
+        places.append({m_core->view_key(key), m_core->view_dimmed(key)});
+    }
+    return places;
+}
+
+void DeckController::drawViewChanges(const QList<std::pair<int, bool>> &before, const QSet<int> &changed)
+{
+    const auto after = viewPlaces();
+    for (int key = 0; key < after.size(); ++key) {
+        if (after[key] != before[key] || changed.contains(after[key].first)) {
+            draw(key);
+        }
+    }
 }
 
 bool DeckController::hasView() const
@@ -442,7 +499,7 @@ QString DeckController::viewKeyName(int key) const
     case ViewDownEnd:
         return i18nc("@action more keys of the same kind", "Scroll Down");
     default:
-        return m_view.value(number - 1).first.name;
+        return viewKey(number).first.name;
     }
 }
 
@@ -638,7 +695,7 @@ QImage DeckController::render(int key, int pixels) const
         KeyRenderer::Key drawn;
         drawn.pressed = m_core->view_pressed(key);
         if (number > 0) {
-            const auto shown = m_view.value(number - 1);
+            const auto shown = viewKey(number);
             drawn.image = shown.second;
             drawn.title = shown.first.title;
             if (drawn.image.isNull()) {
@@ -656,7 +713,13 @@ QImage DeckController::render(int key, int pixels) const
                 drawn.image = dim;
             }
         }
-        return KeyRenderer::render(drawn, pixels);
+        QImage image = KeyRenderer::render(drawn, pixels);
+        if (m_core->view_dimmed(key)) {
+            QPainter painter(&image);
+            painter.setCompositionMode(QPainter::CompositionMode_SourceAtop);
+            painter.fillRect(image.rect(), QColor(0, 0, 0, 200));
+        }
+        return image;
     }
     return renderPage(key, pixels);
 }
