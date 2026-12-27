@@ -215,7 +215,7 @@ void DialStrip::merge(QJsonObject &values, const QJsonObject &changes)
 
 QImage DialStrip::render(const Strip &strip, double scale, const Loader &load)
 {
-    constexpr QRectF Canvas(QPointF(), QSizeF(DeckSlot::DialSize));
+    constexpr QRectF Canvas{QPointF(), QSizeF(DeckSlot::DialSize)};
     QImage canvas((Canvas.size() * scale).toSize(), QImage::Format_RGB32);
     canvas.fill(Qt::black);
     QPainter painter(&canvas);
