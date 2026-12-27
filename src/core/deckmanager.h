@@ -61,7 +61,8 @@ Q_SIGNALS:
     void deckRemoved(DeckController *deck);
     void problemChanged();
 
-private Q_SLOTS:
+public Q_SLOTS:
+    /** Tells that the computer is about to sleep, or that it is awake again. */
     void prepareForSleep(bool sleeping);
 
 private:

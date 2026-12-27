@@ -9,6 +9,8 @@ using namespace std::chrono_literals;
 namespace
 {
 constexpr qint64 AwayAfter = 10'000;
+/** Nothing else keeps a timer waiting that long. */
+constexpr auto Asleep = 15s;
 }
 
 Presence::Presence(QObject *parent)
@@ -25,6 +27,10 @@ void Presence::start()
 
 void Presence::look()
 {
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+    if (const QDateTime last = std::exchange(m_last, now); last.isValid() && now - last > Asleep) {
+        Q_EMIT wokeUp();
+    }
     // Counts from the second look on: while switching, others are in front for a moment.
     if (const std::optional<QString> app = appInFront(); app && std::exchange(m_candidate, *app) == *app && *app != m_app) {
         m_app = *app;

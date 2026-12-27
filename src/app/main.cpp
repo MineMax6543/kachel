@@ -214,6 +214,9 @@ int main(int argc, char **argv)
     });
     QObject::connect(&presence, &Presence::awayChanged, &decks, &DeckManager::setAway);
     QObject::connect(&presence, &Presence::lockedChanged, &decks, &DeckManager::setLocked);
+    QObject::connect(&presence, &Presence::wokeUp, &decks, [&decks] {
+        decks.prepareForSleep(false);
+    });
     presence.start();
 #endif
     MainWindow window;
