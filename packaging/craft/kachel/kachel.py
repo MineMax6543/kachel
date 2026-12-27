@@ -1,8 +1,18 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # How KDE's build tool Craft makes Kachel for Windows and macOS. .github/workflows/port.yml runs it.
 import info
+import utils
 from CraftCore import CraftCore
 from Package.CMakePackageBase import CMakePackageBase
+from Utils import CodeSign
+
+
+def seal(app):
+    """Not by a known developer, but macOS calls downloads damaged that are not signed as a whole."""
+    return utils.system(["codesign", "--force", "--deep", "--sign", "-", "--preserve-metadata=entitlements", str(app)])
+
+
+CodeSign.signMacApp = seal
 
 
 class subinfo(info.infoclass):

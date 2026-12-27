@@ -1,0 +1,155 @@
+# Builds the packages for Linux and tries each on a fresh system. For a tag such as v1.2.3 it also
+# builds the ones for Windows and macOS and publishes all of them as a release.
+name: Release
+
+on:
+  push:
+    branches: [main, port]
+    tags: [v*]
+    paths: [packaging/**, CMakeLists.txt, .github/workflows/release.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: read
+        run: |
+          version=$(sed -n 's/^set(KACHEL_VERSION \(.*\))$/\1/p' CMakeLists.txt)
+          arch=$(sed -n 's/^pkgver=//p' packaging/PKGBUILD)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$arch" != "$(echo "$version" | sed -E 's/-([a-z]+)\./\1/')" ]; then echo "::error::packaging/PKGBUILD says $arch, CMakeLists.txt says $version."; exit 1; fi
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then echo "::error::The tag is $GITHUB_REF_NAME, but CMakeLists.txt says $version."; exit 1; fi
+
+  linux:
+    name: Package (${{ matrix.system }})
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: debian13, image: "debian:trixie", file: "*.deb", prepare: "apt-get -q update && apt-get -q -y install git python3" }
+          - { system: ubuntu26.04, image: "ubuntu:26.04", file: "*.deb", prepare: "apt-get -q update && apt-get -q -y install git python3" }
+          - { system: ubuntu24.04, image: "debian:trixie", file: "*.deb", prepare: "apt-get -q update && apt-get -q -y install git python3" }
+          - { system: fedora44, image: "fedora:44", file: "*.rpm", prepare: "dnf -q -y install git python3" }
+          - { system: opensuse-tumbleweed, image: "opensuse/tumbleweed", file: "*.rpm", prepare: "zypper -q -n --gpg-auto-import-keys refresh && zypper -q -n install git tar gzip python3" }
+          - { system: arch, image: "archlinux:base-devel", file: "*.pkg.tar.zst", prepare: "pacman -Syu --noconfirm git python sudo" }
+    container: ${{ matrix.image }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      SYSTEM: ${{ matrix.system }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - name: Prepare
+        run: ${{ matrix.prepare }}
+      - uses: actions/checkout@v7
+      - name: Get the libraries
+        if: matrix.system != 'arch'
+        run: packaging/dependencies.sh 2>&1 | tee step.log || { python3 .github/report.py error Libraries step.log 60; exit 1; }
+      - name: Build
+        run: |
+          build() {
+            case $SYSTEM in
+              ubuntu24.04) packaging/bundle.py "$PWD/out" ;;
+              arch)
+                useradd -m builder
+                echo "builder ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/builder
+                chown -R builder .
+                # The tests need a desktop, and run before this.
+                sudo -u builder env PKGDEST="$PWD/out" sh -c 'mkdir -p out && cd packaging && makepkg -s --noconfirm --nocheck' ;;
+              *) packaging/build.sh "$PWD/out" ;;
+            esac
+          }
+          build 2>&1 | tee step.log || { python3 .github/report.py error Build step.log 80; exit 1; }
+          mkdir -p package
+          files=(out/kachel${{ matrix.file }})
+          name=${files[0]}
+          if [ ${#files[@]} != 1 ] || [ ! -f "$name" ]; then echo "::error::There should be one package, not: ${files[*]}"; exit 1; fi
+          case $name in *.pkg.tar.zst) end=pkg.tar.zst ;; *) end=${name##*.} ;; esac
+          cp "$name" "package/kachel-$VERSION-$SYSTEM-x86_64.$end"
+          ls -l package | tee step.log
+          python3 .github/report.py notice "$SYSTEM" step.log
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-${{ matrix.system }}
+          path: package/
+          retention-days: 7
+
+  try:
+    name: Try it (${{ matrix.system }})
+    needs: linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: debian13, image: "debian:trixie", prepare: "apt-get -q update && apt-get -q -y install git python3" }
+          - { system: ubuntu26.04, image: "ubuntu:26.04", prepare: "apt-get -q update && apt-get -q -y install git python3" }
+          - { system: ubuntu24.04, image: "ubuntu:24.04", prepare: "apt-get -q update && apt-get -q -y install git python3" }
+          - { system: fedora44, image: "fedora:44", prepare: "dnf -q -y install git python3" }
+          - { system: opensuse-tumbleweed, image: "opensuse/tumbleweed", prepare: "zypper -q -n --gpg-auto-import-keys refresh && zypper -q -n install git tar gzip python3" }
+          - { system: arch, image: "archlinux:base", prepare: "pacman -Syu --noconfirm git python" }
+    container: ${{ matrix.image }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Prepare
+        run: ${{ matrix.prepare }}
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: package-${{ matrix.system }}
+          path: package
+      - name: Install and start it
+        run: |
+          packaging/try.sh "$(ls "$PWD"/package/kachel-*)" 2>&1 | tee step.log || { python3 .github/report.py error "${{ matrix.system }}" step.log 60; exit 1; }
+          python3 .github/report.py notice "${{ matrix.system }}" step.log 12
+
+  apps:
+    # On branches, this workflow runs by itself.
+    if: github.ref_type == 'tag'
+    needs: version
+    uses: ./.github/workflows/port.yml
+
+  publish:
+    name: Publish
+    if: github.ref_type == 'tag'
+    needs: [version, try, apps]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: all
+      - run: |
+          mkdir files
+          cp all/package-*/kachel-* files/
+          cp all/kachel-windows-*/kachel-*.exe "files/kachel-$VERSION-windows-x86_64.exe"
+          cp all/kachel-macos-*/kachel-*.dmg "files/kachel-$VERSION-macos-arm64.dmg"
+          (cd files && sha256sum kachel-* | tee SHA256SUMS)
+          [ "$(ls files | wc -l)" = 9 ]
+          sed "s/@VERSION@/$VERSION/g" packaging/release-notes.md > notes.md
+          case $VERSION in *-*) kind=--prerelease ;; *) kind=--latest ;; esac
+          gh release create "$GITHUB_REF_NAME" files/* --verify-tag $kind --title "Kachel $VERSION" --notes-file notes.md

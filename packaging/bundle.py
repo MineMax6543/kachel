@@ -177,7 +177,7 @@ def arrange():
 
 
 def package():
-    version = re.search(r"project\(kachel VERSION (\S+)", (SOURCE / "CMakeLists.txt").read_text())[1] + "-1~ubuntu24.04"
+    version = re.search(r"set\(KACHEL_VERSION (\S+)\)", (SOURCE / "CMakeLists.txt").read_text())[1].replace("-", "~") + "-1~ubuntu24.04"
     control = ROOT / "DEBIAN"
     control.mkdir()
     size = int(output("du", "-sk", ROOT).split()[0])

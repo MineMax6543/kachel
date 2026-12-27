@@ -12,6 +12,7 @@ set(CPACK_PACKAGE_CONTACT "MineMax6543 <MineMax6543@users.noreply.github.com>")
 set(CPACK_PACKAGE_HOMEPAGE_URL https://github.com/MineMax6543/kachel)
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "App for the Stream Deck that runs Stream Deck plugins")
 set(CPACK_PACKAGE_DESCRIPTION "Kachel sets up the keys of a Stream Deck: starts apps, sends hotkeys, controls sound and media, shows how busy the computer is, and runs plugins made for the Stream Deck.")
+string(REPLACE "-" "~" CPACK_PACKAGE_VERSION "${KACHEL_VERSION}") # sorts before the finished one
 set(CPACK_PACKAGE_RELEASE 1)
 set(CPACK_PACKAGING_INSTALL_PREFIX /usr)
 set(CPACK_STRIP_FILES ON)

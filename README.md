@@ -23,14 +23,13 @@
 
 ## Install
 
-On Arch Linux and CachyOS:
-
-1. Get the source: `git clone https://github.com/MineMax6543/kachel.git`
-2. Build and install it: `cd kachel/packaging && makepkg -si`
+1. Get the file for your system from the [releases](https://github.com/MineMax6543/kachel/releases). There are packages for
+   Arch Linux and CachyOS, Debian, Ubuntu, Linux Mint, Fedora and openSUSE.
+2. [Install it](docs/distributions.md#install).
 3. Start **Kachel** from the application menu.
 
-On Debian 13, Ubuntu, Linux Mint, Fedora and openSUSE:
-[make a package with one command](docs/distributions.md#install).
+**On Windows and macOS,** Kachel is new: it starts, but nobody has tried it there with a real deck yet.
+The files are in the same place. [How far it is](docs/porting.md)
 
 **On GNOME,** log out and in again, then press **Settings → General → Turn On the GNOME Extension**.
 Without it, everything works except what needs to know your windows.

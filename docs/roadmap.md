@@ -4,7 +4,7 @@ What may come next, in the planned order. There are no dates, and the order can 
 
 ## Now
 
-- [ ] **Windows and macOS.** The core is ready for them, the app has yet to run there. See [how far it is](porting.md).
+- [ ] **Windows and macOS.** Kachel starts there. It has yet to be tried with a real deck, and some actions are missing. See [how far it is](porting.md).
 - [ ] **More deck apps:** files in a folder.
 - [ ] **Import Key Logic** from Elgato's profiles.
 
@@ -14,7 +14,7 @@ What may come next, in the planned order. There are no dates, and the order can 
 - [ ] **A deck on the screen with keys of its own,** for people without a Stream Deck.
 - [ ] **Windows plugins through Wine.**
 - [ ] **Find and update plugins** inside Kachel.
-- [ ] **Finished downloads** of the packages, and the AUR.
+- [ ] **The AUR** and other places that keep packages up to date.
 - [ ] **Translations** of the window.
 
 ## Not planned
@@ -38,4 +38,5 @@ What may come next, in the planned order. There are no dates, and the order can 
 - [x] Sounds, a picture behind all keys, the deck on the screen
 - [x] Deck apps: task manager, mixer, windows
 - [x] GNOME, X11, and packages for Debian, Ubuntu, Fedora and openSUSE
+- [x] Finished downloads for Linux, Windows and macOS
 - [x] Deck apps in plugins, with a [standard](deck-apps.md) that others can use

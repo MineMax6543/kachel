@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 cmake_minimum_required(VERSION 3.22)
-project(kachel VERSION 0.1.0 LANGUAGES C CXX)
+# The packages and releases take it from here. packaging/PKGBUILD has its own.
+set(KACHEL_VERSION 0.1.0-alpha.1)
+string(REGEX MATCH "^[0-9.]+" version_number "${KACHEL_VERSION}")
+project(kachel VERSION ${version_number} LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

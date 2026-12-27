@@ -1,4 +1,4 @@
-# Builds Kachel for Windows and macOS, tests it and starts it once. Nothing is published: the
+# Builds Kachel for Windows and macOS, tests it and starts it once. Nothing is published here: the
 # installer, the disk image and pictures of the app are attached to the run.
 name: Windows and macOS
 
@@ -7,6 +7,7 @@ on:
     branches: [main, port]
     paths: [src/**, rust/**, data/**, tests/**, packaging/craft/**, CMakeLists.txt, .github/workflows/port.yml, .github/report.py, .github/start.sh]
   workflow_dispatch:
+  workflow_call: # by release.yml
 
 permissions:
   contents: read
@@ -101,6 +102,7 @@ jobs:
             python src/.github/report.py error "What failed" short.log 150
           fi
       - name: Start it
+        id: built
         continue-on-error: true
         run: |
           app=$(find . \( -name kachel.exe -o -path '*/kachel.app/Contents/MacOS/kachel' \) -not -path '*/build/*' -not -path '*/work/*' | head -1)
@@ -117,6 +119,7 @@ jobs:
           ls -l result > step.log
           python src/.github/report.py notice Files step.log
       - name: Start it from its package
+        id: packaged
         continue-on-error: true
         run: |
           if [ "$RUNNER_OS" = Windows ]; then
@@ -127,9 +130,14 @@ jobs:
               if [ -n "$app" ]; then break; fi
               sleep 10
             done
+            ls "$(dirname "${app:-.}")" | grep -iE "vcruntime|msvcp" > runtime.log || true
+            python src/.github/report.py notice "Runtime that comes with it" runtime.log
+            grep -qi vcruntime140.dll runtime.log && grep -qi msvcp140.dll runtime.log || { echo "::error::It needs a runtime that most computers do not have."; exit 1; }
             src/.github/start.sh Packaged "${app:-not-installed}"
           else
             hdiutil attach -nobrowse -mountpoint "$PWD/dmg" result/*.dmg
+            codesign --verify --deep --strict --verbose=2 dmg/kachel.app > sign.log 2>&1 ||
+              { python src/.github/report.py error "Signature" sign.log 30; exit 1; }
             src/.github/start.sh Packaged "$PWD/dmg/kachel.app/Contents/MacOS/kachel"
           fi
       - name: Logs
@@ -143,3 +151,7 @@ jobs:
           name: kachel-${{ matrix.target }}
           path: result/
           retention-days: 7
+      - name: Did all of it work?
+        run: |
+          echo "Tests: ${{ steps.test.outcome }}, built: ${{ steps.built.outcome }}, packaged: ${{ steps.packaged.outcome }}"
+          [ "${{ steps.test.outcome }}${{ steps.built.outcome }}${{ steps.packaged.outcome }}" = successsuccesssuccess ]

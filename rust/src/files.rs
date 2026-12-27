@@ -99,7 +99,9 @@ fn is_program(file: &Path) -> bool {
 pub fn find_program(name: &str) -> Option<PathBuf> {
     let folders = std::env::var_os("PATH")?;
     let name = format!("{name}{}", std::env::consts::EXE_SUFFIX);
-    std::env::split_paths(&folders).map(|folder| folder.join(&name)).find(|file| is_program(file))
+    // Apps that are not started from a terminal do not hear about these on macOS.
+    let more: &[&str] = if cfg!(target_os = "macos") { &["/opt/homebrew/bin", "/usr/local/bin"] } else { &[] };
+    std::env::split_paths(&folders).chain(more.iter().map(PathBuf::from)).map(|folder| folder.join(&name)).find(|file| is_program(file))
 }
 
 pub fn has_suffix(path: &str, suffixes: &[&str]) -> bool {

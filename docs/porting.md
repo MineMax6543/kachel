@@ -1,6 +1,6 @@
 # Windows and macOS
 
-Kachel starts on Windows and on Macs with Apple chips, but nobody has used it there with a real deck yet, and there are no releases. This page tells people who want to help how far the port is.
+Kachel starts on Windows and on Macs with Apple chips, but nobody has used it there with a real deck yet, so the files in the [releases](https://github.com/MineMax6543/kachel/releases) are for trying it. This page tells people who want to help how far the port is.
 
 | Part | Linux | Windows | macOS |
 |---|---|---|---|
@@ -9,10 +9,10 @@ Kachel starts on Windows and on Macs with Apple chips, but nobody has used it th
 | Window, simulated deck, Node.js and HTML plugins | ✅ | ✅ on GitHub's Windows, also from the installer | ✅ on GitHub's Mac, also from the disk image |
 | Open files and websites, run commands, sounds, timers, multi-actions | ✅ | 🔨 builds, not tried | 🔨 built, not tried |
 | Start at login | ✅ | 🔨 not tried | 🔨 not tried |
-| Hotkeys, typing text, starting apps | ✅ | 🔨 keys and list of apps pass tests | 🔨 keys and list of apps pass tests |
-| Volume, mixer and media keys | ✅ | 🔨 written, not tried | 🔨 written, not tried; not for single apps |
+| Hotkeys, typing text, starting apps | ✅ | ✅ in tests | ✅ in tests |
+| Volume, mixer and media keys | ✅ | 🔨 written, not tried | ✅ volume in tests; not for single apps |
 | What is playing | ✅ | ❌ | ❌ |
-| Profiles that follow the app, screensaver after a while | ✅ | 🔨 written, not tried | 🔨 written, not tried |
+| Profiles that follow the app, screensaver after a while | ✅ | 🔨 knows the app in tests | 🔨 written, not tried |
 | Task manager and windows on the deck | ✅ | ❌ | ❌ |
 
 What a system cannot do is missing from the list of actions there.
@@ -37,6 +37,7 @@ build-portable/bin/kachel --virtual-deck
 - `packaging/icons.py` makes the app icons for both systems from `data/kachel.svg`.
 - `rust/src/system/` has one small file per system for USB, for plugin programs and for waking up the window.
 - `packaging/craft/` tells KDE's build tool [Craft](https://develop.kde.org/docs/getting-started/building/craft/) how to build the app. It gets Qt and the KDE libraries ready-made.
+- `.github/workflows/release.yml` does the same for a release, together with the packages for Linux.
 - `.github/workflows/port.yml` builds, tests and starts the app on Windows and macOS for every push to `main` or `port` that changes the code. Installers and a picture of the window are attached to each run.
 
 Plugins see `windows` or `mac` as their platform and get the program for that system from `CodePath`, `CodePathWin` or `CodePathMac`.

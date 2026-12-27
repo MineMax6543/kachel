@@ -2,7 +2,18 @@
 
 ## Install
 
-There are no finished downloads yet. One command makes the package for your system:
+Get the file for your system from the [releases](https://github.com/MineMax6543/kachel/releases) and open a terminal where it is:
+
+| System | Command |
+|---|---|
+| Arch Linux, CachyOS, Manjaro | `sudo pacman -U ./kachel-*-arch-x86_64.pkg.tar.zst` |
+| Debian 13, Ubuntu 26.04, Ubuntu 24.04, Linux Mint 22 | `sudo apt install ./kachel-*.deb` |
+| Fedora 44 | `sudo dnf install ./kachel-*.rpm` |
+| openSUSE Tumbleweed | `sudo zypper install --allow-unsigned-rpm ./kachel-*.rpm` |
+
+## Make the package yourself
+
+`sudo packaging/dependencies.sh` installs what is needed for it on Debian, Ubuntu, Fedora and openSUSE. Then one command makes the package for your system:
 
 | System | Command | Then install |
 |---|---|---|
@@ -13,6 +24,8 @@ There are no finished downloads yet. One command makes the package for your syst
 | Ubuntu 24.04 and systems based on it, such as Linux Mint 22 | `packaging/bundle.py`, **on Debian 13** | `sudo apt install ./kachel_*ubuntu24.04_amd64.deb` |
 
 Ubuntu 24.04 has a Qt and a Node.js that are too old. Its package brings both along, which makes it about 200 MB in size.
+
+`.github/workflows/release.yml` does all of this for the releases, and tries each package on a fresh system.
 
 Debian 12, Ubuntu 22.04 and older are not supported.
 
