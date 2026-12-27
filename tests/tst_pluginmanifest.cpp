@@ -24,8 +24,16 @@ private Q_SLOTS:
         QTest::newRow("garbage") << QByteArray("{\"Name\":") << Error::Invalid;
         QTest::newRow("array") << QByteArray("[]") << Error::Invalid;
         QTest::newRow("no actions") << QByteArray(R"({"Name":"x","CodePath":"a.js"})") << Error::Invalid;
+#ifdef Q_OS_WIN
+        QTest::newRow("exe") << manifest(R"("CodePath":"plugin.exe")") << Error::None;
+#else
         QTest::newRow("exe") << manifest(R"("CodePath":"plugin.exe")") << Error::WindowsOnly;
+#endif
+#ifdef Q_OS_LINUX
         QTest::newRow("exe and mac") << manifest(R"("CodePathWin":"p.exe","CodePathMac":"p")") << Error::WindowsOnly;
+#else
+        QTest::newRow("exe and mac") << manifest(R"("CodePathWin":"p.exe","CodePathMac":"p")") << Error::None;
+#endif
         QTest::newRow("no code") << manifest(R"("Version":"1")") << Error::WindowsOnly;
         QTest::newRow("byte order mark") << "\xef\xbb\xbf" + manifest(R"("CodePath":"a.js")") << Error::None;
     }
@@ -44,8 +52,14 @@ private Q_SLOTS:
         QTest::addColumn<QString>("path");
         QTest::newRow("node") << QByteArray(R"("CodePath":"bin/plugin.js")") << Kind::Node << QStringLiteral("bin/plugin.js");
         QTest::newRow("html") << QByteArray(R"("CodePath":"plugin.html")") << Kind::Html << QStringLiteral("plugin.html");
+#ifdef Q_OS_WIN
+        QTest::newRow("exe") << QByteArray(R"("CodePath":"a.exe","CodePathMac":"a.mjs")") << Kind::Native << QStringLiteral("a.exe");
+#else
         QTest::newRow("script beside exe") << QByteArray(R"("CodePath":"a.exe","CodePathMac":"a.mjs")") << Kind::Node << QStringLiteral("a.mjs");
+#endif
+#ifdef Q_OS_LINUX
         QTest::newRow("linux wins") << QByteArray(R"("CodePath":"a.exe","CodePathLin":"bin/a")") << Kind::Native << QStringLiteral("bin/a");
+#endif
     }
 
     void kinds()

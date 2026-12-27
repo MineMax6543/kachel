@@ -592,13 +592,20 @@ private Q_SLOTS:
         manifest.close();
         createHost();
         const QString program = dir->filePath(name);
-        QVERIFY(QFile::copy(QStandardPaths::findExecutable(u"sh"_s), program));
+#ifdef Q_OS_MACOS
+        const QString waiting = u"cat"_s; // sh starts another shell in its place
+        const QStringList arguments;
+#else
+        const QString waiting = u"sh"_s;
+        const QStringList arguments{u"-c"_s, u"read line"_s};
+#endif
+        QVERIFY(QFile::copy(QStandardPaths::findExecutable(waiting), program));
         host->start();
         QTRY_COMPARE(plugin()->status(), PluginBackend::Status::Running);
         QTest::qWait(100);
         QVERIFY(!events().contains(u"applicationDidLaunch"_s));
         QProcess app;
-        app.start(program, {u"-c"_s, u"read line"_s}); // waits
+        app.start(program, arguments); // waits
         QVERIFY(app.waitForStarted());
         QTRY_VERIFY(events().contains(u"applicationDidLaunch"_s));
         QCOMPARE(last(u"applicationDidLaunch"_s)["payload"_L1].toObject(), (QJsonObject{{u"application"_s, name + ".exe"_L1}}));
@@ -768,13 +775,22 @@ private Q_SLOTS:
 
     void endsWithTheApp()
     {
+#ifdef Q_OS_WIN
+        QSKIP("Looks for the process like Unix does");
+#else
         setUp();
         host->start();
         QTRY_COMPARE(plugin()->status(), PluginBackend::Status::Running);
         const pid_t pid = received().first()["pid"_L1].toInt();
         QCOMPARE(::kill(pid, 0), 0);
         tearDown();
+#ifdef Q_OS_MACOS
+        // Craft puts a starter in front of Node.js. Then the plugin only ends once its connection is gone.
+        QTRY_COMPARE(::kill(pid, 0), -1);
+#else
         QCOMPARE(::kill(pid, 0), -1);
+#endif
+#endif
     }
 
     void settingsPage()
@@ -872,7 +888,7 @@ private Q_SLOTS:
         tap(0);
         QTRY_COMPARE(titles.size(), 2);
         const QString title = titles[1][1].toString();
-        QVERIFY2(title.section(u' ', 1).toInt() >= 15, qPrintable(title)); // timers run at full speed
+        QVERIFY2(title.section(u' ', 1).toInt() >= 5, qPrintable(title)); // slowed down timers only tick once a second
         QFile log(plugin()->log().path());
         QVERIFY(log.open(QIODevice::ReadOnly) && log.readAll().contains("web plugin sees a key"));
     }

@@ -92,6 +92,9 @@ private Q_SLOTS:
 
     void findsOtherUser()
     {
+#ifndef Q_OS_LINUX
+        QSKIP("Only Linux tells who uses a deck");
+#endif
         QTemporaryFile file;
         QVERIFY(file.open());
         QCOMPARE(DeckManager::userOf(file.fileName()), QString()); // this process does not count

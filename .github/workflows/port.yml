@@ -5,7 +5,7 @@ name: Windows and macOS
 on:
   push:
     branches: [main, port]
-    paths: [src/**, rust/**, data/**, tests/**, packaging/craft/**, CMakeLists.txt, .github/workflows/port.yml, .github/report.py]
+    paths: [src/**, rust/**, data/**, tests/**, packaging/craft/**, CMakeLists.txt, .github/workflows/port.yml, .github/report.py, .github/start.sh]
   workflow_dispatch:
 
 permissions:
@@ -94,22 +94,9 @@ jobs:
       - name: Start it
         continue-on-error: true
         run: |
-          mkdir -p result
           app=$(find . \( -name kachel.exe -o -path '*/kachel.app/Contents/MacOS/kachel' \) -not -path '*/build/*' -not -path '*/work/*' | head -1)
           if [ -z "$app" ]; then echo "::error::The app was not installed."; exit 1; fi
-          app="$PWD/$app"
-          echo "Starting $app"
-          export QT_FORCE_STDERR_LOGGING=1
-          "$app" --virtual-deck > result/output.txt 2>&1 &
-          sleep 40
-          if [ "$RUNNER_OS" = Windows ]; then
-            powershell -NoProfile -File src/packaging/craft/screenshot.ps1 "$(cygpath -w "$PWD/result/screen.png")"
-          else
-            screencapture -x result/screen.png
-          fi
-          if kill -0 $!; then echo "::notice title=Start::It still runs after 40 seconds."; else echo "::error title=Start::It has ended."; fi
-          python src/.github/report.py notice App result/output.txt 60
-          kill $!
+          src/.github/start.sh Built "$PWD/$app"
       - name: Package
         run: |
           mkdir -p result
@@ -120,6 +107,16 @@ jobs:
           find "$folder" -maxdepth 2 -type f \( -name '*.exe' -o -name '*.dmg' \) -exec cp {} result/ \;
           ls -l result > step.log
           python src/.github/report.py notice Files step.log
+      - name: Start it from its package
+        continue-on-error: true
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            MSYS_NO_PATHCONV=1 "$(ls "$PWD"/result/*.exe | head -1)" /S '/D=C:\kachel'
+            src/.github/start.sh Packaged /c/kachel/bin/kachel.exe
+          else
+            hdiutil attach -nobrowse -mountpoint "$PWD/dmg" result/*.dmg
+            src/.github/start.sh Packaged "$PWD/dmg/kachel.app/Contents/MacOS/kachel"
+          fi
       - name: Logs
         if: always()
         run: |

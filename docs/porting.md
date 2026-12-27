@@ -6,8 +6,8 @@ Kachel does not run on Windows or macOS yet. This page tells people who want to 
 |---|---|---|---|
 | Core: profiles, plugin server, installer | ✅ | ✅ tests pass | ✅ tests pass on Apple chips |
 | Reaching a deck by USB | ✅ | 🔨 written, never tried with a deck | 🔨 written, never tried with a deck |
-| Window, simulated deck, Node.js and HTML plugins | ✅ | 🔨 not built yet | 🔨 not built yet |
-| Open files and websites, run commands, sounds, timers, multi-actions | ✅ | 🔨 not built yet | 🔨 not built yet |
+| Window, simulated deck, Node.js and HTML plugins | ✅ | 🔨 not built yet | 🔨 built, plugins work in tests, the window does not load yet |
+| Open files and websites, run commands, sounds, timers, multi-actions | ✅ | 🔨 not built yet | 🔨 built, not tried |
 | Start at login | ✅ | 🔨 not tried | 🔨 not tried |
 | Hotkeys, typing text, starting apps, volume, media | ✅ | ❌ | ❌ |
 | Profiles that follow the app, screensaver after a while | ✅ | ❌ | ❌ |

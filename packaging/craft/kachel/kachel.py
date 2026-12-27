@@ -31,6 +31,7 @@ class subinfo(info.infoclass):
             "tier2/kstatusnotifieritem",
             "tier3/kconfigwidgets",
             "tier3/kiconthemes",
+            "tier3/kdeclarative",
             "tier3/kio",
             "tier3/kservice",
             "tier3/qqc2-desktop-style",
