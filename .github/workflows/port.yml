@@ -4,7 +4,7 @@ name: Windows and macOS
 
 on:
   push:
-    branches: [main]
+    branches: [main, port]
     paths: [src/**, rust/**, data/**, tests/**, packaging/craft/**, CMakeLists.txt, .github/workflows/port.yml]
   workflow_dispatch:
 
@@ -71,12 +71,24 @@ jobs:
           ./craft.sh --setup
           ./craft.sh -c -i --options virtual.ignored=True --update craft
       - name: Get the libraries
-        run: ./craft.sh -c --install-deps kachel
+        run: |
+          ./craft.sh -c --install-deps kachel 2>&1 | tee step.log ||
+            { python src/packaging/craft/report.py error Libraries step.log 120; exit 1; }
       - name: Build
-        run: ./craft.sh -c --no-cache --options "kachel.srcDir=$PWD/src" --options kachel.buildTests=True kachel
+        run: |
+          ./craft.sh -c --no-cache --options "kachel.srcDir=$PWD/src" --options kachel.buildTests=True kachel 2>&1 | tee step.log || {
+            grep -nE "error|Error|undefined|unresolved" -A3 step.log | head -120 > errors.log || true
+            python src/packaging/craft/report.py error Errors errors.log 120
+            python src/packaging/craft/report.py error Build step.log 40
+            exit 1
+          }
       - name: Test
         continue-on-error: true # not all tests know these systems yet
-        run: ./craft.sh -c --no-cache --options "kachel.srcDir=$PWD/src" --options kachel.buildTests=True --test kachel
+        run: |
+          result=0
+          ./craft.sh -c --no-cache --options "kachel.srcDir=$PWD/src" --options kachel.buildTests=True --test kachel 2>&1 | tee step.log || result=1
+          python src/packaging/craft/report.py notice Tests step.log 100
+          exit $result
       - name: Start it
         continue-on-error: true
         run: |
@@ -93,17 +105,19 @@ jobs:
           else
             screencapture -x result/screen.png
           fi
-          kill -0 $! && echo "It still runs."
-          cat result/output.txt
+          if kill -0 $!; then echo "::notice title=Start::It still runs after 40 seconds."; else echo "::error title=Start::It has ended."; fi
+          python src/packaging/craft/report.py notice App result/output.txt 60
           kill $!
       - name: Package
-        if: success() || failure()
         run: |
           mkdir -p result
           if [ "$RUNNER_OS" = Windows ]; then ./craft.sh -c -i --update nsis; fi
-          ./craft.sh -c --no-cache --package --options "kachel.srcDir=$PWD/src" kachel
+          ./craft.sh -c --no-cache --package --options "kachel.srcDir=$PWD/src" kachel 2>&1 | tee step.log ||
+            { python src/packaging/craft/report.py error Package step.log 80; exit 1; }
           folder=$(./craft.sh -c -q --get "packageDestinationDir()" virtual/base | tail -1 | tr -d '\r')
           find "$folder" -maxdepth 2 -type f \( -name '*.exe' -o -name '*.dmg' \) -exec cp {} result/ \;
+          ls -l result > step.log
+          python src/packaging/craft/report.py notice Files step.log
       - name: Logs
         if: always()
         run: |
