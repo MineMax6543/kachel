@@ -1,15 +1,15 @@
 # Windows and macOS
 
-Kachel does not run on Windows or macOS yet. This page tells people who want to help how far the port is.
+Kachel starts on Windows and on Macs with Apple chips, but nobody has used it there with a real deck yet, and there are no releases. This page tells people who want to help how far the port is.
 
 | Part | Linux | Windows | macOS |
 |---|---|---|---|
 | Core: profiles, plugin server, installer | ✅ | ✅ tests pass | ✅ tests pass on Apple chips |
 | Reaching a deck by USB | ✅ | 🔨 written, never tried with a deck | 🔨 written, never tried with a deck |
-| Window, simulated deck, Node.js and HTML plugins | ✅ | ✅ works on GitHub's Windows, not yet tried from the installer | ✅ works on GitHub's Mac, also from the disk image |
+| Window, simulated deck, Node.js and HTML plugins | ✅ | ✅ on GitHub's Windows, also from the installer | ✅ on GitHub's Mac, also from the disk image |
 | Open files and websites, run commands, sounds, timers, multi-actions | ✅ | 🔨 builds, not tried | 🔨 built, not tried |
 | Start at login | ✅ | 🔨 not tried | 🔨 not tried |
-| Hotkeys, typing text, starting apps | ✅ | 🔨 written, not tried | 🔨 written, not tried |
+| Hotkeys, typing text, starting apps | ✅ | 🔨 keys and list of apps pass tests | 🔨 keys and list of apps pass tests |
 | Volume, mixer and media keys | ✅ | 🔨 written, not tried | 🔨 written, not tried; not for single apps |
 | What is playing | ✅ | ❌ | ❌ |
 | Profiles that follow the app, screensaver after a while | ✅ | 🔨 written, not tried | 🔨 written, not tried |

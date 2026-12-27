@@ -114,7 +114,8 @@ private Q_SLOTS:
     {
         const QList<InstalledApps::Info> all = InstalledApps::all();
         QVERIFY(!all.isEmpty());
-        for (const InstalledApps::Info &app : all.first(std::min<qsizetype>(all.size(), 200))) {
+        qInfo() << all.size() << "apps, such as";
+        for (const InstalledApps::Info &app : all.first(std::min<qsizetype>(all.size(), 5))) {
             qInfo().noquote() << app.id << "=" << app.name;
         }
         const auto withPicture = std::ranges::count_if(all.first(std::min<qsizetype>(all.size(), 10)), [](const InstalledApps::Info &app) {

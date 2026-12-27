@@ -16,6 +16,8 @@
 #include <shobjidl.h>
 #include <wrl/client.h>
 
+#include <algorithm>
+
 using Microsoft::WRL::ComPtr;
 using namespace Qt::StringLiterals;
 
@@ -74,6 +76,17 @@ QString programOf(IShellItem *item)
     return path;
 }
 
+/** The start menu also has websites, instructions and programs that remove others. */
+bool isApp(const InstalledApps::Info &app)
+{
+    static const QStringList documents{u".url"_s, u".txt"_s, u".chm"_s, u".htm"_s, u".html"_s, u".pdf"_s, u".rtf"_s};
+    const bool document = std::ranges::any_of(documents, [&app](const QString &end) {
+        return app.id.endsWith(end, Qt::CaseInsensitive);
+    });
+    return !app.id.isEmpty() && !app.name.isEmpty() && !document && !app.id.startsWith("http"_L1) && !app.id.contains("\\unins"_L1, Qt::CaseInsensitive)
+        && !app.name.startsWith("Uninstall "_L1);
+}
+
 std::wstring address(const QString &id)
 {
     return ("shell:AppsFolder\\"_L1 + id).toStdWString();
@@ -94,8 +107,7 @@ QList<InstalledApps::Info> SystemApps::all()
     ComPtr<IShellItem> item;
     while (items->Next(1, item.ReleaseAndGetAddressOf(), nullptr) == S_OK) {
         const InstalledApps::Info app{nameOf(item.Get(), SIGDN_PARENTRELATIVEPARSING), nameOf(item.Get(), SIGDN_NORMALDISPLAY), {}};
-        // The start menu also has links to websites.
-        if (!app.id.isEmpty() && !app.name.isEmpty() && !app.id.startsWith("http"_L1)) {
+        if (isApp(app)) {
             apps.append(app);
             if (const QString program = programOf(item.Get()); !program.isEmpty() && !programs().contains(program)) {
                 programs().insert(program, app.id);
