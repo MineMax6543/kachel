@@ -1,8 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "kde/installedapps.h"
 
+#ifdef KACHEL_LINUX_DESKTOP
 #include <KApplicationTrader>
 #include <KService>
+#else
+#include "portable/systemapps.h"
+
+#include <QCryptographicHash>
+#include <QDesktopServices>
+#include <QHash>
+#include <QSettings>
+#include <QUrl>
+#endif
 
 #include <QCollator>
 #include <QDeadlineTimer>
@@ -42,6 +52,7 @@ QStringList steamValues(const QString &path, const QString &key)
     return values;
 }
 
+#ifdef KACHEL_LINUX_DESKTOP
 /**
  * The desktop files themselves. Older versions of KService know only apps that a menu file lists,
  * and GNOME on Debian and Ubuntu has no such file.
@@ -84,6 +95,28 @@ KService::List query(Filter filter)
     std::ranges::copy_if(desktopFiles(), std::back_inserter(found), filter);
     return found;
 }
+#else
+/** Asked for on every change of a key, so it is not read from the system each time. */
+const QList<InstalledApps::Info> &systemApps()
+{
+    static QList<InstalledApps::Info> apps;
+    static QDeadlineTimer fresh;
+    if (fresh.hasExpired()) {
+        apps = SystemApps::all();
+        fresh.setRemainingTime(60'000);
+    }
+    return apps;
+}
+#endif
+
+QString steamFolder()
+{
+#ifdef Q_OS_WIN
+    return QSettings(uR"(HKEY_CURRENT_USER\Software\Valve\Steam)"_s, QSettings::NativeFormat).value("SteamPath").toString();
+#else
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/Steam"_L1;
+#endif
+}
 
 const QList<InstalledApps::Info> &knownSteamGames()
 {
@@ -91,7 +124,12 @@ const QList<InstalledApps::Info> &knownSteamGames()
     static QList<InstalledApps::Info> games;
     static QDeadlineTimer fresh;
     if (fresh.hasExpired()) {
-        games = InstalledApps::steamGames(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/Steam"_L1);
+        games = InstalledApps::steamGames(steamFolder());
+#ifndef KACHEL_LINUX_DESKTOP
+        for (InstalledApps::Info &game : games) {
+            game.icon = u"tabler-apps"_s; // Steam installs its icons on Linux only
+        }
+#endif
         fresh.setRemainingTime(60'000);
     }
     return games;
@@ -119,6 +157,12 @@ QList<InstalledApps::Info> InstalledApps::steamGames(const QString &steam)
     return games;
 }
 
+#ifdef KACHEL_LINUX_DESKTOP
+bool InstalledApps::isSupported()
+{
+    return true;
+}
+
 KService::Ptr InstalledApps::service(const QString &id)
 {
     if (const KService::Ptr service = KService::serviceByDesktopName(id); service || !KService::allServices().isEmpty()) {
@@ -129,9 +173,50 @@ KService::Ptr InstalledApps::service(const QString &id)
     });
     return found == desktopFiles().end() ? KService::Ptr() : *found;
 }
+#else
+bool InstalledApps::isSupported()
+{
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+    return true;
+#else
+    return false;
+#endif
+}
+
+QString InstalledApps::keepIcon(const QString &id, const QImage &image)
+{
+    const QString folder = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + "/kachel/apps/"_L1;
+    const QString file = folder + QString::fromLatin1(QCryptographicHash::hash(id.toUtf8(), QCryptographicHash::Sha1).toHex()) + ".png"_L1;
+    return !image.isNull() && QDir().mkpath(folder) && image.save(file) ? file : QString();
+}
+
+bool InstalledApps::start(const QString &id)
+{
+    if (id.startsWith("steam_app_"_L1)) {
+        return QDesktopServices::openUrl(QUrl("steam://rungameid/"_L1 + id.sliced(10)));
+    }
+    return !id.isEmpty() && SystemApps::start(id);
+}
+#endif
+
+QString InstalledApps::icon(const Info &app)
+{
+#ifndef KACHEL_LINUX_DESKTOP
+    if (app.icon.isEmpty()) {
+        static QHash<QString, QString> known;
+        auto icon = known.find(app.id);
+        if (icon == known.end()) {
+            icon = known.insert(app.id, SystemApps::icon(app.id));
+        }
+        return icon->isEmpty() ? u"tabler-apps"_s : *icon;
+    }
+#endif
+    return app.icon;
+}
 
 QList<InstalledApps::Info> InstalledApps::all()
 {
+#ifdef KACHEL_LINUX_DESKTOP
     QList<Info> apps;
     const KService::List services = query([](const KService::Ptr &service) {
         return !service->noDisplay() && service->isApplication();
@@ -139,6 +224,9 @@ QList<InstalledApps::Info> InstalledApps::all()
     for (const KService::Ptr &service : services) {
         apps.append({service->desktopEntryName(), service->name(), service->icon()});
     }
+#else
+    QList<Info> apps = systemApps();
+#endif
     // Steam can put its games into the start menu itself.
     QSet<QString> names;
     for (const Info &app : std::as_const(apps)) {
@@ -161,8 +249,13 @@ InstalledApps::Info InstalledApps::find(const QString &id)
     if (game != knownSteamGames().end()) {
         return *game;
     }
+#ifdef KACHEL_LINUX_DESKTOP
     const KService::Ptr service = InstalledApps::service(id);
     return service ? Info{service->desktopEntryName(), service->name(), service->icon()} : Info{id, id, u"application-x-executable"_s};
+#else
+    const auto app = std::ranges::find(systemApps(), id, &Info::id);
+    return app == systemApps().end() ? Info{id, id, u"tabler-apps"_s} : Info{id, app->name, icon(*app)};
+#endif
 }
 
 QStringList InstalledApps::idsForWindow(const QString &appId, const QString &windowClass)
@@ -174,6 +267,7 @@ QStringList InstalledApps::idsForWindow(const QString &appId, const QString &win
     if (!windowClass.isEmpty()) {
         ids.append(windowClass);
         ids.append(windowClass.toLower()); // X11 apps like to start it with a capital
+#ifdef KACHEL_LINUX_DESKTOP
         const QString game = windowClass.startsWith("steam_app_"_L1) ? "rungameid/"_L1 + windowClass.sliced(10) : QString();
         const KService::List services = query([&](const KService::Ptr &service) {
             return service->property<QString>(u"StartupWMClass"_s).compare(windowClass, Qt::CaseInsensitive) == 0 //
@@ -182,6 +276,7 @@ QStringList InstalledApps::idsForWindow(const QString &appId, const QString &win
         for (const KService::Ptr &service : services) {
             ids.append(service->desktopEntryName());
         }
+#endif
     }
     ids.removeDuplicates();
     return ids;

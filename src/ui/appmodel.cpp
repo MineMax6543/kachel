@@ -28,7 +28,7 @@ QVariant AppModel::data(const QModelIndex &index, int role) const
     case NameRole:
         return app.name;
     case IconRole:
-        return app.icon;
+        return InstalledApps::icon(app);
     default:
         return {};
     }

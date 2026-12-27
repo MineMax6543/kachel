@@ -98,7 +98,18 @@ if(KACHEL_LINUX_DESKTOP)
     # Written in C and not by us
     qt_generate_wayland_protocol_client_sources(kachelkde PRIVATE_CODE FILES ${WaylandProtocols_DATADIR}/staging/ext-idle-notify/ext-idle-notify-v1.xml)
 else()
-    target_sources(kachelkde PRIVATE portable/autostart.cpp portable/keysender.cpp)
+    set(system "")
+    if(WIN32)
+        set(system _win)
+    elseif(APPLE)
+        set(system _mac)
+        target_link_libraries(kachelkde PRIVATE Qt6::Widgets "-framework ApplicationServices" "-framework Carbon")
+    endif()
+    target_sources(kachelkde PRIVATE
+        portable/autostart.cpp
+        portable/keysender${system}.cpp
+        portable/systemapps${system}.cpp portable/systemapps.h
+    )
 endif()
 
 set(qml_files
@@ -208,6 +219,12 @@ if(KACHEL_LINUX_DESKTOP)
 else()
     target_sources(kachel PRIVATE portable/singleinstance.cpp portable/singleinstance.h)
 endif()
+if(WIN32)
+    target_sources(kachel PRIVATE ${PROJECT_SOURCE_DIR}/data/kachel.rc)
+elseif(APPLE)
+    target_sources(kachel PRIVATE ${PROJECT_SOURCE_DIR}/data/kachel.icns)
+    set_source_files_properties(${PROJECT_SOURCE_DIR}/data/kachel.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+endif()
 qt_add_resources(kachel app PREFIX / BASE ../data FILES ../data/kachel.svg)
 target_include_directories(kachel PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 target_link_libraries(kachel PRIVATE
@@ -234,6 +251,7 @@ set_target_properties(kachel PROPERTIES
     WIN32_EXECUTABLE TRUE
     MACOSX_BUNDLE TRUE
     MACOSX_BUNDLE_BUNDLE_NAME Kachel
+    MACOSX_BUNDLE_ICON_FILE kachel.icns
     MACOSX_BUNDLE_GUI_IDENTIFIER org.kachel.kachel
     MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
     MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}

@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Windows and macOS cannot press keys yet.
+// For trying the portable build on Linux, which cannot press keys.
 #include "kde/keysender.h"
 
-KeySender::KeySender(const QString &tokenFile, QObject *parent)
+KeySender::KeySender(const QString &, QObject *parent)
     : QObject(parent)
-    , m_tokenFile(tokenFile)
 {
 }
 
@@ -32,8 +31,4 @@ void KeySender::release(const QList<int> &)
 void KeySender::type(const QString &)
 {
     Q_EMIT refused();
-}
-
-void KeySender::handleClosed()
-{
 }

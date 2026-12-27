@@ -116,7 +116,7 @@ int main(int argc, char **argv)
     KAboutData about(u"kachel"_s,
                      i18nc("@title", "Kachel"),
                      QStringLiteral(KACHEL_VERSION),
-                     i18n("Deck controller for Linux"),
+                     i18n("Deck controller"),
                      KAboutLicense::GPL_V3);
     about.setOrganizationDomain("kachel.org");
     about.setDesktopFileName(u"org.kachel.kachel"_s);

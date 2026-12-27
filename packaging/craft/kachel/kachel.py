@@ -47,6 +47,7 @@ class Package(CMakePackageBase):
 
     def createPackage(self):
         self.defines["shortcuts"] = [{"name": "Kachel", "target": "bin/kachel.exe", "description": self.subinfo.description}]
+        self.defines["icon"] = self.sourceDir() / "data/kachel.ico"
         self.addExecutableFilter(r"(bin|libexec)/(?!(kachel|QtWebEngineProcess)).*")
         if not CraftCore.compiler.platform.isLinux:
             self.ignoredPackages.append("libs/dbus")

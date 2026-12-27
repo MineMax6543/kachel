@@ -6,14 +6,21 @@ Kachel does not run on Windows or macOS yet. This page tells people who want to 
 |---|---|---|---|
 | Core: profiles, plugin server, installer | ✅ | ✅ tests pass | ✅ tests pass on Apple chips |
 | Reaching a deck by USB | ✅ | 🔨 written, never tried with a deck | 🔨 written, never tried with a deck |
-| Window, simulated deck, Node.js and HTML plugins | ✅ | 🔨 not built yet | 🔨 built, plugins work in tests, the window does not load yet |
-| Open files and websites, run commands, sounds, timers, multi-actions | ✅ | 🔨 not built yet | 🔨 built, not tried |
+| Window, simulated deck, Node.js and HTML plugins | ✅ | 🔨 builds, not tested yet | ✅ works on GitHub's Mac, also from the disk image |
+| Open files and websites, run commands, sounds, timers, multi-actions | ✅ | 🔨 builds, not tried | 🔨 built, not tried |
 | Start at login | ✅ | 🔨 not tried | 🔨 not tried |
-| Hotkeys, typing text, starting apps, volume, media | ✅ | ❌ | ❌ |
+| Hotkeys, typing text, starting apps | ✅ | 🔨 written, not tried | 🔨 written, not tried |
+| Volume, media | ✅ | ❌ | ❌ |
 | Profiles that follow the app, screensaver after a while | ✅ | ❌ | ❌ |
 | Task manager, mixer and windows on the deck | ✅ | ❌ | ❌ |
 
 What a system cannot do is missing from the list of actions there.
+
+## Good to know
+
+- macOS throws away the key presses of Kachel until you allow them in System Settings → Privacy & Security → Accessibility. It may ask again after an update, because the builds are not signed by a known developer.
+- `Ctrl` in a hotkey is the command key on macOS, and `Meta` is the control key. A profile from another system does the same there.
+- Windows does not pass on key presses to apps that run as administrator.
 
 ## How it is built
 
@@ -26,6 +33,7 @@ build-portable/bin/kachel --virtual-deck
 ```
 
 - `src/portable/` has the C++ that replaces the Linux parts.
+- `packaging/icons.py` makes the app icons for both systems from `data/kachel.svg`.
 - `rust/src/system/` has one small file per system for USB, for plugin programs and for waking up the window.
 - `packaging/craft/` tells KDE's build tool [Craft](https://develop.kde.org/docs/getting-started/building/craft/) how to build the app. It gets Qt and the KDE libraries ready-made.
 - `.github/workflows/port.yml` builds, tests and starts the app on Windows and macOS for every push to `main` or `port` that changes the code. Installers and a picture of the window are attached to each run.

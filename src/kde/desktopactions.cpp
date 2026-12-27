@@ -101,9 +101,7 @@ QList<ActionDefinition> DesktopActions::actions() const
     ActionDefinition text = define(TypeText, i18n("Type Text"), u"tabler-cursor-text"_s, i18n("Types a text into the app in front"));
     hotkey.visible = hotkeys.visible = text.visible = KeySender::isSupported();
     ActionDefinition launch = define(LaunchApp, i18n("Start App"), u"tabler-apps"_s, i18n("Starts an app or a Steam game"));
-#ifndef KACHEL_LINUX_DESKTOP
-    launch.visible = false; // there is no list of apps yet
-#endif
+    launch.visible = InstalledApps::isSupported();
     return {
         launch,
         define(OpenFile, i18n("Open File or Folder"), u"tabler-file"_s, i18n("Opens a file or folder with its usual app")),
@@ -251,6 +249,7 @@ void DesktopActions::keyDown(const ActionEvent &event)
 
     if (event.action == LaunchApp) {
         const QString app = event.settings["app"_L1].toString();
+#ifdef KACHEL_LINUX_DESKTOP
         if (const KService::Ptr service = InstalledApps::service(app)) {
             start(new KIO::ApplicationLauncherJob(service));
         } else if (app.startsWith("steam_app_"_L1)) {
@@ -258,6 +257,11 @@ void DesktopActions::keyDown(const ActionEvent &event)
         } else {
             alert();
         }
+#else
+        if (!InstalledApps::start(app)) {
+            alert();
+        }
+#endif
     } else if (event.action == OpenFile) {
         const QUrl url = fileUrl(event.settings["path"_L1].toString());
         if (url.isEmpty()) {
