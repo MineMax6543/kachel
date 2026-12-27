@@ -4,7 +4,7 @@ Kachel does not run on Windows or macOS yet. This page tells people who want to 
 
 | Part | Linux | Windows | macOS |
 |---|---|---|---|
-| Core: profiles, plugin server, installer | ✅ | ✅ tested with Wine | 🔨 written, never built |
+| Core: profiles, plugin server, installer | ✅ | ✅ tests pass | ✅ tests pass on Apple chips |
 | Reaching a deck by USB | ✅ | 🔨 written, never tried with a deck | 🔨 written, never tried with a deck |
 | Window, simulated deck, Node.js and HTML plugins | ✅ | 🔨 not built yet | 🔨 not built yet |
 | Open files and websites, run commands, sounds, timers, multi-actions | ✅ | 🔨 not built yet | 🔨 not built yet |
@@ -28,6 +28,6 @@ build-portable/bin/kachel --virtual-deck
 - `src/portable/` has the C++ that replaces the Linux parts.
 - `rust/src/system/` has one small file per system for USB, for plugin programs and for waking up the window.
 - `packaging/craft/` tells KDE's build tool [Craft](https://develop.kde.org/docs/getting-started/building/craft/) how to build the app. It gets Qt and the KDE libraries ready-made.
-- `.github/workflows/port.yml` builds, tests and starts the app on Windows and macOS for every push to `main` that changes the code. Installers and a picture of the window are attached to each run.
+- `.github/workflows/port.yml` builds, tests and starts the app on Windows and macOS for every push to `main` or `port` that changes the code. Installers and a picture of the window are attached to each run.
 
 Plugins see `windows` or `mac` as their platform and get the program for that system from `CodePath`, `CodePathWin` or `CodePathMac`.
