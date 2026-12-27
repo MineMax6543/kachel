@@ -2,9 +2,8 @@
 //! Looks into *.kachelPlugin and *.streamDeckPlugin files and unpacks them.
 
 use std::collections::HashMap;
-use std::fs::{self, File, Permissions};
+use std::fs::{self, File};
 use std::io;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use crate::archive::{self, Problem};
@@ -13,6 +12,7 @@ use crate::ffi::ManifestError;
 pub use crate::ffi::{Package, PackageError};
 use crate::files;
 use crate::manifest;
+use crate::system;
 
 /// Plugins with deck apps must have this name, because Elgato's app would take the other one.
 const OWN_SUFFIX: &str = ".kachelPlugin";
@@ -44,8 +44,8 @@ pub fn inspect(file: &str) -> Package {
             text.extend(archive::read_up_to(content, MAX_MANIFEST_SIZE)?);
         }
         if files::has_suffix(&path, &[".exe", ".dll", ".dylib", ".node"]) {
-            *if beginning.starts_with(b"\x7fELF") { &mut native } else { &mut foreign } = true;
-        } else if files::has_suffix(&path, &[".so"]) {
+            *if system::CURRENT.runs(&beginning) { &mut native } else { &mut foreign } = true;
+        } else if cfg!(target_os = "linux") && files::has_suffix(&path, &[".so"]) {
             native = true;
         }
         beginnings.insert(path, beginning);
@@ -119,8 +119,7 @@ pub fn install(file: &str, uuid: &str, plugins: &Path) -> Result<PathBuf, String
         let mut out = write().map_err(|error| Problem::Stopped(format!("Cannot write {}: {error}", target.display())))?;
         io::copy(content, &mut out)?;
         if entry.executable {
-            let mode = out.metadata()?.permissions().mode();
-            out.set_permissions(Permissions::from_mode(mode | 0o100))?;
+            files::make_executable(&out)?;
         }
         Ok(())
     })

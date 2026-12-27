@@ -1,37 +1,45 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "actions/deckactions.h"
 #include "actions/multiactions.h"
-#include "app/desktopcolors.h"
 #include "app/mainwindow.h"
 #include "app/screendeck.h"
 #include "core/deckmanager.h"
 #include "device/fakedevice.h"
-#include "kde/activewindow.h"
 #include "kde/desktopactions.h"
-#include "kde/idlewatch.h"
-#include "kde/mediaactions.h"
-#include "kde/pulsemixer.h"
 #include "kde/soundactions.h"
-#include "kde/systemactions.h"
 #include "kde/timeractions.h"
 #include "pluginhost/pluginhost.h"
 #include "ui/app.h"
 #include "ui/desktop.h"
 #include "version.h"
 
+#ifdef KACHEL_LINUX_DESKTOP
+#include "app/desktopcolors.h"
+#include "kde/activewindow.h"
+#include "kde/idlewatch.h"
+#include "kde/mediaactions.h"
+#include "kde/pulsemixer.h"
+#include "kde/systemactions.h"
+
+#include <KDBusService>
+#include <KSignalHandler>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCall>
+
+#include <csignal>
+#else
+#include "portable/singleinstance.h"
+#endif
+
 #include <KAboutData>
 #include <KCrash>
-#include <KDBusService>
 #include <KIconTheme>
 #include <KLocalizedString>
-#include <KSignalHandler>
 #include <KStatusNotifierItem>
 #include <KStyleManager>
 
 #include <QApplication>
-#include <QDBusConnection>
-#include <QDBusMessage>
-#include <QDBusPendingCall>
 #include <QCommandLineParser>
 #include <QMenu>
 #include <QFileInfo>
@@ -39,8 +47,6 @@
 #include <QStandardPaths>
 #include <QtQml/qqmlextensionplugin.h>
 #include <QtWebEngineQuick>
-
-#include <csignal>
 
 Q_IMPORT_QML_PLUGIN(org_kachel_uiPlugin)
 
@@ -55,7 +61,11 @@ PluginHost::Paths pluginPaths()
     };
     return {
         .plugins = below(QStandardPaths::GenericDataLocation, "plugins"_L1),
+#ifdef Q_OS_WIN
+        .settings = below(QStandardPaths::GenericConfigLocation, "plugin-settings"_L1), // the same place as above there
+#else
         .settings = below(QStandardPaths::GenericConfigLocation, "plugins"_L1),
+#endif
         .logs = below(QStandardPaths::GenericStateLocation, "logs"_L1),
         // Next to the app when it runs from its build folder.
         .webHost = QStandardPaths::findExecutable(u"kachel-webplugin"_s, {QCoreApplication::applicationDirPath(), QStringLiteral(KACHEL_LIBEXEC_DIR)}),
@@ -63,6 +73,7 @@ PluginHost::Paths pluginPaths()
 }
 }
 
+#ifdef KACHEL_LINUX_DESKTOP
 static void notify(const QString &title, const QString &text)
 {
     QDBusMessage message = QDBusMessage::createMethodCall(u"org.freedesktop.Notifications"_s, u"/org/freedesktop/Notifications"_s, u"org.freedesktop.Notifications"_s, u"Notify"_s);
@@ -85,16 +96,22 @@ static void addOwnFiles()
     }
 }
 
+#endif
+
 int main(int argc, char **argv)
 {
+#ifdef KACHEL_LINUX_DESKTOP
     addOwnFiles();
+#endif
     KIconTheme::initTheme();
     QtWebEngineQuick::initialize(); // only prepares; the browser starts with the first settings page
     QApplication app(argc, argv);
     KLocalizedString::setApplicationDomain("kachel");
     // Other desktops have neither the style of Plasma nor its colors.
     KStyleManager::initStyle();
+#ifdef KACHEL_LINUX_DESKTOP
     const DesktopColors colors;
+#endif
 
     KAboutData about(u"kachel"_s,
                      i18nc("@title", "Kachel"),
@@ -127,19 +144,27 @@ int main(int argc, char **argv)
     about.processCommandLine(&parser);
 
     // A second start only brings up the window of the first.
+#ifdef KACHEL_LINUX_DESKTOP
     KDBusService service(KDBusService::Unique);
-
     PulseMixer mixer;
     Desktop::setMixer(&mixer);
+#else
+    SingleInstance service;
+    if (!service.isFirst()) {
+        return 0;
+    }
+#endif
     ActionRegistry registry;
     auto timers = std::make_unique<TimerActions>();
     TimerActions *const timer = timers.get();
     registry.add(std::make_unique<DeckActions>());
     registry.add(std::make_unique<MultiActions>());
     registry.add(std::make_unique<DesktopActions>(QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + "/kachel/keyboard-permission"_L1));
+#ifdef KACHEL_LINUX_DESKTOP
     registry.add(std::make_unique<MediaActions>(&mixer));
-    registry.add(std::make_unique<SoundActions>());
     registry.add(std::make_unique<SystemActions>());
+#endif
+    registry.add(std::make_unique<SoundActions>());
     registry.add(std::move(timers));
     ProfileStore store(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + u"/kachel"_s);
     // Outlives the decks, so that plugins hear about their keys going away. The actions of
@@ -148,11 +173,6 @@ int main(int argc, char **argv)
     plugins.load();
     DeckManager decks(&store, &registry);
     plugins.setDecks(&decks);
-    QObject::connect(timer, &TimerActions::finished, &decks, [&decks](const QString &context, const QString &name, const QString &device) {
-        if (!decks.isDeleted(context, device)) {
-            notify(i18nc("@title of a notification", "Time Is Up"), name.trimmed().isEmpty() ? i18n("A timer on your deck has ended.") : name.simplified());
-        }
-    });
     if (parser.isSet(virtualDeck)) {
         decks.addVirtualDeck(parser.value(deckModel));
     } else {
@@ -164,7 +184,16 @@ int main(int argc, char **argv)
     App controller(&decks, &registry, &store, &plugins);
     // Next to the app when it runs from its build folder.
     controller.icons()->library()->setFolders(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/kachel/iconpacks"_L1,
-                                              {QCoreApplication::applicationDirPath() + "/iconpacks"_L1, QStringLiteral(KACHEL_DATA_DIR "/iconpacks")});
+                                              {QCoreApplication::applicationDirPath() + "/iconpacks"_L1,
+#ifdef KACHEL_LINUX_DESKTOP
+                                               QStringLiteral(KACHEL_DATA_DIR "/iconpacks")});
+#else
+                                               // The user decides where the app is.
+                                               QCoreApplication::applicationDirPath() + "/data/kachel/iconpacks"_L1,
+                                               QCoreApplication::applicationDirPath() + "/../share/kachel/iconpacks"_L1,
+                                               QCoreApplication::applicationDirPath() + "/../Resources/kachel/iconpacks"_L1});
+#endif
+#ifdef KACHEL_LINUX_DESKTOP
     ActiveWindow activeWindow;
     QObject::connect(&activeWindow, &ActiveWindow::changed, &controller, &App::setActiveApp);
     activeWindow.start();
@@ -172,6 +201,7 @@ int main(int argc, char **argv)
     QObject::connect(&idleWatch, &IdleWatch::awayChanged, &decks, &DeckManager::setAway);
     QObject::connect(&idleWatch, &IdleWatch::lockedChanged, &decks, &DeckManager::setLocked);
     idleWatch.start();
+#endif
     MainWindow window;
     ScreenDeck deckOnScreen;
     QObject::connect(&deckOnScreen, &ScreenDeck::visibleChanged, &controller, [&controller](bool visible) {
@@ -195,7 +225,7 @@ int main(int argc, char **argv)
         }
         return false;
     };
-    QObject::connect(&service, &KDBusService::activateRequested, &window, [&](const QStringList &arguments, const QString &folder) {
+    QObject::connect(&service, &std::remove_reference_t<decltype(service)>::activateRequested, &window, [&](const QStringList &arguments, const QString &folder) {
         QCommandLineParser again;
         again.addOptions({background, virtualDeck, deckModel, screenDeck});
         again.addPositionalArgument(u"address"_s, {});
@@ -208,9 +238,11 @@ int main(int argc, char **argv)
     });
 
     // Quitting properly lets the deck return to its logo instead of showing dead keys.
+#ifdef KACHEL_LINUX_DESKTOP
     KSignalHandler::self()->watchSignal(SIGINT);
     KSignalHandler::self()->watchSignal(SIGTERM);
     QObject::connect(KSignalHandler::self(), &KSignalHandler::signalReceived, &app, &QCoreApplication::quit);
+#endif
 
     auto *menu = new QMenu; // the tray icon takes ownership
     menu->addAction(QIcon::fromTheme(u"tabler-layout-grid"_s), i18nc("@action:inmenu", "Open Kachel"), &window, &MainWindow::show);
@@ -238,6 +270,18 @@ int main(int argc, char **argv)
     tray.setStandardActionsEnabled(false);
     tray.setContextMenu(menu);
     QObject::connect(&tray, &KStatusNotifierItem::activateRequested, &window, &MainWindow::toggle);
+
+    QObject::connect(timer, &TimerActions::finished, &decks, [&](const QString &context, const QString &name, const QString &device) {
+        if (!decks.isDeleted(context, device)) {
+            const QString title = i18nc("@title of a notification", "Time Is Up");
+            const QString text = name.trimmed().isEmpty() ? i18n("A timer on your deck has ended.") : name.simplified();
+#ifdef KACHEL_LINUX_DESKTOP
+            notify(title, text);
+#else
+            tray.showMessage(title, text, u"kachel"_s);
+#endif
+        }
+    });
 
     const bool handled = openAddress(parser.positionalArguments(), QDir::currentPath());
     if (parser.isSet(screenDeck)) {

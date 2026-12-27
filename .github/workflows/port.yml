@@ -1,0 +1,117 @@
+# Builds Kachel for Windows and macOS, tests it and starts it once. Nothing is published: the
+# installer, the disk image and pictures of the app are attached to the run.
+name: Windows and macOS
+
+on:
+  push:
+    branches: [main]
+    paths: [src/**, rust/**, data/**, tests/**, packaging/craft/**, CMakeLists.txt, .github/workflows/port.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: port-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    name: Core (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo test --locked --features svg
+      - name: Tell which libraries of the system it needs
+        run: cargo rustc --locked --release --features svg --lib --crate-type staticlib -- --print native-static-libs
+
+  app:
+    name: App (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: windows-msvc2026_64-cl
+          - os: macos-latest
+            target: macos-arm-clang
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: 1
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: src
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Set up Craft
+        run: |
+          git clone --depth 1 https://invent.kde.org/packaging/craftmaster.git
+          root=$(python -c 'import os; print(os.getcwd().replace(os.sep, "/"))')
+          cat > craft.sh <<END
+          #!/bin/bash
+          exec python "$root/craftmaster/CraftMaster.py" --config "$root/src/packaging/craft/craft.ini" --config-override "$root/own.ini" --target "$TARGET" "\$@"
+          END
+          printf '[GeneralSettings]\nBlueprints/Locations = %s\n' "$root/src/packaging/craft" > own.ini
+          chmod +x craft.sh
+          ./craft.sh --setup
+          ./craft.sh -c -i --options virtual.ignored=True --update craft
+      - name: Get the libraries
+        run: ./craft.sh -c --install-deps kachel
+      - name: Build
+        run: ./craft.sh -c --no-cache --options "kachel.srcDir=$PWD/src" --options kachel.buildTests=True kachel
+      - name: Test
+        continue-on-error: true # not all tests know these systems yet
+        run: ./craft.sh -c --no-cache --options "kachel.srcDir=$PWD/src" --options kachel.buildTests=True --test kachel
+      - name: Start it
+        continue-on-error: true
+        run: |
+          mkdir -p result
+          app=$(find . \( -name kachel.exe -o -path '*/kachel.app/Contents/MacOS/kachel' \) -not -path '*/build/*' -not -path '*/work/*' | head -1)
+          if [ -z "$app" ]; then echo "::error::The app was not installed."; exit 1; fi
+          app="$PWD/$app"
+          echo "Starting $app"
+          export QT_FORCE_STDERR_LOGGING=1
+          "$app" --virtual-deck > result/output.txt 2>&1 &
+          sleep 40
+          if [ "$RUNNER_OS" = Windows ]; then
+            powershell -NoProfile -File src/packaging/craft/screenshot.ps1 "$(cygpath -w "$PWD/result/screen.png")"
+          else
+            screencapture -x result/screen.png
+          fi
+          kill -0 $! && echo "It still runs."
+          cat result/output.txt
+          kill $!
+      - name: Package
+        if: success() || failure()
+        run: |
+          mkdir -p result
+          if [ "$RUNNER_OS" = Windows ]; then ./craft.sh -c -i --update nsis; fi
+          ./craft.sh -c --no-cache --package --options "kachel.srcDir=$PWD/src" kachel
+          folder=$(./craft.sh -c -q --get "packageDestinationDir()" virtual/base | tail -1 | tr -d '\r')
+          find "$folder" -maxdepth 2 -type f \( -name '*.exe' -o -name '*.dmg' \) -exec cp {} result/ \;
+      - name: Logs
+        if: always()
+        run: |
+          mkdir -p result/logs
+          find . -path '*/logs/*' -name '*.log' -size -5M -not -path './result/*' -exec cp {} result/logs/ \; || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: kachel-${{ matrix.target }}
+          path: result/
+          retention-days: 7

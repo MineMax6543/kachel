@@ -16,7 +16,9 @@ set(test_environment
 )
 
 # A bus of their own keeps tests away from the running desktop, such as its media players.
-set(private_bus dbus-run-session --config-file=${CMAKE_CURRENT_SOURCE_DIR}/bus.conf --)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(private_bus dbus-run-session --config-file=${CMAKE_CURRENT_SOURCE_DIR}/bus.conf --)
+endif()
 
 function(kachel_test name)
     add_executable(${name} ${name}.cpp)
@@ -26,8 +28,9 @@ function(kachel_test name)
 endfunction()
 
 add_test(NAME core
-    COMMAND ${CMAKE_COMMAND} -E env CARGO_TARGET_DIR=${CMAKE_BINARY_DIR}/cargo ${CARGO} test --quiet --release --locked
+    COMMAND ${CMAKE_COMMAND} -E env CARGO_TARGET_DIR=${CMAKE_BINARY_DIR}/cargo ${CARGO} test --quiet --release --locked $<$<NOT:$<BOOL:${KACHEL_LINUX_DESKTOP}>>:--features=svg>
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/rust
+    COMMAND_EXPAND_LISTS
 )
 
 kachel_test(tst_pluginmanifest kachelpluginhost)
@@ -38,10 +41,12 @@ kachel_test(tst_imageloader kachelcore)
 kachel_test(tst_deckcontroller kachelactions)
 kachel_test(tst_deckmanager kachelactions)
 add_compile_definitions(DOCS="${PROJECT_SOURCE_DIR}/docs" EXAMPLES="${PROJECT_SOURCE_DIR}/examples" TEST_PLUGINS="${CMAKE_CURRENT_SOURCE_DIR}/plugins" TEST_PACKS="${PROJECT_SOURCE_DIR}/data/iconpacks")
-kachel_test(tst_plugininstaller kachelpluginhost PkgConfig::LibArchive)
 kachel_test(tst_pluginprotocol kachelpluginhost)
-kachel_test(tst_installedapps kachelkde)
-kachel_test(tst_elgatoprofile kachelimport kachelactions kachelkde PkgConfig::LibArchive)
+if(KACHEL_LINUX_DESKTOP)
+    kachel_test(tst_plugininstaller kachelpluginhost PkgConfig::LibArchive)
+    kachel_test(tst_installedapps kachelkde)
+    kachel_test(tst_elgatoprofile kachelimport kachelactions kachelkde PkgConfig::LibArchive)
+endif()
 
 # Talks to stand-ins for desktop services.
 function(kachel_bus_test name)
@@ -50,30 +55,33 @@ function(kachel_bus_test name)
     add_test(NAME ${name} COMMAND ${private_bus} $<TARGET_FILE:${name}>)
     set_tests_properties(${name} PROPERTIES ENVIRONMENT_MODIFICATION "${test_environment}")
 endfunction()
-kachel_bus_test(tst_activewindow kachelkde)
-kachel_bus_test(tst_idlewatch kachelkde)
-kachel_bus_test(tst_windowsapp kachelkde)
-kachel_bus_test(tst_desktopactions kachelkde PkgConfig::Xkbcommon)
-kachel_bus_test(tst_mediaactions kachelkde Qt6::Network)
 kachel_bus_test(tst_timeractions kachelkde)
 
-kachel_bus_test(tst_gnome kachelkde)
-set_property(TEST tst_gnome APPEND PROPERTY ENVIRONMENT_MODIFICATION "XDG_CURRENT_DESKTOP=set:ubuntu:GNOME")
+if(KACHEL_LINUX_DESKTOP)
+    kachel_bus_test(tst_activewindow kachelkde)
+    kachel_bus_test(tst_idlewatch kachelkde)
+    kachel_bus_test(tst_windowsapp kachelkde)
+    kachel_bus_test(tst_desktopactions kachelkde PkgConfig::Xkbcommon)
+    kachel_bus_test(tst_mediaactions kachelkde Qt6::Network)
 
-# On an X server of its own
-add_executable(tst_x11 tst_x11.cpp)
-target_link_libraries(tst_x11 PRIVATE Qt6::Test Qt6::Widgets kachelkde)
-add_test(NAME tst_x11 COMMAND ${private_bus} ${CMAKE_CURRENT_SOURCE_DIR}/xserver.sh $<TARGET_FILE:tst_x11>)
-set_tests_properties(tst_x11 PROPERTIES ENVIRONMENT_MODIFICATION "${test_environment};XDG_CURRENT_DESKTOP=set:Openbox" SKIP_RETURN_CODE 77 TIMEOUT 90)
+    kachel_bus_test(tst_gnome kachelkde)
+    set_property(TEST tst_gnome APPEND PROPERTY ENVIRONMENT_MODIFICATION "XDG_CURRENT_DESKTOP=set:ubuntu:GNOME")
 
-# Nothing of this can be heard.
-foreach(name tst_pulsemixer tst_soundactions)
-    add_executable(${name} ${name}.cpp)
-    target_link_libraries(${name} PRIVATE Qt6::Test kachelkde)
-    add_test(NAME ${name} COMMAND ${private_bus}
-        ${CMAKE_CURRENT_SOURCE_DIR}/soundserver.sh $<TARGET_FILE:${name}>)
-    set_tests_properties(${name} PROPERTIES ENVIRONMENT_MODIFICATION "${test_environment}" SKIP_RETURN_CODE 77 TIMEOUT 40)
-endforeach()
+    # On an X server of its own
+    add_executable(tst_x11 tst_x11.cpp)
+    target_link_libraries(tst_x11 PRIVATE Qt6::Test Qt6::Widgets kachelkde)
+    add_test(NAME tst_x11 COMMAND ${private_bus} ${CMAKE_CURRENT_SOURCE_DIR}/xserver.sh $<TARGET_FILE:tst_x11>)
+    set_tests_properties(tst_x11 PROPERTIES ENVIRONMENT_MODIFICATION "${test_environment};XDG_CURRENT_DESKTOP=set:Openbox" SKIP_RETURN_CODE 77 TIMEOUT 90)
+
+    # Nothing of this can be heard.
+    foreach(name tst_pulsemixer tst_soundactions)
+        add_executable(${name} ${name}.cpp)
+        target_link_libraries(${name} PRIVATE Qt6::Test kachelkde)
+        add_test(NAME ${name} COMMAND ${private_bus}
+            ${CMAKE_CURRENT_SOURCE_DIR}/soundserver.sh $<TARGET_FILE:${name}>)
+        set_tests_properties(${name} PROPERTIES ENVIRONMENT_MODIFICATION "${test_environment}" SKIP_RETURN_CODE 77 TIMEOUT 40)
+    endforeach()
+endif()
 
 # These wait a lot, so every case is a test of its own and they run at the same time.
 function(kachel_split_test name)
@@ -99,6 +107,9 @@ function(kachel_split_test name)
     endforeach()
 endfunction()
 kachel_split_test(tst_pluginhost kachelpluginhost kachelactions Qt6::WebSockets)
-kachel_split_test(tst_systemactions kachelkde Qt6::Qml KF6::I18n KSysGuard::Sensors)
-target_sources(tst_systemactions PRIVATE ${PROJECT_SOURCE_DIR}/src/ui/sensormodel.cpp)
-kachel_split_test(tst_ui kachelactions kachelui kacheluiplugin KF6::I18n KF6::I18nQml Qt6::QuickControls2 Qt6::WebEngineQuick Qt6::Widgets)
+if(KACHEL_LINUX_DESKTOP)
+    kachel_split_test(tst_systemactions kachelkde Qt6::Qml KF6::I18n KSysGuard::Sensors)
+    set_tests_properties(tst_systemactions.programDisk PROPERTIES RUN_SERIAL TRUE) # measures a speed
+    target_sources(tst_systemactions PRIVATE ${PROJECT_SOURCE_DIR}/src/ui/sensormodel.cpp)
+    kachel_split_test(tst_ui kachelactions kachelui kacheluiplugin KF6::I18n KF6::I18nQml Qt6::QuickControls2 Qt6::WebEngineQuick Qt6::Widgets)
+endif()

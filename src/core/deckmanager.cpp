@@ -12,7 +12,9 @@
 
 #include <algorithm>
 #include <chrono>
+#ifdef Q_OS_LINUX
 #include <unistd.h>
+#endif
 
 using namespace Qt::StringLiterals;
 using namespace std::chrono_literals;
@@ -172,12 +174,14 @@ void DeckManager::scan()
         if (std::ranges::find(m_decks, node, &Deck::node) != m_decks.end()) {
             continue;
         }
+#ifdef Q_OS_LINUX
         const QByteArray path = QFile::encodeName(node);
         if (::access(path.constData(), R_OK | W_OK) != 0) {
             problem = Problem::NoAccess;
             detail = node;
             continue;
         }
+#endif
         // Two programs drawing on the same deck would fight over every key.
         if (const QString user = userOf(node); !user.isEmpty()) {
             problem = Problem::InUse;

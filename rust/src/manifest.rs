@@ -11,6 +11,7 @@ use crate::deckapp;
 use crate::files;
 use crate::json::{self, Lenient, Object};
 use crate::model::{Action, State, find_action};
+use crate::system::{self, System};
 
 /// Why a manifest cannot be used, with a technical detail for the log.
 #[derive(Debug)]
@@ -78,7 +79,7 @@ fn parse_action(json: &Value, default_inspector: &str) -> Action {
 
 /// Whether @p path, already cleaned, lies outside of the folder it is relative to.
 pub fn leads_out(path: &str) -> bool {
-    path.starts_with('/') || path.starts_with("..")
+    path.starts_with('/') || path.starts_with("..") || (cfg!(windows) && path.contains(':')) // of a drive
 }
 
 fn with_code_path(mut manifest: Manifest, path: &str) -> Result<Manifest, Problem> {
@@ -102,6 +103,10 @@ fn is_valid_uuid(uuid: &str) -> bool {
 }
 
 pub fn parse(text: &[u8], fallback_uuid: &str) -> Result<Manifest, Problem> {
+    parse_for(system::CURRENT, text, fallback_uuid)
+}
+
+fn parse_for(system: System, text: &[u8], fallback_uuid: &str) -> Result<Manifest, Problem> {
     if text.starts_with(b"ELGATO") {
         return Err(problem(ManifestError::Encrypted, "The manifest is encrypted"));
     }
@@ -146,13 +151,26 @@ pub fn parse(text: &[u8], fallback_uuid: &str) -> Result<Manifest, Problem> {
         return Err(problem(ManifestError::Invalid, "The UUID contains characters that are not allowed"));
     }
 
-    let path = linux_code_path(&root);
+    let own = match system {
+        System::Linux => "CodePathLin",
+        System::Windows => "CodePathWin",
+        System::Mac => "CodePathMac",
+    };
+    let script = |path: &str| files::has_suffix(path, &[".js", ".mjs", ".cjs", ".html", ".htm"]);
+    let path = match system {
+        System::Linux => linux_code_path(&root),
+        _ => {
+            let path = [own, "CodePath"].into_iter().map(|key| root.string(key)).find(|path| !path.is_empty()).unwrap_or_default();
+            let foreign = script(&path) || files::has_suffix(&path, &[".exe"]) != (system == System::Windows);
+            if foreign { String::new() } else { path }
+        }
+    };
     if !path.is_empty() {
         manifest.kind = PluginKind::Native;
         return with_code_path(manifest, &path);
     }
     // The per-system paths may still point at a script that runs anywhere.
-    for key in ["CodePath", "CodePathWin", "CodePathMac"] {
+    for key in [own, "CodePath", "CodePathWin", "CodePathMac"] {
         let path = root.string(key);
         if files::has_suffix(&path, &[".js", ".mjs", ".cjs"]) {
             manifest.kind = PluginKind::Node;
@@ -163,7 +181,7 @@ pub fn parse(text: &[u8], fallback_uuid: &str) -> Result<Manifest, Problem> {
         }
         return with_code_path(manifest, &path);
     }
-    Err(Problem { error: ManifestError::WindowsOnly, detail: "No script or Linux program in CodePath".to_owned(), manifest })
+    Err(Problem { error: ManifestError::WindowsOnly, detail: "No script or program for this system in CodePath".to_owned(), manifest })
 }
 
 /// The programs whose start and end the plugin wants to know. Elgato lists them by system; the
@@ -226,5 +244,29 @@ impl Manifest {
 
     pub fn is_multi_state(&self, action: &str) -> bool {
         self.action(action).is_some_and(|action| action.states.len() > 1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn takes_the_program_for_the_system() {
+        let code = |system, paths: &str| {
+            let text = format!(r#"{{"UUID":"a","Name":"A","Actions":[{{"UUID":"a.b","Name":"B"}}],{paths}}}"#);
+            parse_for(system, text.as_bytes(), "").map(|manifest| manifest.code_path).ok()
+        };
+        let own = r#""CodePath":"p.exe","CodePathMac":"p","CodePathLin":"bin/p""#;
+        let found = [System::Linux, System::Windows, System::Mac].map(|system| code(system, own));
+        assert_eq!(found, [Some("bin/p".into()), Some("p.exe".into()), Some("p".into())]);
+        for system in [System::Linux, System::Windows, System::Mac] {
+            assert_eq!(code(system, r#""CodePath":"a.js""#), Some("a.js".into()));
+            assert_eq!(code(system, r#""CodePathMac":"a.html""#), Some("a.html".into()));
+        }
+        assert_eq!(code(System::Mac, r#""CodePath":"p.exe""#), None);
+        assert_eq!(code(System::Windows, r#""CodePathMac":"p""#), None);
+        assert_eq!(code(System::Windows, r#""CodePathWin":"../p.exe""#), None);
+        assert_eq!(code(System::Windows, r#""CodePath":"a.js","CodePathWin":"p.exe""#), Some("p.exe".into()));
     }
 }

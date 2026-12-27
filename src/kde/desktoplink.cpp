@@ -2,7 +2,9 @@
 #include "kde/desktoplink.h"
 
 #include "kde/gnomelink.h"
+#ifdef KACHEL_LINUX_DESKTOP
 #include "kde/x11link.h"
+#endif
 
 #include <QCoreApplication>
 #include <QGuiApplication>
@@ -29,6 +31,7 @@ DesktopLink *DesktopLink::instance()
     static bool known = false;
     if (!known) {
         known = true;
+#ifdef KACHEL_LINUX_DESKTOP
         if (isX11()) {
             if (auto x11 = std::make_unique<X11Link>(); x11->isConnected() && !x11->isKWin()) {
                 link = x11.release();
@@ -36,6 +39,7 @@ DesktopLink *DesktopLink::instance()
         } else if (isGnome()) {
             link = new GnomeLink;
         }
+#endif
         if (link) {
             link->setParent(qApp);
         }

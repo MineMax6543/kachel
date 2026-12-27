@@ -23,6 +23,9 @@ public:
     explicit KeySender(const QString &tokenFile, QObject *parent = nullptr);
     ~KeySender() override;
 
+    /** Whether this system can do it at all. */
+    static bool isSupported();
+
     /** The X11 names (keysyms) of the first shortcut in @p sequence, modifiers first. Empty if unknown. */
     static QList<int> keysyms(const QKeySequence &sequence);
 
@@ -53,7 +56,9 @@ private:
     void close();
     void request(const QString &method, const QVariantList &arguments, QVariantMap options, const Response &response);
 
+#ifdef KACHEL_LINUX_DESKTOP
     std::unique_ptr<X11Keyboard> m_x11;
+#endif
     const QString m_tokenFile;
     State m_state = State::Closed;
     QDBusObjectPath m_session;

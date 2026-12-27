@@ -151,7 +151,6 @@ mod tests {
     use crate::controller::{Controller, Deck};
     use crate::model::{Instance, ProfileOptions};
     use serde_json::Value;
-    use std::os::unix::fs::PermissionsExt;
 
     const GRID: Grid = Grid { columns: 8, rows: 4, dials: 0 };
 
@@ -216,7 +215,8 @@ mod tests {
         let ids = from.import_profiles(original.clone());
         assert_eq!(ids, [original[0].id.clone(), original[1].id.clone()]);
         from.export_profiles(&ids, &file).unwrap();
-        assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+        #[cfg(unix)]
+        assert_eq!(std::os::unix::fs::PermissionsExt::mode(&fs::metadata(&file).unwrap().permissions()) & 0o777, 0o600);
 
         let store = Store::new(&files::text(there.path()));
         let none = read(&file, GRID, &[], &store).unwrap();

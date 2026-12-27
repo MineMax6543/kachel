@@ -4,7 +4,7 @@
 use std::fs::File;
 use std::io::{self, BufReader, Read};
 
-use crate::files;
+use crate::{files, system};
 
 const MAX_ENTRIES: usize = 100_000;
 const MAX_DEPTH: usize = 64;
@@ -79,7 +79,7 @@ pub fn read(file: &str, max_size: u64, mut visit: impl FnMut(&Entry, &mut dyn Re
         };
         let name = name.replace('\\', "/"); // some programs for Windows write it this way
         let path: Vec<String> = name.split('/').filter(|part| !part.is_empty()).map(str::to_owned).collect();
-        let special = path.iter().any(|part| part == "." || part == ".." || part.contains('\0'));
+        let special = path.iter().any(|part| part == "." || part == ".." || part.contains('\0') || !system::CURRENT.allows(part));
         if name.starts_with('/') || special || path.is_empty() || path.len() > MAX_DEPTH {
             return Err(Problem::Unsafe(format!("Unsafe file name: {name}")));
         }

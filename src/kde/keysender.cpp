@@ -160,6 +160,11 @@ KeySender::KeySender(const QString &tokenFile, QObject *parent)
 {
 }
 
+bool KeySender::isSupported()
+{
+    return true;
+}
+
 KeySender::~KeySender()
 {
     close();

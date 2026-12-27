@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core/imageloader.h"
 
+#include "bridge/bridge.h"
+
 #include <KIconColors>
 #include <KIconEngine>
 #include <KIconLoader>
@@ -13,8 +15,10 @@
 #include <QPainter>
 #include <QUrl>
 
+#ifdef KACHEL_LINUX_DESKTOP
 #include <cairo.h>
 #include <librsvg/rsvg.h>
+#endif
 
 #include <algorithm>
 #include <memory>
@@ -34,6 +38,7 @@ QImage transparent(const QSize &size)
     return image;
 }
 
+#ifdef KACHEL_LINUX_DESKTOP
 QImage renderSvg(const QByteArray &data, const QSize &size)
 {
     const std::unique_ptr<RsvgHandle, decltype(&g_object_unref)> handle(
@@ -50,6 +55,17 @@ QImage renderSvg(const QByteArray &data, const QSize &size)
     cairo_surface_flush(surface.get());
     return ok ? image : QImage();
 }
+#else
+QImage renderSvg(const QByteArray &data, const QSize &size)
+{
+    const rust::Slice<const uint8_t> svg(reinterpret_cast<const uint8_t *>(data.constData()), size_t(data.size()));
+    const rust::Vec<uint8_t> pixels = core::render_svg(svg, uint32_t(size.width()), uint32_t(size.height()));
+    if (pixels.empty()) {
+        return {};
+    }
+    return QImage(pixels.data(), size.width(), size.height(), size.width() * 4, QImage::Format_RGBA8888_Premultiplied).convertToFormat(QImage::Format_ARGB32_Premultiplied);
+}
+#endif
 
 QImage fit(const QImage &source, const QSize &size)
 {

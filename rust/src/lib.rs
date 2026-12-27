@@ -14,10 +14,10 @@ mod color;
 mod controller;
 mod deck;
 mod deckapp;
+mod device;
 mod elgato;
 mod elgato_export;
 mod files;
-mod hidraw;
 mod host;
 mod iconpack;
 mod installer;
@@ -30,7 +30,9 @@ mod model;
 mod process;
 mod server;
 mod store;
-mod wake;
+#[cfg(feature = "svg")]
+mod svg;
+mod system;
 
 use std::io::Write;
 

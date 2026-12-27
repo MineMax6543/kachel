@@ -10,7 +10,7 @@ use std::path::Path;
 
 use crate::archive::{self, Problem};
 use crate::controller::Controller;
-use crate::hidraw::Deck;
+use crate::device::Deck;
 use crate::host::Host;
 use crate::iconpack::{self, IconPack};
 use crate::json;
@@ -19,7 +19,7 @@ use crate::messages::{self, Desktop};
 use crate::model::{Grid, Instance, Page, Profile};
 use crate::server::{Happening, Inbox, Server};
 use crate::store::Store;
-use crate::{bundle, controller, deck, elgato, files, hidraw, installer, process, server};
+use crate::{bundle, controller, deck, device, elgato, files, installer, process, server};
 
 #[cxx::bridge(namespace = "core")]
 pub mod ffi {
@@ -586,6 +586,8 @@ pub mod ffi {
     extern "Rust" {
         // Profiles
         fn create_id() -> String;
+        /// Red, green, blue and opacity (premultiplied) of a picture made to fit, or nothing if it is broken.
+        fn render_svg(svg: &[u8], width: u32, height: u32) -> Vec<u8>;
 
         type Store;
         fn new_store(root: &str) -> Box<Store>;
@@ -715,7 +717,7 @@ pub mod ffi {
         fn open(node: &str) -> Result<Box<Deck>>;
         fn serial(self: &Deck) -> String;
         fn firmware(self: &Deck) -> String;
-        fn descriptor(self: &Deck) -> i32;
+        fn descriptor(self: &Deck) -> i64;
         fn next_event(self: &mut Deck) -> DeckEvent;
         fn deck_model(deck: &Deck) -> DeckModel;
         /// A model by its short name, or one without a name if there is none.
@@ -745,7 +747,7 @@ pub mod ffi {
         type Host;
         fn new_host(paths: HostPaths) -> Result<Box<Host>>;
         fn take_effects(self: &mut Host) -> Vec<HostEffect>;
-        fn descriptor(self: &Host) -> i32;
+        fn descriptor(self: &Host) -> i64;
         fn host_set_desktop(host: &mut Host, language: &str, accent: &str);
         fn set_restart_delays(self: &mut Host, milliseconds: Vec<u64>);
         fn folders(self: &Host) -> Vec<String>;
@@ -794,7 +796,7 @@ pub mod ffi {
         /// The server without a host, for its test.
         type Endpoint;
         fn new_endpoint() -> Result<Box<Endpoint>>;
-        fn descriptor(self: &Endpoint) -> i32;
+        fn descriptor(self: &Endpoint) -> i64;
         fn port(self: &Endpoint) -> u16;
         fn expect(self: &mut Endpoint, id: &str, register_event: &str);
         fn forget(self: &mut Endpoint, id: &str);
@@ -890,6 +892,17 @@ fn profile(data: &ffi::ProfileData) -> Profile {
 }
 
 // Profiles
+
+/// Linux has librsvg for this.
+fn render_svg(svg: &[u8], width: u32, height: u32) -> Vec<u8> {
+    #[cfg(feature = "svg")]
+    return crate::svg::render(svg, width, height).unwrap_or_default();
+    #[cfg(not(feature = "svg"))]
+    {
+        let _ = (svg, width, height);
+        Vec::new()
+    }
+}
 
 fn create_id() -> String {
     crate::model::create_id()
@@ -1046,15 +1059,15 @@ fn model_ids() -> Vec<String> {
 }
 
 fn find_nodes() -> Vec<String> {
-    hidraw::find_nodes()
+    device::find_nodes()
 }
 
 fn user_of(node: &str) -> String {
-    hidraw::user_of(node)
+    device::user_of(node)
 }
 
 fn open(node: &str) -> Result<Box<Deck>, String> {
-    hidraw::open(node)
+    device::open(node)
 }
 
 // Plugins
@@ -1127,7 +1140,7 @@ fn new_endpoint() -> io::Result<Box<Endpoint>> {
 }
 
 impl Endpoint {
-    fn descriptor(&self) -> i32 {
+    fn descriptor(&self) -> i64 {
         self.inbox.descriptor()
     }
     fn port(&self) -> u16 {

@@ -9,6 +9,7 @@
 - [Distributions and desktops](distributions.md)
 - [Reference](reference.md)
 - [Roadmap](roadmap.md)
+- [Windows and macOS](porting.md)
 
 # Plugins and deck apps
 

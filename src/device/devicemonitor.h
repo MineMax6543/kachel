@@ -8,7 +8,10 @@
 struct udev;
 struct udev_monitor;
 
-/** Tells when a USB HID device was plugged in and is ready to use. */
+/**
+ * Tells when a USB HID device was plugged in and is ready to use. Where nothing reports that, it
+ * says so all the time.
+ */
 class DeviceMonitor : public QObject
 {
     Q_OBJECT
@@ -24,6 +27,8 @@ private:
         void operator()(udev *context) const;
         void operator()(udev_monitor *monitor) const;
     };
+#ifdef KACHEL_LINUX_DESKTOP
     std::unique_ptr<udev, Deleter> m_udev;
     std::unique_ptr<udev_monitor, Deleter> m_monitor;
+#endif
 };

@@ -2,8 +2,8 @@
 //! Notices when apps start and quit, for plugins that want to know.
 
 use std::collections::BTreeSet;
-use std::fs;
-use std::path::Path;
+#[cfg(target_os = "linux")]
+use std::{fs, path::Path};
 use std::time::Duration;
 
 use crate::server::{News, Reporter};
@@ -17,6 +17,7 @@ fn plain(name: &str) -> String {
 }
 
 /// The names of all running programs. @p root is /proc, except in tests.
+#[cfg(target_os = "linux")]
 fn running(root: &Path) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
     let processes = fs::read_dir(root).into_iter().flatten().flatten().filter(|entry| entry.file_name().to_string_lossy().bytes().all(|c| c.is_ascii_digit()));
@@ -37,9 +38,21 @@ fn running(root: &Path) -> BTreeSet<String> {
     names
 }
 
-/// Which of the @p wanted programs are running, spelled the same way.
-fn find(wanted: &BTreeSet<String>, root: &Path) -> BTreeSet<String> {
-    let names = running(root);
+#[cfg(target_os = "linux")]
+fn running_now() -> BTreeSet<String> {
+    running(Path::new("/proc"))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn running_now() -> BTreeSet<String> {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+    let mut system = System::new();
+    system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    system.processes().values().map(|process| plain(&process.name().to_string_lossy())).collect()
+}
+
+/// Which of the @p wanted programs are among @p names, spelled the same way.
+fn find(wanted: &BTreeSet<String>, names: &BTreeSet<String>) -> BTreeSet<String> {
     wanted.iter().filter(|name| names.contains(&plain(name))).cloned().collect()
 }
 
@@ -48,7 +61,7 @@ pub async fn watch(wanted: BTreeSet<String>, reporter: Reporter) {
     let mut last = None;
     loop {
         let names = wanted.clone();
-        let found = tokio::task::spawn_blocking(move || find(&names, Path::new("/proc"))).await.unwrap_or_default();
+        let found = tokio::task::spawn_blocking(move || find(&names, &running_now())).await.unwrap_or_default();
         if last.as_ref() != Some(&found) {
             last = Some(found.clone());
             reporter.report(News::Apps(found)).await;
@@ -62,6 +75,13 @@ mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
 
+    #[test]
+    fn finds_itself() {
+        let own = std::env::current_exe().unwrap().to_string_lossy().into_owned();
+        assert_eq!(find(&[own.clone(), "nobody".to_owned()].into(), &running_now()), [own].into());
+    }
+
+    #[cfg(target_os = "linux")]
     #[test]
     fn names() {
         let dir = tempfile::tempdir().unwrap();
@@ -78,8 +98,7 @@ mod tests {
         fs::create_dir(dir.path().join("self")).unwrap();
         fs::write(dir.path().join("self/comm"), "nobody").unwrap();
         let wanted = ["OBS.exe", "a-very-long-name-indeed", "my game.exe", "nobody", "com.example.app", "/usr/bin/obs"].map(str::to_owned).into();
-        let found: Vec<String> = find(&wanted, dir.path()).into_iter().collect();
+        let found: Vec<String> = find(&wanted, &running(dir.path())).into_iter().collect();
         assert_eq!(found, ["/usr/bin/obs", "OBS.exe", "a-very-long-name-indeed", "my game.exe"]);
-        assert!(!find(&[std::env::current_exe().unwrap().to_string_lossy().into_owned()].into(), Path::new("/proc")).is_empty());
     }
 }

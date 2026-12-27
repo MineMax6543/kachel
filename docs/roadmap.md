@@ -4,6 +4,7 @@ What may come next, in the planned order. There are no dates, and the order can 
 
 ## Now
 
+- [ ] **Windows and macOS.** The core is ready for them, the app has yet to run there. See [how far it is](porting.md).
 - [ ] **More deck apps:** files in a folder.
 - [ ] **Import Key Logic** from Elgato's profiles.
 

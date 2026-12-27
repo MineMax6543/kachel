@@ -1,43 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! A Stream Deck reached through /dev/hidraw*. All I/O after opening happens on one thread
-//! owned by the device.
+//! A Stream Deck that is plugged in. All I/O after opening happens on one thread owned by the device.
 
 use std::collections::BTreeMap;
-use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Write};
-use std::os::fd::AsRawFd;
-use std::os::unix::fs::OpenOptionsExt;
+use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 
-use rustix::event::{PollFd, PollFlags, poll};
-use rustix::fs::{FlockOperation, OFlags, flock};
-
 use crate::deck::{self, Input, Model};
 pub use crate::ffi::{DeckEvent, DeckEventKind};
-use crate::files;
 use crate::model::{self, FIRST_DIAL};
-use crate::wake::Wake;
-
-fn identify(node: &str) -> Option<(&'static Model, u16)> {
-    let name = node.rsplit('/').next()?;
-    deck::identify(&fs::read_to_string(format!("/sys/class/hidraw/{name}/device/uevent")).ok()?)
-}
-
-/// Device nodes of all supported decks that are plugged in.
-pub fn find_nodes() -> Vec<String> {
-    let mut nodes: Vec<String> = fs::read_dir("/sys/class/hidraw")
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|entry| format!("/dev/{}", entry.file_name().to_string_lossy()))
-        .filter(|node| identify(node).is_some())
-        .collect();
-    nodes.sort();
-    nodes
-}
+use crate::system::line::{self, Line};
+pub use crate::system::line::{find_nodes, user_of};
+use crate::system::wake::Wake;
 
 #[derive(Default)]
 struct Pending {
@@ -50,7 +26,7 @@ struct Pending {
 
 struct Shared {
     model: &'static Model,
-    file: File,
+    line: Line,
     /// Something is pending, or it is time to stop.
     work: Wake,
     stop: AtomicBool,
@@ -62,24 +38,12 @@ struct Shared {
 }
 
 impl Shared {
-    fn new(model: &'static Model, file: File) -> io::Result<Self> {
-        Ok(Self { model, file, work: Wake::new()?, stop: AtomicBool::new(false), pending: Mutex::default(), strip: Mutex::default(), news: Wake::new()? })
-    }
-
-    /// Does an ioctl of linux/hidraw.h, whose number includes the size of the report.
-    fn feature(&self, number: u32, report: &mut [u8]) -> io::Result<usize> {
-        let request = match report.len() {
-            17 => libc::_IOWR::<[u8; 17]>(u32::from(b'H'), number),
-            32 => libc::_IOWR::<[u8; 32]>(u32::from(b'H'), number),
-            _ => return Err(io::ErrorKind::InvalidInput.into()),
-        };
-        // SAFETY: the kernel reads and writes at most as many bytes as the request says.
-        let result = unsafe { libc::ioctl(self.file.as_raw_fd(), request, report.as_mut_ptr()) };
-        usize::try_from(result).map_err(|_| io::Error::last_os_error())
+    fn new(model: &'static Model, line: Line) -> io::Result<Self> {
+        Ok(Self { model, line, work: Wake::new()?, stop: AtomicBool::new(false), pending: Mutex::default(), strip: Mutex::default(), news: Wake::new()? })
     }
 
     fn send_feature(&self, report: Option<Vec<u8>>) -> io::Result<()> {
-        report.map_or(Ok(()), |mut report| self.feature(0x06, &mut report).map(|_| ())) // HIDIOCSFEATURE
+        report.map_or(Ok(()), |mut report| self.line.send_feature(&mut report))
     }
 
     fn read_feature(&self, (id, size): (u8, usize)) -> Vec<u8> {
@@ -87,20 +51,9 @@ impl Shared {
         if let Some(first) = report.first_mut() {
             *first = id;
         }
-        let length = self.feature(0x07, &mut report).unwrap_or(0); // HIDIOCGFEATURE
+        let length = self.line.read_feature(&mut report).unwrap_or(0);
         report.truncate(length);
         report
-    }
-
-    fn write_report(&self, report: &[u8]) -> io::Result<()> {
-        loop {
-            match (&self.file).write(report) {
-                Ok(written) if written == report.len() => return Ok(()),
-                Ok(_) => return Err(io::ErrorKind::WriteZero.into()),
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                Err(error) => return Err(error),
-            }
-        }
     }
 
     fn send_brightness(&self) -> io::Result<()> {
@@ -187,7 +140,7 @@ impl Shared {
     }
 
     fn write_reports(&self, reports: &[Vec<u8>]) -> io::Result<()> {
-        reports.iter().try_for_each(|report| self.write_report(report))
+        reports.iter().try_for_each(|report| self.line.write(report))
     }
 
     /// Returns once the owner wants it to, or with an error if the device is gone.
@@ -195,26 +148,12 @@ impl Shared {
         let (mut keys, mut dials) = (Vec::new(), Vec::new());
         let mut buffer = [0; deck::INPUT_REPORT_SIZE];
         while !self.stop.load(Ordering::Acquire) {
-            let mut waiting = [PollFd::new(&self.file, PollFlags::IN), PollFd::new(&self.work, PollFlags::IN)];
-            match poll(&mut waiting, None) {
-                Err(rustix::io::Errno::INTR) => continue,
-                result => result?,
-            };
-            let [device, work] = waiting.map(|waiting| waiting.revents());
-            if device.intersects(PollFlags::ERR | PollFlags::HUP | PollFlags::NVAL) {
-                return Err(io::ErrorKind::NotConnected.into());
+            let (length, work) = self.line.wait(&self.work, &mut buffer)?;
+            for event in self.read_input(buffer.get(..length).unwrap_or_default(), &mut keys, &mut dials) {
+                let _ = events.send(event);
+                self.news.set();
             }
-            if device.contains(PollFlags::IN) {
-                let length = match (&self.file).read(&mut buffer) {
-                    Err(error) if matches!(error.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted) => 0,
-                    result => result?,
-                };
-                for event in self.read_input(buffer.get(..length).unwrap_or_default(), &mut keys, &mut dials) {
-                    let _ = events.send(event);
-                    self.news.set();
-                }
-            }
-            if work.contains(PollFlags::IN) {
+            if work {
                 self.work.clear();
                 if !self.stop.load(Ordering::Acquire) {
                     self.send_pending()?;
@@ -236,12 +175,9 @@ pub struct Deck {
 }
 
 pub fn open(node: &str) -> Result<Box<Deck>, String> {
-    let (model, product) = identify(node).ok_or_else(|| format!("{node} is no known deck"))?;
+    let (line, model, product) = line::open(node)?;
     let failed = |error: io::Error| format!("Cannot open {node}: {error}");
-    let file = OpenOptions::new().read(true).write(true).custom_flags(OFlags::NONBLOCK.bits() as i32).open(node).map_err(failed)?;
-    // Keeps a second instance of this app from drawing on the same deck.
-    flock(&file, FlockOperation::NonBlockingLockExclusive).map_err(|_| format!("{node} is already in use"))?;
-    let shared = Shared::new(model, file).map_err(failed)?;
+    let shared = Shared::new(model, line).map_err(failed)?;
     let [serial, firmware] = model.about_reports(product).map(|report| shared.read_feature(report));
     let serial = model.parse_serial(&serial);
     if serial.is_empty() {
@@ -278,7 +214,7 @@ impl Deck {
     }
 
     /// Readable while there are events.
-    pub fn descriptor(&self) -> i32 {
+    pub fn descriptor(&self) -> i64 {
         self.shared.news.raw()
     }
 
@@ -336,26 +272,12 @@ impl Drop for Deck {
     }
 }
 
-/// Name of another program of this user that has @p node open, or an empty string.
-pub fn user_of(node: &str) -> String {
-    let own = std::process::id().to_string();
-    for process in fs::read_dir("/proc").into_iter().flatten().flatten() {
-        let name = process.file_name().to_string_lossy().into_owned();
-        if name == own || !name.bytes().all(|c| c.is_ascii_digit()) {
-            continue;
-        }
-        let descriptors = fs::read_dir(process.path().join("fd"));
-        if descriptors.into_iter().flatten().flatten().any(|entry| fs::read_link(entry.path()).is_ok_and(|target| files::text(&target) == node)) {
-            return fs::read_to_string(process.path().join("comm")).map_or(name, |text| text.trim().to_owned());
-        }
-    }
-    String::new()
-}
-
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
     use super::*;
+    use std::fs::File;
+    use std::io::{Read, Write};
     use rustix::net::{AddressFamily, SocketFlags, SocketType, socketpair};
     use std::time::{Duration, Instant};
 
@@ -496,16 +418,5 @@ mod tests {
         };
         assert_eq!(told([1, 0, 0, 0, 0, 0, 0, 0, 0, 1]), [(0, 0), (9, 1)]);
         assert_eq!(told([0, 0, 0, 0, 0, 0, 0, 0, 1, 0]), [(0, 0), (8, -1)]); // letting go of a point does nothing
-    }
-
-    #[test]
-    fn finds_who_uses_a_file() {
-        let file = tempfile::NamedTempFile::new().unwrap();
-        let path = files::text(file.path());
-        assert_eq!(user_of(&path), ""); // this process does not count
-        let mut child = std::process::Command::new("sleep").arg("9").stdin(File::open(&path).unwrap()).spawn().unwrap();
-        assert_eq!(user_of(&path), "sleep");
-        child.kill().unwrap();
-        child.wait().unwrap();
     }
 }

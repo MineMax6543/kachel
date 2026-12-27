@@ -23,8 +23,8 @@ impl Wake {
         let _ = rustix::io::read(&self.0, &mut [0_u8; 8]);
     }
 
-    pub fn raw(&self) -> i32 {
-        self.0.as_raw_fd()
+    pub fn raw(&self) -> i64 {
+        self.0.as_raw_fd().into()
     }
 }
 

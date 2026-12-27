@@ -14,6 +14,7 @@
 #include <QDesktopServices>
 #include <QDir>
 #include <QMimeDatabase>
+#include <QProcess>
 
 using namespace Qt::StringLiterals;
 
@@ -97,14 +98,20 @@ QList<ActionDefinition> DesktopActions::actions() const
     ActionDefinition activity = define(Activity, i18n("Activity"), u"tabler-stack-2"_s, i18n("Changes to another activity"));
     shortcut.visible = activity.visible = Plasma::isRunning();
     windows.visible = desktop.visible = Plasma::isRunning() || DesktopLink::instance();
+    ActionDefinition text = define(TypeText, i18n("Type Text"), u"tabler-cursor-text"_s, i18n("Types a text into the app in front"));
+    hotkey.visible = hotkeys.visible = text.visible = KeySender::isSupported();
+    ActionDefinition launch = define(LaunchApp, i18n("Start App"), u"tabler-apps"_s, i18n("Starts an app or a Steam game"));
+#ifndef KACHEL_LINUX_DESKTOP
+    launch.visible = false; // there is no list of apps yet
+#endif
     return {
-        define(LaunchApp, i18n("Start App"), u"tabler-apps"_s, i18n("Starts an app or a Steam game")),
+        launch,
         define(OpenFile, i18n("Open File or Folder"), u"tabler-file"_s, i18n("Opens a file or folder with its usual app")),
         define(OpenWebsite, i18n("Open Website"), u"tabler-world"_s, i18n("Opens an address in the browser")),
         define(RunCommand, i18n("Run Command"), u"tabler-terminal-2"_s, i18n("Runs a command line in the background")),
         hotkey,
         hotkeys,
-        define(TypeText, i18n("Type Text"), u"tabler-cursor-text"_s, i18n("Types a text into the app in front")),
+        text,
         shortcut,
         desktop,
         activity,
@@ -258,7 +265,13 @@ void DesktopActions::keyDown(const ActionEvent &event)
             return;
         }
         // Never runs programs: that is what the other actions are for.
+#ifdef KACHEL_LINUX_DESKTOP
         start(new KIO::OpenUrlJob(url));
+#else
+        if (!QDesktopServices::openUrl(url)) {
+            alert();
+        }
+#endif
     } else if (event.action == OpenWebsite) {
         const QUrl url = QUrl::fromUserInput(event.settings["url"_L1].toString());
         const bool web = url.scheme() == "http"_L1 || url.scheme() == "https"_L1;
@@ -271,9 +284,22 @@ void DesktopActions::keyDown(const ActionEvent &event)
             alert();
             return;
         }
+#ifdef Q_OS_WIN
+        QProcess shell;
+        shell.setProgram(u"cmd.exe"_s);
+        shell.setNativeArguments("/d /s /c \""_L1 + command + u'"'); // cmd has rules of its own for quotes
+        shell.setWorkingDirectory(QDir::homePath());
+        shell.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments *arguments) {
+            arguments->flags |= 0x08000000; // CREATE_NO_WINDOW
+        });
+        if (!shell.startDetached()) {
+            alert();
+        }
+#else
         auto *job = new KIO::CommandLauncherJob(u"/bin/sh"_s, {u"-c"_s, command});
         job->setWorkingDirectory(QDir::homePath());
         start(job);
+#endif
     } else if (event.action == Hotkey || event.action == HotkeySwitch) {
         const QList<int> keys = KeySender::keysyms(keysOf(event.settings, event.action == HotkeySwitch ? event.state : 0));
         if (keys.isEmpty()) {

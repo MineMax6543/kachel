@@ -6,14 +6,18 @@
 #include <KConfigGroup>
 #include <KLocalizedQmlContext>
 #include <KSharedConfig>
+#ifdef KACHEL_LINUX_DESKTOP
 #include <LayerShellQt/Window>
+#endif
 
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
 #include <QScreen>
 
+#ifdef KACHEL_LINUX_DESKTOP
 #include <wayland-client.h>
+#endif
 
 #include <algorithm>
 
@@ -24,6 +28,7 @@ static KConfigGroup state()
     return KSharedConfig::openStateConfig(u"kachelstaterc"_s)->group(u"ScreenDeck"_s);
 }
 
+#ifdef KACHEL_LINUX_DESKTOP
 /** Whether the compositor can put windows above all others. */
 static bool hasLayers()
 {
@@ -52,6 +57,17 @@ static bool hasLayers()
     wl_event_queue_destroy(queue);
     return found;
 }
+#endif
+
+/** Whether apps may say where their windows go. Only Wayland needs layers for that. */
+static bool isPlaceable()
+{
+#ifdef KACHEL_LINUX_DESKTOP
+    return DesktopLink::isX11();
+#else
+    return true;
+#endif
+}
 
 ScreenDeck::ScreenDeck(QObject *parent)
     : QObject(parent)
@@ -62,8 +78,12 @@ ScreenDeck::~ScreenDeck() = default;
 
 bool ScreenDeck::isSupported()
 {
-    static const bool supported = DesktopLink::isX11() || hasLayers();
+#ifdef KACHEL_LINUX_DESKTOP
+    static const bool supported = isPlaceable() || hasLayers();
     return supported;
+#else
+    return true;
+#endif
 }
 
 QQuickWindow *ScreenDeck::window() const
@@ -107,9 +127,11 @@ void ScreenDeck::setVisible(bool visible)
     const auto known = std::ranges::find(screens, name, &QScreen::name);
     window->setScreen(known == screens.end() ? QGuiApplication::primaryScreen() : *known);
 
-    if (DesktopLink::isX11()) {
+    if (isPlaceable()) {
         window->setFlags(window->flags() | Qt::WindowStaysOnTopHint | Qt::Tool);
-    } else {
+    }
+#ifdef KACHEL_LINUX_DESKTOP
+    else {
         auto *layer = LayerShellQt::Window::get(window);
         layer->setScope(u"kachel-deck"_s);
         layer->setLayer(LayerShellQt::Window::LayerTop);
@@ -117,6 +139,7 @@ void ScreenDeck::setVisible(bool visible)
         layer->setAnchors({LayerShellQt::Window::AnchorTop, LayerShellQt::Window::AnchorLeft});
         layer->setExclusiveZone(-1); // places are counted from the edges of the screen, not of panels
     }
+#endif
 
     // In the middle at first
     const QSize room = window->screen()->availableSize() - window->size();
@@ -149,11 +172,14 @@ void ScreenDeck::moveTo(QPoint place)
     }
     const QSize room = window->screen()->size() - window->size();
     m_place = QPoint(std::clamp(place.x(), 0, std::max(room.width(), 0)), std::clamp(place.y(), 0, std::max(room.height(), 0)));
-    if (DesktopLink::isX11()) {
+    if (isPlaceable()) {
         window->setPosition(window->screen()->geometry().topLeft() + m_place);
-    } else {
+    }
+#ifdef KACHEL_LINUX_DESKTOP
+    else {
         LayerShellQt::Window::get(window)->setMargins(QMargins(m_place.x(), m_place.y(), 0, 0));
     }
+#endif
     m_moving = true;
     window->update();
 }

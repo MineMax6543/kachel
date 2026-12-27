@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The log of one plugin: its own output and what the app has to say about it. Limited in size.
 
-use std::fs::{self, File, OpenOptions, Permissions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+
+use crate::files;
 
 /// One older file is kept, so a plugin uses at most twice this much.
 const MAX_SIZE: usize = 1024 * 1024;
@@ -40,7 +41,7 @@ impl Log {
             File::options().write(true).open(&self.path)?.set_len(0)?;
         }
         let file = OpenOptions::new().append(true).create(true).open(&self.path)?;
-        file.set_permissions(Permissions::from_mode(0o600))?;
+        files::set_mode(&file, 0o600)?;
         self.size = file.metadata()?.len() as usize;
         self.file = Some(file);
         Ok(())
@@ -82,6 +83,7 @@ mod tests {
         let text = fs::read(log.path()).unwrap();
         assert!(text.len() <= MAX_SIZE && text.ends_with(b"] end\n"));
         assert!(fs::metadata(log.older()).unwrap().len() as usize <= MAX_SIZE);
-        assert_eq!(fs::metadata(log.path()).unwrap().permissions().mode() & 0o777, 0o600);
+        #[cfg(unix)]
+        assert_eq!(std::os::unix::fs::PermissionsExt::mode(&fs::metadata(log.path()).unwrap().permissions()) & 0o777, 0o600);
     }
 }

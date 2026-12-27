@@ -194,7 +194,7 @@ impl Store {
     /// The name of a picture that was copied here, or nothing for any other file.
     pub fn image_name<'a>(&self, path: &'a str) -> Option<&'a str> {
         Path::new(path).parent().filter(|folder| *folder == self.root.join("images"))?;
-        path.rsplit('/').next().filter(|name| !name.is_empty() && *name != "..")
+        path.rsplit(std::path::is_separator).next().filter(|name| !name.is_empty() && *name != "..")
     }
 
     /// Copies a picture, so the key survives if the original is moved. @p suffix is the usual end

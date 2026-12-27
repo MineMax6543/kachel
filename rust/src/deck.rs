@@ -196,13 +196,21 @@ pub fn by_id(id: &str) -> Option<&'static Model> {
     MODELS.iter().find(|model| model.id == id)
 }
 
-/// The model and product ID in what the kernel says about a device, if it is a deck of ours.
+/// The USB vendor ID of Elgato.
+pub const VENDOR: u16 = 0x0fd9;
+
+pub fn by_product(product: u16) -> Option<&'static Model> {
+    MODELS.iter().find(|model| model.products.contains(&product))
+}
+
+/// The model and product ID in what the Linux kernel says about a device, if it is a deck of ours.
+#[cfg(any(test, target_os = "linux"))]
 pub fn identify(uevent: &str) -> Option<(&'static Model, u16)> {
     let id = uevent.lines().find_map(|line| line.strip_prefix("HID_ID="))?;
     let mut parts = id.split(':').skip(1).map(|part| u32::from_str_radix(part, 16).ok());
     let (vendor, product) = (parts.next()??, parts.next()??);
-    let product = u16::try_from(product).ok().filter(|_| vendor == 0x0fd9)?;
-    MODELS.iter().find(|model| model.products.contains(&product)).map(|model| (model, product))
+    let product = u16::try_from(product).ok().filter(|_| vendor == u32::from(VENDOR))?;
+    by_product(product).map(|model| (model, product))
 }
 
 /// What a deck reports.

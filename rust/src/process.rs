@@ -2,22 +2,18 @@
 //! Runs the program of a plugin. HTML plugins run in a small browser of their own.
 
 use std::env;
-use std::fs::{self, Permissions};
+use std::fs::File;
 use std::io::{self, Read};
-use std::os::fd::OwnedFd;
-use std::os::unix::fs::PermissionsExt;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError, mpsc};
 use std::thread;
 use std::time::Duration;
 
-use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, pidfd_send_signal, set_parent_process_death_signal};
-
 use crate::files;
 use crate::manifest::{Manifest, PluginKind};
 use crate::server::{News, Reporter};
+use crate::system::child::{self, Handle};
 
 pub const REGISTER_EVENT: &str = "registerPlugin";
 
@@ -74,8 +70,8 @@ impl Launch<'_> {
             _ => {
                 // Zip files made on Windows lose the executable bit.
                 let program = self.code();
-                if let Ok(data) = fs::metadata(&program) {
-                    let _ = fs::set_permissions(&program, Permissions::from_mode(data.permissions().mode() | 0o100)); // starting it tells
+                if let Ok(file) = File::open(&program) {
+                    let _ = files::make_executable(&file); // starting it tells
                 }
                 Ok(program)
             }
@@ -103,8 +99,7 @@ impl End {
 }
 
 pub struct Process {
-    /// Refers to this very process, even after another one got its number.
-    handle: Arc<OwnedFd>,
+    handle: Arc<Handle>,
     end: Arc<End>,
     stopping: bool,
 }
@@ -136,19 +131,15 @@ impl Process {
             .stdin(Stdio::null())
             .stdout(input.try_clone().map_err(failed)?)
             .stderr(input);
-        // SAFETY: only makes a system call, which is allowed between fork and exec.
-        unsafe {
-            // Plugins must not outlive the app, even if it crashes.
-            command.pre_exec(|| Ok(set_parent_process_death_signal(Some(Signal::TERM))?));
-        }
+        child::prepare(&mut command);
         let mut child = command.spawn().map_err(failed)?;
         drop(command); // or its copies of the pipe would keep the output open
-        let handle = match pidfd_open(Pid::from_child(&child), PidfdFlags::empty()) {
+        let handle = match Handle::new(&child) {
             Ok(handle) => Arc::new(handle),
             Err(error) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(failed(error.into()));
+                return Err(failed(error));
             }
         };
 
@@ -176,11 +167,13 @@ impl Process {
         if std::mem::replace(&mut self.stopping, true) {
             return;
         }
-        let _ = pidfd_send_signal(&*self.handle, Signal::TERM); // fails if it has ended already
+        if !self.end.wait(Duration::ZERO) {
+            self.handle.ask();
+        }
         let (handle, end) = (Arc::clone(&self.handle), Arc::clone(&self.end));
         thread::spawn(move || {
             if !end.wait(STOP_TIMEOUT) {
-                let _ = pidfd_send_signal(&*handle, Signal::KILL); // the same
+                handle.kill();
             }
         });
     }
@@ -204,7 +197,7 @@ fn option_for_websocket(version: &str) -> Option<&'static str> {
 
 /// The package for systems with an old Node.js brings its own, next to the folder of the app.
 fn find_node() -> Option<PathBuf> {
-    let own = env::current_exe().ok()?.parent()?.join("../libexec/kachel-node");
+    let own = env::current_exe().ok()?.parent()?.join(format!("../libexec/kachel-node{}", env::consts::EXE_SUFFIX));
     if own.is_file() { Some(own) } else { files::find_program("node") }
 }
 
@@ -223,6 +216,7 @@ mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
     use crate::server::Inbox;
+    use std::fs;
     use std::time::Instant;
 
     #[test]
@@ -234,8 +228,9 @@ mod tests {
 
     /// Runs @p script as a plugin.
     fn start(folder: &Path, script: &str) -> (Process, Inbox) {
-        fs::write(folder.join("run"), format!("#!/bin/sh\n{script}")).unwrap(); // not executable
-        let manifest = Manifest { kind: PluginKind::Native, code_path: "run".into(), ..Manifest::default() };
+        let (name, start) = if cfg!(windows) { ("run.cmd", "@echo off\r\n") } else { ("run", "#!/bin/sh\n") };
+        fs::write(folder.join(name), format!("{start}{script}")).unwrap(); // not executable
+        let manifest = Manifest { kind: PluginKind::Native, code_path: name.into(), ..Manifest::default() };
         let (reporter, inbox) = Inbox::new().unwrap();
         let folder = files::text(folder);
         let launch = Launch { folder: &folder, manifest: &manifest, port: 1234, id: "ID", info: "{}".into(), web_host: "" };
@@ -260,6 +255,7 @@ mod tests {
         panic!("still running");
     }
 
+    #[cfg(unix)]
     #[test]
     fn reports_output_and_end() {
         let dir = tempfile::tempdir().unwrap();
@@ -270,6 +266,7 @@ mod tests {
         assert_eq!(finish(&mut inbox), (String::new(), false));
     }
 
+    #[cfg(unix)]
     #[test]
     fn stops() {
         let dir = tempfile::tempdir().unwrap();
@@ -287,6 +284,26 @@ mod tests {
         let begin = Instant::now();
         drop(process);
         assert!(begin.elapsed() >= STOP_TIMEOUT);
+        finish(&mut inbox);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn runs_and_ends_on_windows() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_process, mut inbox) = start(dir.path(), "echo %2 %4\r\nexit 3");
+        assert_eq!(finish(&mut inbox), ("1234 ID\r\n".to_owned(), true));
+        let (_process, mut inbox) = start(dir.path(), "exit 0");
+        assert_eq!(finish(&mut inbox), (String::new(), false));
+
+        // Never ends by itself.
+        let (process, mut inbox) = start(dir.path(), "echo ready\r\n:again\r\ngoto again");
+        while !matches!(inbox.take(), Some(News::Output(..))) {
+            thread::sleep(Duration::from_millis(2));
+        }
+        let begin = Instant::now();
+        drop(process);
+        assert!((STOP_TIMEOUT..STOP_TIMEOUT + Duration::from_secs(1)).contains(&begin.elapsed()));
         finish(&mut inbox);
     }
 

@@ -137,7 +137,7 @@ impl Host {
         })
     }
 
-    pub fn descriptor(&self) -> i32 {
+    pub fn descriptor(&self) -> i64 {
         self.inbox.descriptor()
     }
 

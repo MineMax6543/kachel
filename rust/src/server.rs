@@ -25,7 +25,7 @@ use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::protocol::{CloseFrame, WebSocketConfig};
 
 use crate::json::{self, Lenient, Object};
-use crate::wake::Wake;
+use crate::system::wake::Wake;
 
 const REGISTRATION_TIMEOUT: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 10 });
 /// How long a peer gets to answer that it closes the connection, too.
@@ -96,7 +96,7 @@ impl Inbox {
     }
 
     /// Readable while there is something to take.
-    pub fn descriptor(&self) -> i32 {
+    pub fn descriptor(&self) -> i64 {
         self.wake.raw()
     }
 

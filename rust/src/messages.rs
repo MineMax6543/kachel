@@ -8,6 +8,7 @@ use crate::deckapp;
 use crate::json::Object;
 use crate::manifest::Manifest;
 use crate::model::{self, Device, Event, Style};
+use crate::system;
 
 /// Plugins switch features on and off by the version of Elgato's app they think they talk to.
 const EMULATED_VERSION: &str = "7.1.0.0";
@@ -59,8 +60,8 @@ pub fn info(manifest: &Manifest, devices: &[Device], desktop: &Desktop) -> Value
         "application": {
             "font": "sans-serif",
             "language": desktop.language,
-            "platform": "linux",
-            "platformVersion": rustix::system::uname().release().to_string_lossy(),
+            "platform": system::CURRENT.name(),
+            "platformVersion": system::version(),
             "version": EMULATED_VERSION,
         },
         "colors": {
