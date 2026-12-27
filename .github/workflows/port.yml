@@ -92,8 +92,10 @@ jobs:
       - name: Tell how the tests went
         run: |
           python src/.github/report.py notice Tests step.log 100
+          find . -path '*/Testing/Temporary/LastTest.log*' -exec cat {} + > tests.log
+          grep -aE "^(SKIP|QINFO)" -A1 tests.log > skipped.log || true
+          python src/.github/report.py notice "Skipped and told" skipped.log 60
           if [ "${{ steps.test.outcome }}" != success ]; then
-            find . -path '*/Testing/Temporary/LastTest.log*' -exec cat {} + > tests.log
             grep -aE "^[0-9]+/[0-9]+ Test:|^Test (Passed|Failed|Timeout)|^FAIL!|^ +Actual|^ +Expected|^ +Loc:|^QFATAL|^Test time" tests.log > short.log || true
             python src/.github/report.py error "What failed" short.log 150
           fi
