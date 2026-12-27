@@ -85,12 +85,18 @@ jobs:
             exit 1
           }
       - name: Test
+        id: test
         continue-on-error: true # not all tests know these systems yet
+        timeout-minutes: 25 # a program that a test leaves behind can keep this waiting
+        run: ./craft.sh -c --no-cache --options "kachel.srcDir=$PWD/src" --options kachel.buildTests=True --test kachel 2>&1 | tee step.log
+      - name: Tell how the tests went
         run: |
-          result=0
-          ./craft.sh -c --no-cache --options "kachel.srcDir=$PWD/src" --options kachel.buildTests=True --test kachel 2>&1 | tee step.log || result=1
           python src/.github/report.py notice Tests step.log 100
-          exit $result
+          if [ "${{ steps.test.outcome }}" != success ]; then
+            find . -path '*/Testing/Temporary/LastTest.log*' -exec cat {} + > tests.log
+            grep -aE "^[0-9]+/[0-9]+ Test:|^Test (Passed|Failed|Timeout)|^FAIL!|^ +Actual|^ +Expected|^ +Loc:|^QFATAL|^Test time" tests.log > short.log || true
+            python src/.github/report.py error "What failed" short.log 150
+          fi
       - name: Start it
         continue-on-error: true
         run: |

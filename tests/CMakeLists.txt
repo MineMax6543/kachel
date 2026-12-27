@@ -32,6 +32,7 @@ add_test(NAME core
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/rust
     COMMAND_EXPAND_LISTS
 )
+set_tests_properties(core PROPERTIES TIMEOUT 600) # builds them first
 
 kachel_test(tst_pluginmanifest kachelpluginhost)
 kachel_test(tst_pluginserver kachelbridge Qt6::WebSockets)
