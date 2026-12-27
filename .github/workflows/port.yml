@@ -64,6 +64,8 @@ jobs:
           root=$(python -c 'import os; print(os.getcwd().replace(os.sep, "/"))')
           cat > craft.sh <<END
           #!/bin/bash
+          # Craft looks for the other programs of Git next to the folder of the first git.exe.
+          if [ "$RUNNER_OS" = Windows ]; then export PATH="/c/Program Files/Git/cmd:\$PATH"; fi
           exec python "$root/craftmaster/CraftMaster.py" --config "$root/src/packaging/craft/craft.ini" --config-override "$root/own.ini" --target "$TARGET" "\$@"
           END
           printf '[GeneralSettings]\nBlueprints/Locations = %s\n' "$root/src/packaging/craft" > own.ini
