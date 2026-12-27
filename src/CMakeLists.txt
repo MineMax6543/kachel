@@ -71,12 +71,14 @@ add_library(kachelkde STATIC
     kde/installedapps.cpp kde/installedapps.h
     kde/keyart.cpp kde/keyart.h
     kde/kwinscript.cpp kde/kwinscript.h
+    kde/mediaactions.cpp kde/mediaactions.h
+    kde/mixerapp.cpp kde/mixerapp.h
     kde/plasma.cpp kde/plasma.h
     kde/soundactions.cpp kde/soundactions.h
     kde/timeractions.cpp kde/timeractions.h
     kde/windowlist.cpp kde/windowlist.h
     kde/windowsapp.cpp kde/windowsapp.h
-    kde/audiomixer.h kde/autostart.h kde/keysender.h
+    kde/audiomixer.h kde/autostart.h kde/keysender.h kde/mediaplayers.h
 )
 target_link_libraries(kachelkde PUBLIC kachelcore KF6::Service Qt6::DBus PRIVATE KF6::ConfigCore KF6::CoreAddons KF6::I18n KF6::KIOGui Qt6::Multimedia Qt6::Network Qt6::Qml)
 if(KACHEL_LINUX_DESKTOP)
@@ -84,9 +86,7 @@ if(KACHEL_LINUX_DESKTOP)
         kde/autostart.cpp kde/keysender.cpp
         kde/activewindow.cpp kde/activewindow.h
         kde/idlewatch.cpp kde/idlewatch.h
-        kde/mediaactions.cpp kde/mediaactions.h
-        kde/mediaplayers.cpp kde/mediaplayers.h
-        kde/mixerapp.cpp kde/mixerapp.h
+        kde/mediaplayers.cpp
         kde/programs.cpp kde/programs.h
         kde/pulsemixer.cpp kde/pulsemixer.h
         kde/systemactions.cpp kde/systemactions.h
@@ -98,18 +98,29 @@ if(KACHEL_LINUX_DESKTOP)
     # Written in C and not by us
     qt_generate_wayland_protocol_client_sources(kachelkde PRIVATE_CODE FILES ${WaylandProtocols_DATADIR}/staging/ext-idle-notify/ext-idle-notify-v1.xml)
 else()
-    set(system "")
-    if(WIN32)
-        set(system _win)
-    elseif(APPLE)
-        set(system _mac)
-        target_link_libraries(kachelkde PRIVATE Qt6::Widgets "-framework ApplicationServices" "-framework Carbon")
-    endif()
     target_sources(kachelkde PRIVATE
         portable/autostart.cpp
-        portable/keysender${system}.cpp
-        portable/systemapps${system}.cpp portable/systemapps.h
+        portable/mediaplayers.cpp
+        portable/presence.cpp portable/presence.h
+        portable/systemapps.h
+        portable/systemmixer.cpp portable/systemmixer.h
     )
+    if(WIN32)
+        target_sources(kachelkde PRIVATE portable/keysender_win.cpp portable/presence_win.cpp portable/systemapps_win.cpp portable/systemmixer_win.cpp)
+        target_link_libraries(kachelkde PRIVATE wtsapi32)
+    elseif(APPLE)
+        target_sources(kachelkde PRIVATE
+            portable/keysender_mac.cpp
+            portable/mediaplayers_mac.mm
+            portable/presence_mac.mm
+            portable/systemapps_mac.cpp
+            portable/systemmixer_mac.cpp
+        )
+        set_source_files_properties(portable/mediaplayers_mac.mm portable/presence_mac.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+        target_link_libraries(kachelkde PRIVATE Qt6::Widgets "-framework AppKit" "-framework ApplicationServices" "-framework AudioToolbox" "-framework Carbon" "-framework CoreAudio")
+    else()
+        target_sources(kachelkde PRIVATE portable/keysender.cpp portable/systemapps.cpp)
+    endif()
 endif()
 
 set(qml_files

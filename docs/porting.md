@@ -10,9 +10,10 @@ Kachel does not run on Windows or macOS yet. This page tells people who want to 
 | Open files and websites, run commands, sounds, timers, multi-actions | ✅ | 🔨 builds, not tried | 🔨 built, not tried |
 | Start at login | ✅ | 🔨 not tried | 🔨 not tried |
 | Hotkeys, typing text, starting apps | ✅ | 🔨 written, not tried | 🔨 written, not tried |
-| Volume, media | ✅ | ❌ | ❌ |
-| Profiles that follow the app, screensaver after a while | ✅ | ❌ | ❌ |
-| Task manager, mixer and windows on the deck | ✅ | ❌ | ❌ |
+| Volume, mixer and media keys | ✅ | 🔨 written, not tried | 🔨 written, not tried; not for single apps |
+| What is playing | ✅ | ❌ | ❌ |
+| Profiles that follow the app, screensaver after a while | ✅ | 🔨 written, not tried | 🔨 written, not tried |
+| Task manager and windows on the deck | ✅ | ❌ | ❌ |
 
 What a system cannot do is missing from the list of actions there.
 

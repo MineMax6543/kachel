@@ -3,10 +3,14 @@
 // apps from its store. The names in there are what profiles keep.
 #include "portable/systemapps.h"
 
+#include <QDir>
+#include <QFileInfo>
+#include <QHash>
 #include <QImage>
 
 #include <windows.h>
 
+#include <appmodel.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
@@ -17,6 +21,9 @@ using namespace Qt::StringLiterals;
 
 namespace
 {
+/** PKEY_Link_TargetParsingPath: the program that a link starts. */
+constexpr PROPERTYKEY LinkTarget{{0xb9b4b3fc, 0x2b51, 0x4a42, {0xb5, 0xd8, 0x32, 0x41, 0x46, 0xaf, 0xcf, 0x25}}, 2};
+
 /** Everything here needs it, and tests have no window system that did it already. */
 class Com
 {
@@ -48,6 +55,25 @@ QString nameOf(IShellItem *item, SIGDN kind)
     return name;
 }
 
+/** Installed apps by the path of their program in small letters. */
+QHash<QString, QString> &programs()
+{
+    static QHash<QString, QString> known;
+    return known;
+}
+
+QString programOf(IShellItem *item)
+{
+    ComPtr<IShellItem2> link;
+    wchar_t *text = nullptr;
+    if (FAILED(item->QueryInterface(IID_PPV_ARGS(&link))) || FAILED(link->GetString(LinkTarget, &text))) {
+        return {};
+    }
+    const QString path = QDir::fromNativeSeparators(QString::fromWCharArray(text)).toLower();
+    CoTaskMemFree(text);
+    return path;
+}
+
 std::wstring address(const QString &id)
 {
     return ("shell:AppsFolder\\"_L1 + id).toStdWString();
@@ -63,6 +89,7 @@ QList<InstalledApps::Info> SystemApps::all()
         || FAILED(folder->BindToHandler(nullptr, BHID_EnumItems, IID_PPV_ARGS(&items)))) {
         return {};
     }
+    programs().clear();
     QList<InstalledApps::Info> apps;
     ComPtr<IShellItem> item;
     while (items->Next(1, item.ReleaseAndGetAddressOf(), nullptr) == S_OK) {
@@ -70,6 +97,9 @@ QList<InstalledApps::Info> SystemApps::all()
         // The start menu also has links to websites.
         if (!app.id.isEmpty() && !app.name.isEmpty() && !app.id.startsWith("http"_L1)) {
             apps.append(app);
+            if (const QString program = programOf(item.Get()); !program.isEmpty() && !programs().contains(program)) {
+                programs().insert(program, app.id);
+            }
         }
     }
     return apps;
@@ -98,4 +128,27 @@ bool SystemApps::start(const QString &id)
     info.lpFile = file.c_str();
     info.nShow = SW_SHOWNORMAL;
     return ShellExecuteExW(&info);
+}
+
+QString SystemApps::ofProcess(unsigned long process)
+{
+    const HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process);
+    if (!handle) {
+        return {};
+    }
+    wchar_t text[1024];
+    UINT32 length = UINT32(std::size(text));
+    const bool fromStore = GetApplicationUserModelId(handle, &length, text) == ERROR_SUCCESS;
+    const QString app = fromStore ? QString::fromWCharArray(text) : QString();
+    DWORD size = DWORD(std::size(text));
+    const bool hasPath = QueryFullProcessImageNameW(handle, 0, text, &size);
+    CloseHandle(handle);
+    if (fromStore || !hasPath) {
+        return app;
+    }
+    if (programs().isEmpty()) {
+        all();
+    }
+    const QString path = QDir::fromNativeSeparators(QString::fromWCharArray(text, int(size)));
+    return programs().value(path.toLower(), QFileInfo(path).fileName());
 }

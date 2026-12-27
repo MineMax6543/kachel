@@ -2,6 +2,8 @@
 // What Windows and macOS do for Kachel. Runs on their real desktop, so only on test machines.
 #include "kde/installedapps.h"
 #include "kde/keysender.h"
+#include "portable/presence.h"
+#include "portable/systemmixer.h"
 
 #include <QFileInfo>
 #include <QLineEdit>
@@ -69,6 +71,41 @@ private Q_SLOTS:
             sender.release(combination);
         }
         QTRY_COMPARE(edit.text(), u"yX"_s);
+    }
+
+    void presence()
+    {
+        QVERIFY(Presence::idleMilliseconds() >= 0);
+        QVERIFY(!Presence::isLocked());
+        qInfo() << "In front:" << Presence::appInFront() << "idle:" << Presence::idleMilliseconds();
+        QLineEdit own;
+        own.show();
+        own.activateWindow();
+        if (QTest::qWaitForWindowActive(&own)) {
+            QVERIFY(!Presence::appInFront()); // Kachel itself does not count
+        }
+    }
+
+    void volume()
+    {
+        SystemMixer mixer;
+        mixer.start();
+        qInfo() << "Apps with sound:" << mixer.apps();
+        QVERIFY(!mixer.level(u"no such app"_s));
+        for (const QString &target : {QString(AudioMixer::Output), QString(AudioMixer::Input)}) {
+            const auto before = mixer.level(target);
+            if (!before) {
+                qInfo() << "No device for" << target;
+                continue;
+            }
+            const int wanted = before->percent > 50 ? 25 : 75;
+            mixer.setVolume(target, wanted);
+            QTRY_VERIFY(mixer.level(target) && std::abs(mixer.level(target)->percent - wanted) <= 5); // some know only steps
+            mixer.setMuted(target, !before->muted);
+            mixer.setMuted(target, before->muted);
+            QTRY_VERIFY(mixer.level(target)->muted == before->muted);
+            mixer.setVolume(target, before->percent);
+        }
     }
 
     void apps()

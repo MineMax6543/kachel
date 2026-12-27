@@ -73,6 +73,9 @@ QList<ActionDefinition> MediaActions::actions() const
     playing.supportsDials = true;
     playing.dialLayout = u"$A1"_s;
     playing.dialHints = {i18nc("what turning a dial does", "Next or previous title"), i18nc("what pressing a dial does", "Play or pause"), i18nc("what touching the strip above a dial does", "Play or pause")};
+#ifndef KACHEL_LINUX_DESKTOP
+    playing.visible = false; // the media keys work, but nobody tells what is playing
+#endif
     ActionDefinition volume = define(Volume, i18n("Volume"), u"tabler-volume"_s, i18n("Changes or mutes the speakers, the microphone or a single app"));
     volume.supportsDials = true;
     volume.actsOnPress = true;

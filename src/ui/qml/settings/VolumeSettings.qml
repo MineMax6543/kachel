@@ -95,6 +95,7 @@ SettingsForm {
 
     QQC2.Label {
         Layout.fillWidth: true
+        visible: Qt.platform.os !== "osx" // which has no volume for single apps
         text: i18n("Apps are listed here while they play sound.")
         font: Kirigami.Theme.smallFont
         color: Kirigami.Theme.disabledTextColor

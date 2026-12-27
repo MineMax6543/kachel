@@ -11,4 +11,8 @@ QList<InstalledApps::Info> all();
 /** A picture file. Empty if there is none. */
 QString icon(const QString &id);
 bool start(const QString &id);
+#ifdef Q_OS_WIN
+/** The ID of the app that a process belongs to. The name of its program if it is no installed one. */
+QString ofProcess(unsigned long process);
+#endif
 }

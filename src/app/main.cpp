@@ -6,6 +6,7 @@
 #include "core/deckmanager.h"
 #include "device/fakedevice.h"
 #include "kde/desktopactions.h"
+#include "kde/mediaactions.h"
 #include "kde/soundactions.h"
 #include "kde/timeractions.h"
 #include "pluginhost/pluginhost.h"
@@ -17,7 +18,6 @@
 #include "app/desktopcolors.h"
 #include "kde/activewindow.h"
 #include "kde/idlewatch.h"
-#include "kde/mediaactions.h"
 #include "kde/pulsemixer.h"
 #include "kde/systemactions.h"
 
@@ -29,7 +29,9 @@
 
 #include <csignal>
 #else
+#include "portable/presence.h"
 #include "portable/singleinstance.h"
+#include "portable/systemmixer.h"
 #endif
 
 #include <KAboutData>
@@ -147,21 +149,22 @@ int main(int argc, char **argv)
 #ifdef KACHEL_LINUX_DESKTOP
     KDBusService service(KDBusService::Unique);
     PulseMixer mixer;
-    Desktop::setMixer(&mixer);
 #else
     SingleInstance service;
     if (!service.isFirst()) {
         return 0;
     }
+    SystemMixer mixer;
 #endif
+    Desktop::setMixer(&mixer);
     ActionRegistry registry;
     auto timers = std::make_unique<TimerActions>();
     TimerActions *const timer = timers.get();
     registry.add(std::make_unique<DeckActions>());
     registry.add(std::make_unique<MultiActions>());
     registry.add(std::make_unique<DesktopActions>(QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + "/kachel/keyboard-permission"_L1));
-#ifdef KACHEL_LINUX_DESKTOP
     registry.add(std::make_unique<MediaActions>(&mixer));
+#ifdef KACHEL_LINUX_DESKTOP
     registry.add(std::make_unique<SystemActions>());
 #endif
     registry.add(std::make_unique<SoundActions>());
@@ -201,6 +204,14 @@ int main(int argc, char **argv)
     QObject::connect(&idleWatch, &IdleWatch::awayChanged, &decks, &DeckManager::setAway);
     QObject::connect(&idleWatch, &IdleWatch::lockedChanged, &decks, &DeckManager::setLocked);
     idleWatch.start();
+#else
+    Presence presence;
+    QObject::connect(&presence, &Presence::appChanged, &controller, [&controller](const QString &app) {
+        controller.setActiveApp(app, {});
+    });
+    QObject::connect(&presence, &Presence::awayChanged, &decks, &DeckManager::setAway);
+    QObject::connect(&presence, &Presence::lockedChanged, &decks, &DeckManager::setLocked);
+    presence.start();
 #endif
     MainWindow window;
     ScreenDeck deckOnScreen;
