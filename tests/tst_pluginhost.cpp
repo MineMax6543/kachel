@@ -591,6 +591,11 @@ private Q_SLOTS:
         manifest.write(content);
         manifest.close();
         createHost();
+#ifdef Q_OS_WIN
+        const QString program = dir->filePath(name + ".exe"_L1);
+        const QString waiting = u"cmd"_s;
+        const QStringList arguments{u"/d"_s, u"/c"_s, u"set /p line="_s};
+#else
         const QString program = dir->filePath(name);
 #ifdef Q_OS_MACOS
         const QString waiting = u"cat"_s; // sh starts another shell in its place
@@ -598,6 +603,7 @@ private Q_SLOTS:
 #else
         const QString waiting = u"sh"_s;
         const QStringList arguments{u"-c"_s, u"read line"_s};
+#endif
 #endif
         QVERIFY(QFile::copy(QStandardPaths::findExecutable(waiting), program));
         host->start();
@@ -674,7 +680,9 @@ private Q_SLOTS:
         command(0, {QJsonObject{{u"event"_s, u"setGlobalSettings"_s}, {u"context"_s, u"$plugin"_s}, {u"payload"_s, QJsonObject{{u"token"_s, u"secret"_s}}}}});
         const QFileInfo file(dir->filePath(u"settings/dev.kachel.scripted.json"_s));
         QVERIFY(file.exists());
+#ifndef Q_OS_WIN // where the folder of the user keeps others out
         QCOMPARE(file.permissions() & (QFile::ReadGroup | QFile::ReadOther), QFile::Permissions());
+#endif
 
         tearDown(); // and again, as after a restart
         createHost();

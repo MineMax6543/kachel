@@ -104,6 +104,9 @@ int main(int argc, char **argv)
 {
 #ifdef KACHEL_LINUX_DESKTOP
     addOwnFiles();
+#else
+    // Asking for a bus would start one on Windows, which then runs on for good.
+    qputenv("DBUS_SESSION_BUS_ADDRESS", "disabled:");
 #endif
     KIconTheme::initTheme();
     QtWebEngineQuick::initialize(); // only prepares; the browser starts with the first settings page

@@ -28,7 +28,9 @@ DeckManager::DeckManager(ProfileStore *store, ActionRegistry *registry, QObject 
 {
     m_retry.setInterval(3s);
     connect(&m_retry, &QTimer::timeout, this, &DeckManager::scan);
+#ifdef Q_OS_LINUX
     QDBusConnection::systemBus().connect(u"org.freedesktop.login1"_s, u"/org/freedesktop/login1"_s, u"org.freedesktop.login1.Manager"_s, u"PrepareForSleep"_s, this, SLOT(prepareForSleep(bool)));
+#endif
 }
 
 DeckManager::~DeckManager()

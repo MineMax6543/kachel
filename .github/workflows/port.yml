@@ -96,7 +96,8 @@ jobs:
           grep -aE "^(SKIP|QINFO)" -A1 tests.log > skipped.log || true
           python src/.github/report.py notice "Skipped and told" skipped.log 60
           if [ "${{ steps.test.outcome }}" != success ]; then
-            grep -aE "^[0-9]+/[0-9]+ Test:|^Test (Passed|Failed|Timeout)|^FAIL!|^ +Actual|^ +Expected|^ +Loc:|^QFATAL|^Test time" tests.log > short.log || true
+            # Everything about the failed ones
+            python -c 'import re; print("\n".join("\n".join(part.splitlines()[-25:]) for part in re.split(r"(?m)^(?=\d+/\d+ Test: )", open("tests.log", encoding="utf-8", errors="replace").read()) if "Test Failed" in part or ("Test:" in part and "Test Passed" not in part)))' > short.log
             python src/.github/report.py error "What failed" short.log 150
           fi
       - name: Start it
@@ -119,8 +120,14 @@ jobs:
         continue-on-error: true
         run: |
           if [ "$RUNNER_OS" = Windows ]; then
-            MSYS_NO_PATHCONV=1 "$(ls "$PWD"/result/*.exe | head -1)" /S '/D=C:\kachel'
-            src/.github/start.sh Packaged /c/kachel/bin/kachel.exe
+            MSYS_NO_PATHCONV=1 "$(ls "$PWD"/result/*.exe | head -1)" /S
+            # It chooses the folder itself, depending on who installs it.
+            for try in 1 2 3 4 5 6; do
+              app=$(ls "/c/Program Files"*/[Kk]achel/bin/kachel.exe "$(cygpath "$LOCALAPPDATA")"/{,Programs/}[Kk]achel/bin/kachel.exe 2>/dev/null | head -1) || true
+              if [ -n "$app" ]; then break; fi
+              sleep 10
+            done
+            src/.github/start.sh Packaged "${app:-not-installed}"
           else
             hdiutil attach -nobrowse -mountpoint "$PWD/dmg" result/*.dmg
             src/.github/start.sh Packaged "$PWD/dmg/kachel.app/Contents/MacOS/kachel"

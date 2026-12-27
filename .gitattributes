@@ -1,0 +1,2 @@
+# The same on every system: tests read these files, and plugins are made of them.
+* text=auto eol=lf

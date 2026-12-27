@@ -15,6 +15,13 @@ set(test_environment
     "XDG_CURRENT_DESKTOP=set:KDE"
 )
 
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    list(APPEND test_environment "DBUS_SESSION_BUS_ADDRESS=set:disabled:") # as in the app
+endif()
+if(WIN32)
+    list(APPEND test_environment "QT_QPA_FONTDIR=set:C:/Windows/Fonts") # or nothing could write
+endif()
+
 # A bus of their own keeps tests away from the running desktop, such as its media players.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(private_bus dbus-run-session --config-file=${CMAKE_CURRENT_SOURCE_DIR}/bus.conf --)

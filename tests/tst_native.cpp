@@ -60,11 +60,13 @@ private Q_SLOTS:
         edit.setFocus();
         KeySender sender({});
         QSignalSpy refused(&sender, &KeySender::refused);
-        sender.type(u"Grüße, 5 € 🙂"_s);
+        sender.type(u"Grüße, 5 €"_s);
         if (!refused.isEmpty()) {
             QSKIP("Pressing keys is not allowed here");
         }
-        QTRY_COMPARE(edit.text(), u"Grüße, 5 € 🙂"_s);
+        QTRY_COMPARE(edit.text(), u"Grüße, 5 €"_s);
+        sender.type(u"🙂"_s); // for itself, as Qt on Windows takes these in before what is waiting
+        QTRY_COMPARE(edit.text(), u"Grüße, 5 €🙂"_s);
         for (const QString &shortcut : {u"Ctrl+A"_s, u"Shift+X"_s, u"Left"_s, u"Y"_s}) {
             const QList<int> combination = keys(shortcut);
             sender.press(combination);
