@@ -58,6 +58,8 @@ class App : public QObject
     /** Name of the action that has filled the deck with keys of its own, or empty. */
     Q_PROPERTY(QString viewName READ viewName NOTIFY viewChanged)
     Q_PROPERTY(int brightness READ brightness WRITE setBrightness NOTIFY brightnessChanged)
+    /** GNOME needs an extension for some functions: “on”, “off”, “missing”, or empty elsewhere. */
+    Q_PROPERTY(QString shellExtension READ shellExtension NOTIFY shellExtensionChanged)
     Q_PROPERTY(bool autostart READ autostart WRITE setAutostart NOTIFY autostartChanged)
     Q_PROPERTY(bool canPaste READ canPaste NOTIFY canPasteChanged)
     Q_PROPERTY(KeyGridModel *keys READ keys CONSTANT)
@@ -153,6 +155,9 @@ public:
     /** Puts an icon of the library on the selected key. */
     Q_INVOKABLE bool useLibraryIcon(const QString &pack, int icon);
     /** Whether the app starts at login. */
+    static QString shellExtension();
+    Q_INVOKABLE void enableShellExtension();
+    Q_INVOKABLE static void quit();
     static bool autostart();
     void setAutostart(bool enabled);
     Q_INVOKABLE void dismissImportReport();
@@ -198,6 +203,7 @@ Q_SIGNALS:
     void otherAppsChanged();
     void importReportChanged();
     void autostartChanged();
+    void shellExtensionChanged();
     void historyChanged();
     void watchingChanged();
     void onScreenChanged();

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/screendeck.h"
 
+#include "kde/desktoplink.h"
+
 #include <KConfigGroup>
 #include <KLocalizedQmlContext>
 #include <KSharedConfig>
@@ -11,6 +13,8 @@
 #include <QQuickWindow>
 #include <QScreen>
 
+#include <wayland-client.h>
+
 #include <algorithm>
 
 using namespace Qt::StringLiterals;
@@ -18,6 +22,35 @@ using namespace Qt::StringLiterals;
 static KConfigGroup state()
 {
     return KSharedConfig::openStateConfig(u"kachelstaterc"_s)->group(u"ScreenDeck"_s);
+}
+
+/** Whether the compositor can put windows above all others. */
+static bool hasLayers()
+{
+    const auto *app = qGuiApp->nativeInterface<QNativeInterface::QWaylandApplication>();
+    if (!app || !app->display()) {
+        return false;
+    }
+    // Asked on a queue of its own, so that nothing meant for Qt gets lost.
+    bool found = false;
+    wl_event_queue *queue = wl_display_create_queue(app->display());
+    auto *display = static_cast<wl_display *>(wl_proxy_create_wrapper(app->display()));
+    wl_proxy_set_queue(reinterpret_cast<wl_proxy *>(display), queue);
+    wl_registry *registry = wl_display_get_registry(display);
+    static constexpr wl_registry_listener Listener{
+        .global = [](void *data, wl_registry *, uint32_t, const char *interface, uint32_t) {
+            if (qstrcmp(interface, "zwlr_layer_shell_v1") == 0) {
+                *static_cast<bool *>(data) = true;
+            }
+        },
+        .global_remove = [](void *, wl_registry *, uint32_t) {},
+    };
+    wl_registry_add_listener(registry, &Listener, &found);
+    wl_display_roundtrip_queue(app->display(), queue);
+    wl_registry_destroy(registry);
+    wl_proxy_wrapper_destroy(display);
+    wl_event_queue_destroy(queue);
+    return found;
 }
 
 ScreenDeck::ScreenDeck(QObject *parent)
@@ -29,7 +62,8 @@ ScreenDeck::~ScreenDeck() = default;
 
 bool ScreenDeck::isSupported()
 {
-    return QGuiApplication::platformName().startsWith("wayland"_L1);
+    static const bool supported = DesktopLink::isX11() || hasLayers();
+    return supported;
 }
 
 QQuickWindow *ScreenDeck::window() const
@@ -73,12 +107,16 @@ void ScreenDeck::setVisible(bool visible)
     const auto known = std::ranges::find(screens, name, &QScreen::name);
     window->setScreen(known == screens.end() ? QGuiApplication::primaryScreen() : *known);
 
-    auto *layer = LayerShellQt::Window::get(window);
-    layer->setScope(u"kachel-deck"_s);
-    layer->setLayer(LayerShellQt::Window::LayerTop);
-    layer->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityNone);
-    layer->setAnchors({LayerShellQt::Window::AnchorTop, LayerShellQt::Window::AnchorLeft});
-    layer->setExclusiveZone(-1); // places are counted from the edges of the screen, not of panels
+    if (DesktopLink::isX11()) {
+        window->setFlags(window->flags() | Qt::WindowStaysOnTopHint | Qt::Tool);
+    } else {
+        auto *layer = LayerShellQt::Window::get(window);
+        layer->setScope(u"kachel-deck"_s);
+        layer->setLayer(LayerShellQt::Window::LayerTop);
+        layer->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityNone);
+        layer->setAnchors({LayerShellQt::Window::AnchorTop, LayerShellQt::Window::AnchorLeft});
+        layer->setExclusiveZone(-1); // places are counted from the edges of the screen, not of panels
+    }
 
     // In the middle at first
     const QSize room = window->screen()->availableSize() - window->size();
@@ -111,7 +149,11 @@ void ScreenDeck::moveTo(QPoint place)
     }
     const QSize room = window->screen()->size() - window->size();
     m_place = QPoint(std::clamp(place.x(), 0, std::max(room.width(), 0)), std::clamp(place.y(), 0, std::max(room.height(), 0)));
-    LayerShellQt::Window::get(window)->setMargins(QMargins(m_place.x(), m_place.y(), 0, 0));
+    if (DesktopLink::isX11()) {
+        window->setPosition(window->screen()->geometry().topLeft() + m_place);
+    } else {
+        LayerShellQt::Window::get(window)->setMargins(QMargins(m_place.x(), m_place.y(), 0, 0));
+    }
     m_moving = true;
     window->update();
 }

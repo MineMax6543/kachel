@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "kde/plasma.h"
 
+#include "kde/desktoplink.h"
+
 #include <QCollator>
 #include <QDBusArgument>
 #include <QDBusConnection>
@@ -63,6 +65,12 @@ QList<QStringList> shortcutEntries(const QVariant &answer)
 }
 }
 
+bool Plasma::isRunning()
+{
+    const QString desktop = qEnvironmentVariable("XDG_CURRENT_DESKTOP");
+    return desktop.isEmpty() || desktop.split(u':').contains("KDE"_L1, Qt::CaseInsensitive);
+}
+
 QList<Plasma::Item> Plasma::shortcutGroups()
 {
     QList<Item> groups;
@@ -101,6 +109,14 @@ void Plasma::invokeShortcut(const QString &group, const QString &shortcut)
 
 QList<Plasma::Item> Plasma::virtualDesktops()
 {
+    if (const DesktopLink *link = DesktopLink::instance()) {
+        QList<Item> items;
+        const auto workspaces = link->workspaces();
+        for (const DesktopLink::Workspace &workspace : workspaces) {
+            items.append({workspace.id, workspace.name});
+        }
+        return items;
+    }
     const Address properties{Desktops.service, Desktops.path, u"org.freedesktop.DBus.Properties"_s};
     const QVariant answer = ask(properties, u"Get"_s, {Desktops.interface, u"desktops"_s}).value<QDBusVariant>().variant();
     if (!answer.canConvert<QDBusArgument>()) {
@@ -123,18 +139,24 @@ QList<Plasma::Item> Plasma::virtualDesktops()
 
 void Plasma::switchDesktop(const QString &id)
 {
+    if (DesktopLink *link = DesktopLink::instance()) {
+        link->switchTo(id);
+        return;
+    }
     const Address properties{Desktops.service, Desktops.path, u"org.freedesktop.DBus.Properties"_s};
     tell(properties, u"Set"_s, {Desktops.interface, u"current"_s, QVariant::fromValue(QDBusVariant(id))});
 }
 
 void Plasma::nextDesktop()
 {
-    tell(KWin, u"nextDesktop"_s);
+    DesktopLink *link = DesktopLink::instance();
+    link ? link->step(1) : tell(KWin, u"nextDesktop"_s);
 }
 
 void Plasma::previousDesktop()
 {
-    tell(KWin, u"previousDesktop"_s);
+    DesktopLink *link = DesktopLink::instance();
+    link ? link->step(-1) : tell(KWin, u"previousDesktop"_s);
 }
 
 QList<Plasma::Item> Plasma::activities()

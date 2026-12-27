@@ -45,7 +45,13 @@ Rectangle {
 
                 objectName: "actionList"
                 model: App.actions
-                acceptedButtons: Qt.NoButton // dragging moves actions, not the list
+
+                // Dragging moves actions, not the list. Qt before 6.9 cannot be told so.
+                Component.onCompleted: {
+                    if ("acceptedButtons" in list) {
+                        list["acceptedButtons"] = Qt.NoButton;
+                    }
+                }
 
                 delegate: QQC2.ItemDelegate {
                     id: item

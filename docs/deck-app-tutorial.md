@@ -104,7 +104,7 @@ socket.onmessage = ({ data }) => {
 
 ## 6. Try it
 
-1. Quit Kachel from the system tray, and link your folder into its plugin folder:
+1. Quit Kachel from the system tray or in **Settings → General**, and link your folder into its plugin folder:
 
    ```sh
    mkdir -p ~/.local/share/kachel/plugins

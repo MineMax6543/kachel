@@ -60,6 +60,8 @@ add_library(kachelkde STATIC
     kde/activewindow.cpp kde/activewindow.h
     kde/deckapp.cpp kde/deckapp.h
     kde/desktopactions.cpp kde/desktopactions.h
+    kde/desktoplink.cpp kde/desktoplink.h
+    kde/gnomelink.cpp kde/gnomelink.h
     kde/installedapps.cpp kde/installedapps.h
     kde/audiomixer.h
     kde/idlewatch.cpp kde/idlewatch.h
@@ -79,8 +81,10 @@ add_library(kachelkde STATIC
     kde/timeractions.cpp kde/timeractions.h
     kde/windowlist.cpp kde/windowlist.h
     kde/windowsapp.cpp kde/windowsapp.h
+    kde/x11keyboard.cpp kde/x11keyboard.h
+    kde/x11link.cpp kde/x11link.h
 )
-target_link_libraries(kachelkde PUBLIC kachelcore Qt6::DBus PRIVATE KF6::ConfigCore KF6::CoreAddons KF6::I18n KF6::KIOGui KF6::PulseAudioQt KF6::Service KSysGuard::Formatter KSysGuard::ProcessCore KSysGuard::Sensors PkgConfig::Xkbcommon Qt6::Multimedia Qt6::Network Qt6::Qml Qt6::WaylandClient)
+target_link_libraries(kachelkde PUBLIC kachelcore KF6::Service Qt6::DBus PRIVATE KF6::ConfigCore KF6::CoreAddons KF6::I18n KF6::KIOGui KF6::PulseAudioQt KSysGuard::Formatter KSysGuard::ProcessCore KSysGuard::Sensors PkgConfig::Xcb PkgConfig::Xkbcommon Qt6::Multimedia Qt6::Network Qt6::Qml Qt6::WaylandClient)
 # Written in C and not by us
 qt_generate_wayland_protocol_client_sources(kachelkde PRIVATE_CODE FILES ${WaylandProtocols_DATADIR}/staging/ext-idle-notify/ext-idle-notify-v1.xml)
 
@@ -111,6 +115,7 @@ set(qml_files
     ui/qml/ScreenDeck.qml
     ui/qml/ScreenKey.qml
     ui/qml/SettingsWindow.qml
+    ui/qml/SliderRow.qml
     ui/qml/StepsView.qml
     ui/qml/TitleStylePopup.qml
     ui/qml/preferences/AboutPage.qml
@@ -130,6 +135,7 @@ set(qml_files
     ui/qml/settings/HotkeySettings.qml
     ui/qml/settings/HotkeySwitchSettings.qml
     ui/qml/settings/KdeShortcutSettings.qml
+    ui/qml/settings/KeyRecorder.qml
     ui/qml/settings/LaunchAppSettings.qml
     ui/qml/settings/MediaSettings.qml
     ui/qml/settings/NowPlayingSettings.qml
@@ -176,7 +182,7 @@ target_link_libraries(kachelui PUBLIC kachelcore kachelimport kachelkde kachelpl
 configure_file(app/version.h.in version.h)
 file(CREATE_LINK ${PROJECT_SOURCE_DIR}/data/iconpacks ${CMAKE_CURRENT_BINARY_DIR}/iconpacks SYMBOLIC)
 add_executable(kachel
-    app/main.cpp
+    app/desktopcolors.cpp app/main.cpp
     app/mainwindow.cpp app/mainwindow.h
     app/screendeck.cpp app/screendeck.h
 )
@@ -186,7 +192,9 @@ target_link_libraries(kachel PRIVATE
     kachelactions
     kachelui
     kacheluiplugin
+    KF6::ColorScheme
     KF6::ConfigCore
+    KF6::ConfigWidgets
     KF6::CoreAddons
     KF6::Crash
     KF6::DBusAddons
@@ -199,5 +207,6 @@ target_link_libraries(kachel PRIVATE
     Qt6::QuickControls2
     Qt6::WebEngineQuick
     Qt6::Widgets
+    PkgConfig::Wayland
 )
 install(TARGETS kachel ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})

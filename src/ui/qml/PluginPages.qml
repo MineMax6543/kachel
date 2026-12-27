@@ -17,16 +17,21 @@ Item {
     property string context
     property bool ready: false
     property Item current: null
-    property var prototypes: ({})
+    property var profiles: ({})
 
     /** Every plugin has its own cookies and storage. */
     function profileFor(plugin: string): var {
-        if (!prototypes[plugin]) {
-            prototypes[plugin] = prototypeComponent.createObject(root, {
-                storageName: plugin
-            });
+        if (!profiles[plugin]) {
+            const name = JSON.stringify(plugin);
+            // Made from text, because Qt has the first one only since 6.9, and warns about the other one since then.
+            if (typeof WebEngineProfilePrototype !== "undefined") {
+                profiles[plugin] = Qt.createQmlObject(`import QtWebEngine; WebEngineProfilePrototype { storageName: ${name} }`, root).instance();
+            } else {
+                profiles[plugin] = Qt.createQmlObject(`import QtWebEngine; WebEngineProfile { storageName: ${name} }`, root);
+                profiles[plugin].offTheRecord = false; // only possible once it has a name
+            }
         }
-        return prototypes[plugin].instance();
+        return profiles[plugin];
     }
 
     // Every key gets a fresh page, because pages expect to be connected only once.
@@ -38,9 +43,9 @@ Item {
                 context: context,
                 script: page.script,
                 folder: String(page.url).replace(/[^\/]*$/, ""),
-                profile: profileFor(page.plugin),
-                url: page.url
+                profile: profileFor(page.plugin)
             });
+            current.url = page.url; // once its scripts are in place
         }
     }
 
@@ -87,6 +92,29 @@ Item {
             }
         }`
 
+    // Lets pages look like the app. Those that do not ask for these colors stay as they are.
+    readonly property string colorScript: {
+        const mix = part => Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, part);
+        const dark = Kirigami.ColorUtils.brightnessForColor(Kirigami.Theme.backgroundColor) === Kirigami.ColorUtils.Dark;
+        const colors = {
+            "scheme": dark ? "dark" : "light",
+            "background": Kirigami.Theme.backgroundColor,
+            "text": Kirigami.Theme.textColor,
+            "field": mix(0.07),
+            "line": mix(0.25),
+            "highlight": Kirigami.Theme.highlightColor
+        };
+        const rules = Object.entries(colors).map(([name, value]) => `--kachel-${name}: ${value};`).join(" ");
+        return `
+        (() => {
+            globalThis.kachelColors ??= new CSSStyleSheet();
+            kachelColors.replaceSync(":root { ${rules} }");
+            if (!document.adoptedStyleSheets.includes(kachelColors)) {
+                document.adoptedStyleSheets = [...document.adoptedStyleSheets, kachelColors];
+            }
+        })()`;
+    }
+
     Dialogs.FileDialog {
         id: fileDialog
 
@@ -111,12 +139,6 @@ Item {
         onRejected: request.dialogReject()
     }
 
-    Component {
-        id: prototypeComponent
-
-        WebEngineProfilePrototype {}
-    }
-
     component Browser: WebEngineView {
         id: browser
 
@@ -126,21 +148,45 @@ Item {
         // Pages are written for the dark window of Elgato's app.
         backgroundColor: Kirigami.ColorUtils.brightnessForColor(Kirigami.Theme.backgroundColor) === Kirigami.ColorUtils.Dark ? Kirigami.Theme.backgroundColor : "#2d2d2d"
 
-        userScripts.collection: [
-            {
-                name: "file paths",
-                sourceCode: root.filePathScript,
-                injectionPoint: WebEngineScript.DocumentCreation,
-                worldId: WebEngineScript.MainWorld,
-                runsOnSubFrames: true
-            },
-            {
-                name: "background",
-                sourceCode: root.backgroundScript,
-                injectionPoint: WebEngineScript.DocumentReady,
-                worldId: WebEngineScript.ApplicationWorld
+        // Qt 6.8 crashes if they are set any earlier.
+        Component.onCompleted: {
+            userScripts.collection = [
+                {
+                    name: "file paths",
+                    sourceCode: root.filePathScript,
+                    injectionPoint: WebEngineScript.DocumentCreation,
+                    worldId: WebEngineScript.MainWorld,
+                    runsOnSubFrames: true
+                },
+                {
+                    name: "colors",
+                    sourceCode: root.colorScript,
+                    injectionPoint: WebEngineScript.DocumentCreation,
+                    worldId: WebEngineScript.MainWorld
+                },
+                {
+                    name: "background",
+                    sourceCode: root.backgroundScript,
+                    injectionPoint: WebEngineScript.DocumentReady,
+                    worldId: WebEngineScript.ApplicationWorld
+                }
+            ];
+        }
+
+        Connections {
+            target: root
+
+            function onColorScriptChanged(): void {
+                browser.runJavaScript(root.colorScript);
             }
-        ]
+        }
+
+        // They may have changed after the page was made, but before it had loaded.
+        onLoadingChanged: info => {
+            if (info.status === WebEngineView.LoadSucceededStatus) {
+                runJavaScript(root.colorScript);
+            }
+        }
         onFileDialogRequested: request => {
             if (request.mode === FileDialogRequest.FileModeOpen || request.mode === FileDialogRequest.FileModeOpenMultiple) {
                 request.accepted = true;

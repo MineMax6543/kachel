@@ -1,6 +1,6 @@
 # What makes Kachel special
 
-What you get here because Kachel is made for KDE Plasma. For the usual Stream Deck functions, see the [comparison](parity.md).
+What you get here because Kachel is made for Linux. Most of it works on every desktop; [what works where](distributions.md) lists the exceptions. For the usual Stream Deck functions, see the [comparison](parity.md).
 
 ## Deck apps
 
@@ -33,18 +33,18 @@ Right-click the tray icon and choose **Show Deck on Screen** to use your keys wi
 
 It never takes the keyboard away from your app, so hotkeys and text go where you were typing, and the profile of that app stays.
 
-To open it with a shortcut, set one for **Show or Hide Deck on Screen** in Plasma's **System Settings → Keyboard → Shortcuts → Add New → Application**.
+To open it with a shortcut, set one for the command `kachel --screen-deck`. In Plasma, choose **Show or Hide Deck on Screen** in **System Settings → Keyboard → Shortcuts → Add New → Application**.
 
 ## Part of your desktop
 
 | Feature | What it does |
 |---|---|
-| **KDE Shortcut** | Does what any global shortcut of Plasma does, even if no keys are assigned to it |
+| **KDE Shortcut** | Plasma only: does what any of its global shortcuts does, even if no keys are assigned to it |
 | **Virtual Desktop** and **Activity** | Switch to them with a key |
-| **Hotkey** and **Type Text** on Wayland | Work in any app, after you allow it once |
-| **Now Playing** | Shows the cover and title from any media player that Plasma knows |
+| **Hotkey** and **Type Text** on Wayland | Work in any app, after you allow it once. On X11 without asking |
+| **Now Playing** | Shows the cover and title from any media player that your desktop knows |
 | **Volume** | For speakers, microphone, or a single app while it plays |
-| **System Monitor** | Every sensor that Plasma offers, such as load, temperatures or network speed, with a graph of the last minute |
+| **System Monitor** | Every sensor that Plasma knows, on any desktop, such as load, temperatures or network speed, with a graph of the last minute |
 | **Profiles for apps** | The deck changes with the active window, and goes back afterwards |
 | **Your colors** | The window follows your color scheme, and plugins get your accent color |
 

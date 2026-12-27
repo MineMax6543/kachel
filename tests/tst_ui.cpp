@@ -246,7 +246,9 @@ private Q_SLOTS:
         warnings.clear();
         connect(engine.get(), &QQmlEngine::warnings, this, [this](const QList<QQmlError> &errors) {
             for (const QQmlError &error : errors) {
-                warnings.append(error.toString());
+                if (!error.toString().contains("/org/kde/kirigami/dialogs/"_L1)) { // a mistake of Kirigami 6.24
+                    warnings.append(error.toString());
+                }
             }
         });
         KLocalization::setupLocalizedContext(engine.get());
@@ -631,9 +633,8 @@ private Q_SLOTS:
         QCOMPARE(settings(4)["path"_L1].toString(), u"~/"_s);
 
         drag(u"action:kachel.desktop"_s, u"key5"_s);
-        click(u"targetBox"_s);
+        item(u"targetBox"_s)->forceActiveFocus(); // the opened list looks different in every version
         QTest::keyClick(window, Qt::Key_Down);
-        QTest::keyClick(window, Qt::Key_Return);
         QTRY_COMPARE(settings(5)["mode"_L1].toString(), u"previous"_s);
 
         drag(u"action:kachel.shortcut"_s, u"key6"_s);
@@ -655,10 +656,9 @@ private Q_SLOTS:
         controller->assign(2, u"kachel.volume"_s);
         QTRY_COMPARE(item(u"volumeTarget"_s)->property("count").toInt(), 2);
         QTRY_COMPARE(item(u"volumeTarget"_s)->property("count").toInt(), 3); // the app comes later
-        click(u"volumeTarget"_s);
+        item(u"volumeTarget"_s)->forceActiveFocus();
         QTest::keyClick(window, Qt::Key_Down);
         QTest::keyClick(window, Qt::Key_Down);
-        QTest::keyClick(window, Qt::Key_Return);
         QTRY_COMPARE(deck()->instance(2)->settings["target"_L1].toString(), u"Music"_s);
         mixer.names = {u"Browser"_s, u"Music"_s};
         Q_EMIT mixer.changed();
@@ -666,9 +666,8 @@ private Q_SLOTS:
         QCOMPARE(item(u"volumeTarget"_s)->property("displayText").toString(), u"Music"_s);
         controller->assign(3, u"kachel.volume"_s);
         click(u"key3"_s);
-        click(u"volumeCommand"_s);
+        item(u"volumeCommand"_s)->forceActiveFocus();
         QTest::keyClick(window, Qt::Key_End);
-        QTest::keyClick(window, Qt::Key_Return);
         QTRY_COMPARE(deck()->instance(3)->settings["command"_L1].toString(), u"mute"_s);
         click(u"key2"_s);
         shot(u"media-actions"_s);
@@ -1342,6 +1341,11 @@ private Q_SLOTS:
         QTRY_COMPARE_WITH_TIMEOUT(fromPages(first).size(), 1, 20000);
         QCOMPARE(fromPages(first).first()["settings"_L1].toObject()["name"_L1], u"first"_s);
         shot(u"settings-page"_s);
+        const auto color = [this](const QString &name) {
+            return QColor(runInPage(u"getComputedStyle(document.documentElement).getPropertyValue('--kachel-%1').trim()"_s.arg(name)).toString());
+        };
+        // Those of a disabled window would be much closer to each other.
+        QTRY_COMPARE_GT(std::abs(color(u"text"_s).lightness() - color(u"background"_s).lightness()), 150);
 
         // A plugin that updates its key all the time must not disturb the page.
         for (int i = 0; i < 30; ++i) {

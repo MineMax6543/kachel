@@ -171,7 +171,7 @@ void ActionListModel::toggle(const QString &group)
     setExpanded(group, !m_expanded.contains(group));
     KConfigGroup config = state();
     config.writeEntry("Expanded", QStringList(m_expanded.begin(), m_expanded.end()));
-    config.syncNow();
+    config.sync();
 }
 
 void ActionListModel::setExpanded(const QString &group, bool expanded)

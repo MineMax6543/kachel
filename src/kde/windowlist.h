@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "kde/desktoplink.h"
+
 #include <QDBusContext>
 #include <QList>
 #include <QObject>
@@ -15,15 +17,7 @@ class WindowList : public QObject, protected QDBusContext
     Q_OBJECT
     Q_CLASSINFO("D-Bus Interface", "org.kachel.WindowList")
 public:
-    struct Window {
-        QString id;
-        QString title;
-        QString app; ///< name of its desktop file; may be empty
-        QString windowClass;
-        QString desktop; ///< name of its virtual desktop, if there are several and it is on one
-        bool active = false;
-        bool minimized = false;
-    };
+    using Window = DesktopLink::Window;
 
     explicit WindowList(QObject *parent = nullptr);
     ~WindowList() override;
@@ -32,7 +26,7 @@ public:
     void stop();
     /** In the order in which they were opened. */
     const QList<Window> &windows() const;
-    /** Whether KWin has answered. */
+    /** Whether the desktop has answered. */
     bool isKnown() const;
 
     /** Brings a window to the front, wherever it is. */
@@ -47,6 +41,9 @@ Q_SIGNALS:
     void changed();
 
 private:
+    void readLink();
+
+    DesktopLink *m_link = nullptr; ///< in place of the script where there is no KWin
     std::unique_ptr<KWinScript> m_script;
     QList<Window> m_windows;
     bool m_known = false;

@@ -592,13 +592,13 @@ private Q_SLOTS:
         manifest.close();
         createHost();
         const QString program = dir->filePath(name);
-        QVERIFY(QFile::copy(QStandardPaths::findExecutable(u"sleep"_s), program));
+        QVERIFY(QFile::copy(QStandardPaths::findExecutable(u"sh"_s), program));
         host->start();
         QTRY_COMPARE(plugin()->status(), PluginBackend::Status::Running);
         QTest::qWait(100);
         QVERIFY(!events().contains(u"applicationDidLaunch"_s));
         QProcess app;
-        app.start(program, {u"60"_s});
+        app.start(program, {u"-c"_s, u"read line"_s}); // waits
         QVERIFY(app.waitForStarted());
         QTRY_VERIFY(events().contains(u"applicationDidLaunch"_s));
         QCOMPARE(last(u"applicationDidLaunch"_s)["payload"_L1].toObject(), (QJsonObject{{u"application"_s, name + ".exe"_L1}}));

@@ -6,6 +6,8 @@
 #include "import/elgatoprofile.h"
 #include "pluginhost/pluginhost.h"
 #include "kde/autostart.h"
+#include "kde/desktoplink.h"
+#include "kde/gnomelink.h"
 #include "kde/installedapps.h"
 
 #include <KLocalizedString>
@@ -14,12 +16,13 @@
 #include <QQmlEngine>
 #include <QJSEngine>
 #include <QLoggingCategory>
+#include <QTimer>
 
 #include <algorithm>
 
 using namespace Qt::StringLiterals;
 
-Q_STATIC_LOGGING_CATEGORY(lcImport, "kachel.import", QtInfoMsg)
+Q_LOGGING_CATEGORY(lcImport, "kachel.import", QtInfoMsg)
 
 namespace
 {
@@ -442,6 +445,33 @@ void App::removeProfileApp(const QString &id, const QString &app)
     if (m_deck) {
         m_deck->removeApp(id, app);
     }
+}
+
+QString App::shellExtension()
+{
+    if (!DesktopLink::isGnome() || DesktopLink::isX11()) {
+        return {};
+    }
+    switch (GnomeLink::extensionState()) {
+    case GnomeLink::State::On:
+        return u"on"_s;
+    case GnomeLink::State::Off:
+        return u"off"_s;
+    case GnomeLink::State::Unknown:
+        break;
+    }
+    return u"missing"_s;
+}
+
+void App::enableShellExtension()
+{
+    GnomeLink::enableExtension();
+    QTimer::singleShot(1000, this, &App::shellExtensionChanged);
+}
+
+void App::quit()
+{
+    QCoreApplication::quit();
 }
 
 bool App::autostart()

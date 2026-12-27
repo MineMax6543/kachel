@@ -43,7 +43,9 @@ void WindowsApp::publish()
         keys.append(draw(window));
     }
     if (keys.isEmpty()) {
-        const QString text = m_windows->isKnown() ? i18nc("on a key", "No windows") : i18nc("on a key, while something loads", "Windows…");
+        const QString text = m_windows->isKnown() ? i18nc("on a key", "No windows")
+            : DesktopLink::isGnome() && !DesktopLink::isX11() ? i18nc("on a key: something is missing, which the settings of Kachel help with", "See settings")
+                                                              : i18nc("on a key, while something loads", "Windows…");
         keys.append({u"none"_s, KeyArt::key(KeyArt::line(text, 53, 15)), text});
     }
     Q_EMIT changed(keys);

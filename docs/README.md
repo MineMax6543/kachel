@@ -1,6 +1,6 @@
 # Kachel documentation
 
-Kachel lets you use your Stream Deck on KDE Plasma, with the plugins you know.
+Kachel lets you use your Stream Deck on Linux, with the plugins you know.
 
 ![How Kachel works](images/overview.svg)
 
@@ -10,7 +10,8 @@ Kachel lets you use your Stream Deck on KDE Plasma, with the plugins you know.
 
 | Page | What you find there |
 |---|---|
-| [What makes Kachel special](features.md) | Deck apps, the deck on the screen, and what it does with Plasma |
+| [What makes Kachel special](features.md) | Deck apps, the deck on the screen, and what it does with your desktop |
+| [Distributions and desktops](distributions.md) | How to install it, and what works on Plasma, GNOME and X11 |
 | [Comparison with Elgato's app](parity.md) | What works, what is different and what is missing |
 | [Reference](reference.md) | Every option, files and settings, and how to build Kachel |
 | [Roadmap](roadmap.md) | What is planned |

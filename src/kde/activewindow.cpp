@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "kde/activewindow.h"
 
+#include "kde/desktoplink.h"
+
 #include <QDBusConnection>
 #include <QGuiApplication>
 #include <QLoggingCategory>
@@ -45,6 +47,17 @@ ActiveWindow::ActiveWindow(QObject *parent)
 
 void ActiveWindow::start()
 {
+    if (const DesktopLink *link = DesktopLink::instance()) {
+        const auto read = [this, link] {
+            const DesktopLink::Window window = link->active();
+            if (link->isConnected() && window.id != std::exchange(m_window, window.id)) {
+                activated(window.app, window.windowClass);
+            }
+        };
+        connect(link, &DesktopLink::changed, this, read);
+        read();
+        return;
+    }
     m_script.start();
 }
 
@@ -57,7 +70,7 @@ void ActiveWindow::activated(const QString &appId, const QString &windowClass)
     qCDebug(lcWindow) << "In front:" << appId << windowClass;
     // The own window is where profiles are edited, so it must not change them. The same goes for
     // file dialogs, which belong to the desktop.
-    if (appId == QGuiApplication::desktopFileName() || appId == "org.freedesktop.impl.portal.desktop.kde"_L1) {
+    if (appId == QGuiApplication::desktopFileName() || appId.startsWith("org.freedesktop.impl.portal.desktop."_L1) || windowClass.startsWith("xdg-desktop-portal"_L1, Qt::CaseInsensitive)) {
         m_settle.stop();
         return;
     }

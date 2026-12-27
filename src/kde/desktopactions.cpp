@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "kde/desktopactions.h"
 
+#include "kde/desktoplink.h"
 #include "kde/installedapps.h"
 #include "kde/plasma.h"
 #include "kde/windowsapp.h"
@@ -9,7 +10,6 @@
 #include <KIO/CommandLauncherJob>
 #include <KIO/OpenUrlJob>
 #include <KLocalizedString>
-#include <KService>
 
 #include <QDesktopServices>
 #include <QDir>
@@ -91,6 +91,12 @@ QList<ActionDefinition> DesktopActions::actions() const
     ActionDefinition hotkey = define(Hotkey, i18n("Hotkey"), u"tabler-keyboard"_s, i18n("Presses a key combination in the app in front, for as long as you hold the key"));
     hotkey.actsOnPress = true;
     hotkeys.actsOnPress = true;
+    // Left out of the list where the desktop has no such thing. Keys that have them already stay.
+    ActionDefinition shortcut = define(KdeShortcut, i18n("KDE Shortcut"), u"tabler-command"_s, i18n("Does what a global shortcut does, even if no key is assigned to it"));
+    ActionDefinition desktop = define(VirtualDesktop, i18n("Virtual Desktop"), u"tabler-layout-dashboard"_s, i18n("Changes to another virtual desktop"));
+    ActionDefinition activity = define(Activity, i18n("Activity"), u"tabler-stack-2"_s, i18n("Changes to another activity"));
+    shortcut.visible = activity.visible = Plasma::isRunning();
+    windows.visible = desktop.visible = Plasma::isRunning() || DesktopLink::instance();
     return {
         define(LaunchApp, i18n("Start App"), u"tabler-apps"_s, i18n("Starts an app or a Steam game")),
         define(OpenFile, i18n("Open File or Folder"), u"tabler-file"_s, i18n("Opens a file or folder with its usual app")),
@@ -99,9 +105,9 @@ QList<ActionDefinition> DesktopActions::actions() const
         hotkey,
         hotkeys,
         define(TypeText, i18n("Type Text"), u"tabler-cursor-text"_s, i18n("Types a text into the app in front")),
-        define(KdeShortcut, i18n("KDE Shortcut"), u"tabler-command"_s, i18n("Does what a global shortcut does, even if no key is assigned to it")),
-        define(VirtualDesktop, i18n("Virtual Desktop"), u"tabler-layout-dashboard"_s, i18n("Changes to another virtual desktop")),
-        define(Activity, i18n("Activity"), u"tabler-stack-2"_s, i18n("Changes to another activity")),
+        shortcut,
+        desktop,
+        activity,
         windows,
     };
 }
@@ -238,7 +244,7 @@ void DesktopActions::keyDown(const ActionEvent &event)
 
     if (event.action == LaunchApp) {
         const QString app = event.settings["app"_L1].toString();
-        if (const KService::Ptr service = KService::serviceByDesktopName(app)) {
+        if (const KService::Ptr service = InstalledApps::service(app)) {
             start(new KIO::ApplicationLauncherJob(service));
         } else if (app.startsWith("steam_app_"_L1)) {
             start(new KIO::OpenUrlJob(QUrl("steam://rungameid/"_L1 + app.sliced(10))));

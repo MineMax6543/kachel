@@ -12,7 +12,7 @@ SettingsForm {
         Kirigami.FormData.label: i18nc("@label:textbox", "Command:")
         objectName: "commandField"
         Layout.fillWidth: true
-        font: Kirigami.Theme.fixedWidthFont
+        font: Kirigami.Theme.fixedWidthFont ?? Kirigami.Theme.defaultFont // it is new
         placeholderText: "notify-send Hello"
         text: root.settings.command ?? ""
         onTextEdited: root.set("command", text)

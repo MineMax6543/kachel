@@ -6,8 +6,8 @@
 </p>
 
 <p align="center">
-  Use your Stream Deck on KDE Plasma, with the plugins you know.<br>
-  <img alt="KDE Plasma 6" src="https://img.shields.io/badge/KDE_Plasma-6-3daee9">
+  Use your Stream Deck on Linux, with the plugins you know.<br>
+  <img alt="Linux" src="https://img.shields.io/badge/Linux-Wayland_and_X11-3daee9">
   <a href="LICENSE"><img alt="License: GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-f67400"></a>
 </p>
 
@@ -15,8 +15,9 @@
 
 ![How Kachel works](docs/images/overview.svg)
 
-- **Native:** a real KDE app that follows your colors and knows your apps, windows, shortcuts,
-  media players and sound devices.
+- **Native:** no browser window, but a real Linux app that is light or dark like your desktop and
+  knows your apps, windows, media players and sound devices. At home on KDE Plasma, and it also runs on
+  GNOME and X11 desktops.
 - **Runs Stream Deck plugins:** those written for Node.js, as HTML pages or as Linux programs.
 - **Familiar:** drag actions onto keys, and bring your `.streamDeckProfile` files with you.
 
@@ -28,7 +29,12 @@ On Arch Linux and CachyOS:
 2. Build and install it: `cd kachel/packaging && makepkg -si`
 3. Start **Kachel** from the application menu.
 
-Other distributions: [build it yourself](docs/reference.md#build-and-run).
+On Debian 13, Ubuntu, Linux Mint, Fedora and openSUSE:
+[make a package with one command](docs/distributions.md#install).
+
+**On GNOME,** log out and in again, then press **Settings → General → Turn On the GNOME Extension**.
+Without it, everything works except what needs to know your windows.
+[What works where](docs/distributions.md)
 
 ## Connect
 
@@ -37,7 +43,7 @@ Other distributions: [build it yourself](docs/reference.md#build-and-run).
 | **The deck** | Plug it in; it appears by itself. Quit other Stream Deck apps such as OpenDeck first, because only one can use the deck at a time. |
 | **Plugins** | Drop a `.kachelPlugin` or `.streamDeckPlugin` file onto the window, or use **Settings → Plugins → Install from File…** |
 | **Your old profiles** | **Settings → Profiles → Import Profiles or Backup…** Kachel tells you what it could not take over. |
-| **Every day** | Turn on **Settings → General → Start at login**. Kachel then waits in the system tray. |
+| **Every day** | Turn on **Settings → General → Start at login**. Kachel then waits in the system tray, or in the background where there is none, as on GNOME. |
 
 ## What you get
 
@@ -100,6 +106,7 @@ personal data into their logs.
 **[Roadmap](docs/roadmap.md)** ·
 **[Writing plugins](docs/plugins.md)** ·
 **[Deck App standard](docs/deck-apps.md)** ·
+**[Distributions and desktops](docs/distributions.md)** ·
 **[Building and reference](docs/reference.md)** ·
 **[Website](https://minemax6543.github.io/kachel/)**
 

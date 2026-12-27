@@ -73,7 +73,12 @@ WindowList::~WindowList() = default;
 
 void WindowList::start()
 {
-    if (m_script) {
+    if (m_script || m_link) {
+        return;
+    }
+    if (m_link = DesktopLink::instance(); m_link) {
+        connect(m_link, &DesktopLink::changed, this, &WindowList::readLink);
+        readLink();
         return;
     }
     m_script = std::make_unique<KWinScript>(u"org.kachel.windowlist"_s, Script, u"/WindowList"_s, this);
@@ -83,8 +88,19 @@ void WindowList::start()
     m_script->start();
 }
 
+void WindowList::readLink()
+{
+    m_known = m_link->isConnected();
+    m_windows = m_link->windows();
+    Q_EMIT changed();
+}
+
 void WindowList::stop()
 {
+    if (m_link) {
+        disconnect(m_link, nullptr, this, nullptr);
+        m_link = nullptr;
+    }
     m_script.reset();
     m_windows.clear();
     m_known = false;
@@ -102,12 +118,13 @@ bool WindowList::isKnown() const
 
 void WindowList::activate(const QString &id)
 {
-    run(0, id);
+    m_link ? m_link->activate(id) : run(0, id);
 }
 
 void WindowList::toggleMinimized(const QString &id)
 {
-    run(2, id);
+    // Only asked for the one in front, which is not minimized
+    m_link ? m_link->minimize(id) : run(2, id);
 }
 
 void WindowList::report(const QString &windows)

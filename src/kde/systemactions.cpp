@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "kde/systemactions.h"
 
+#include "kde/installedapps.h"
 #include "kde/taskmanager.h"
 
 #include <KIO/ApplicationLauncherJob>
 #include <KLocalizedString>
-#include <KService>
 
 #include <formatter/Formatter.h>
 #include <sensors/Sensor.h>
@@ -220,7 +220,10 @@ void SystemActions::keyDown(const ActionEvent &event)
         m_apps.open<TaskManager>(event, event.deck ? event.deck->viewColumns() : 7, event.deck ? event.deck->viewRows() : 4);
         return;
     }
-    const KService::Ptr service = KService::serviceByDesktopName(u"org.kde.plasma-systemmonitor"_s);
+    KService::Ptr service;
+    for (const QString &app : {u"org.kde.plasma-systemmonitor"_s, u"org.gnome.SystemMonitor"_s, u"gnome-system-monitor"_s, u"mate-system-monitor"_s, u"xfce4-taskmanager"_s, u"net.nokyan.Resources"_s, u"io.missioncenter.MissionCenter"_s}) {
+        service = service ? service : InstalledApps::service(app);
+    }
     if (!service) {
         Q_EMIT feedbackRequested(event.context, false);
         return;

@@ -98,7 +98,7 @@ Kirigami.Dialog {
             description: i18n("The deck changes its brightness while it shows this profile.")
             onToggled: root.apply()
         }
-        FormCard.FormSliderDelegate {
+        SliderRow {
             id: brightness
 
             objectName: "ownBrightnessSlider"

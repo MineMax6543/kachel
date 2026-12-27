@@ -29,6 +29,7 @@ Q_SIGNALS:
 private:
     KWinScript m_script;
     QTimer m_settle;
+    QString m_window; ///< the one that was in front last, where there is no KWin
     QString m_appId;
     QString m_windowClass;
 };

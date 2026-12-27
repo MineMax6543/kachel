@@ -13,7 +13,7 @@ What may come next, in the planned order. There are no dates, and the order can 
 - [ ] **A deck on the screen with keys of its own,** for people without a Stream Deck.
 - [ ] **Windows plugins through Wine.**
 - [ ] **Find and update plugins** inside Kachel.
-- [ ] **Packages** for other distributions, such as the AUR and Flatpak.
+- [ ] **Finished downloads** of the packages, and the AUR.
 - [ ] **Translations** of the window.
 
 ## Not planned
@@ -36,4 +36,5 @@ What may come next, in the planned order. There are no dates, and the order can 
 - [x] Icon library and icon packs
 - [x] Sounds, a picture behind all keys, the deck on the screen
 - [x] Deck apps: task manager, mixer, windows
+- [x] GNOME, X11, and packages for Debian, Ubuntu, Fedora and openSUSE
 - [x] Deck apps in plugins, with a [standard](deck-apps.md) that others can use

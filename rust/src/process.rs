@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Runs the program of a plugin. HTML plugins run in a small browser of their own.
 
+use std::env;
 use std::fs::{self, Permissions};
 use std::io::{self, Read};
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError, mpsc};
 use std::thread;
@@ -51,7 +52,12 @@ impl Launch<'_> {
     pub fn arguments(&self) -> Vec<String> {
         let mut arguments = match self.manifest.kind {
             // Nodejs.Debug is ignored on purpose: it would open a debugger port for every plugin.
-            PluginKind::Node => vec!["--enable-source-maps".to_owned(), "--no-global-search-paths".to_owned(), self.code()],
+            PluginKind::Node => {
+                let mut options = vec!["--enable-source-maps".to_owned(), "--no-global-search-paths".to_owned()];
+                options.extend(option_for_websocket(&node_version()).map(str::to_owned));
+                options.push(self.code());
+                options
+            }
             PluginKind::Html => vec![self.manifest.uuid.clone(), self.code()],
             _ => Vec::new(),
         };
@@ -63,7 +69,7 @@ impl Launch<'_> {
 
     fn program(&self) -> Result<String, StartError> {
         match self.manifest.kind {
-            PluginKind::Node => files::find_program("node").map(|path| files::text(&path)).ok_or(StartError::NoNode),
+            PluginKind::Node => find_node().map(|path| files::text(&path)).ok_or(StartError::NoNode),
             PluginKind::Html => Ok(self.web_host.to_owned()),
             _ => {
                 // Zip files made on Windows lose the executable bit.
@@ -188,11 +194,25 @@ impl Drop for Process {
     }
 }
 
+/// Newer versions than 21 have `WebSocket` by themselves, which plugins without dependencies need.
+/// Older ones, such as in Debian 13, only have it if asked.
+fn option_for_websocket(version: &str) -> Option<&'static str> {
+    let mut numbers = version.split('.').map_while(|number| number.parse::<u32>().ok());
+    let version = (numbers.next()?, numbers.next()?);
+    ((20, 10)..(22, 0)).contains(&version).then_some("--experimental-websocket")
+}
+
+/// The package for systems with an old Node.js brings its own, next to the folder of the app.
+fn find_node() -> Option<PathBuf> {
+    let own = env::current_exe().ok()?.parent()?.join("../libexec/kachel-node");
+    if own.is_file() { Some(own) } else { files::find_program("node") }
+}
+
 /// Version of the installed Node.js, or an empty string.
 pub fn node_version() -> String {
     static VERSION: OnceLock<String> = OnceLock::new();
     let ask = || {
-        let output = Command::new(files::find_program("node")?).arg("--version").stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+        let output = Command::new(find_node()?).arg("--version").stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
         Some(String::from_utf8_lossy(&output.stdout).trim().trim_start_matches('v').to_owned())
     };
     VERSION.get_or_init(|| ask().unwrap_or_default()).clone()
@@ -204,6 +224,13 @@ mod tests {
     use super::*;
     use crate::server::Inbox;
     use std::time::Instant;
+
+    #[test]
+    fn websocket_of_older_versions() {
+        for (version, needed) in [("18.19.1", false), ("20.9.0", false), ("20.19.2", true), ("21.0.0", true), ("22.0.0", false), ("26.15.0", false), ("", false), ("x", false)] {
+            assert_eq!(option_for_websocket(version).is_some(), needed, "{version}");
+        }
+    }
 
     /// Runs @p script as a plugin.
     fn start(folder: &Path, script: &str) -> (Process, Inbox) {

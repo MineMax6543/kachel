@@ -4,13 +4,19 @@
 #include <QList>
 #include <QString>
 
-/** Things the Plasma desktop can be asked for over D-Bus. The lists wait for the answer. */
+/**
+ * Things the Plasma desktop can be asked for over D-Bus. The lists wait for the answer. Virtual
+ * desktops work in others, too, see desktoplink.h.
+ */
 namespace Plasma
 {
 struct Item {
     QString id;
     QString name;
 };
+
+/** Whether this is a Plasma session, or an unknown one. */
+bool isRunning();
 
 /** Apps and parts of the desktop that have global shortcuts. */
 QList<Item> shortcutGroups();

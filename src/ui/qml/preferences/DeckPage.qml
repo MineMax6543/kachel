@@ -12,7 +12,7 @@ PreferencePage {
         title: App.deckNames[App.deckIndex] ?? ""
     }
     FormCard.FormCard {
-        FormCard.FormSliderDelegate {
+        SliderRow {
             objectName: "brightnessSlider"
             visible: App.options.hasScreen
             label: i18nc("@label:slider", "Brightness")

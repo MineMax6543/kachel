@@ -20,7 +20,7 @@ public:
     explicit ScreenDeck(QObject *parent = nullptr);
     ~ScreenDeck() override;
 
-    /** Needs layers for windows, which are a part of Wayland. */
+    /** Works on X11 and where Wayland has layers for windows, which GNOME does not. */
     static bool isSupported();
 
     bool isVisible() const;

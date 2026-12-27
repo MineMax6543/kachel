@@ -19,7 +19,32 @@ class TestInstalledApps : public QObject
         QVERIFY(file.open(QIODevice::WriteOnly) && file.write(text) == text.size());
     }
 
+    QTemporaryDir m_home;
+
 private Q_SLOTS:
+    void initTestCase()
+    {
+        // A desktop without a menu file, as GNOME on Debian: only Plasma and some others bring one.
+        qputenv("XDG_DATA_DIRS", m_home.filePath(u"share"_s).toUtf8());
+        qputenv("XDG_DATA_HOME", m_home.filePath(u"data"_s).toUtf8());
+        qputenv("XDG_CONFIG_DIRS", m_home.filePath(u"etc"_s).toUtf8());
+        qputenv("XDG_CONFIG_HOME", m_home.filePath(u"config"_s).toUtf8());
+        qputenv("XDG_CACHE_HOME", m_home.filePath(u"cache"_s).toUtf8());
+        write(m_home.filePath(u"share/applications/org.example.Editor.desktop"_s),
+              "[Desktop Entry]\nType=Application\nName=Editor\nExec=true\nIcon=editor\nCategories=Utility;\nStartupWMClass=the-editor\n");
+        write(m_home.filePath(u"share/applications/hidden.desktop"_s), "[Desktop Entry]\nType=Application\nName=Hidden\nExec=true\nNoDisplay=true\n");
+    }
+
+    void withoutMenuFile()
+    {
+        const auto apps = InstalledApps::all();
+        QCOMPARE(apps.size(), 1);
+        QCOMPARE(apps[0].id, u"org.example.Editor"_s);
+        QCOMPARE(apps[0].name, u"Editor"_s);
+        QCOMPARE(InstalledApps::find(u"org.example.Editor"_s).icon, u"editor"_s);
+        QVERIFY(InstalledApps::idsForWindow({}, u"The-Editor"_s).contains(u"org.example.Editor"_s));
+    }
+
     void steamGames()
     {
         QTemporaryDir dir;
@@ -39,7 +64,7 @@ private Q_SLOTS:
     void unknownApp()
     {
         QCOMPARE(InstalledApps::find(u"org.example.unknown"_s).name, u"org.example.unknown"_s);
-        QCOMPARE(InstalledApps::idsForWindow(u"org.example.unknown.desktop"_s, u"Unknown"_s), (QStringList{u"org.example.unknown"_s, u"Unknown"_s}));
+        QCOMPARE(InstalledApps::idsForWindow(u"org.example.unknown.desktop"_s, u"Unknown"_s), (QStringList{u"org.example.unknown"_s, u"Unknown"_s, u"unknown"_s}));
         QCOMPARE(InstalledApps::idsForWindow({}, {}), QStringList());
     }
 };

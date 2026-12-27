@@ -1,0 +1,7 @@
+#!/bin/sh
+# A deck that is already plugged in gets the new permissions.
+udevadm control --reload 2> /dev/null || true
+udevadm trigger --action=change --subsystem-match=hidraw --property-match=ID_VENDOR_ID=0fd9 2> /dev/null || true
+if [ -f /etc/apparmor.d/kachel ] && aa-enabled --quiet 2> /dev/null; then
+    apparmor_parser --replace --write-cache --skip-bad-cache /etc/apparmor.d/kachel || true
+fi

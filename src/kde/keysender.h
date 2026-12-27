@@ -7,10 +7,14 @@
 #include <QObject>
 
 #include <functional>
+#include <memory>
+
+class X11Keyboard;
 
 /**
  * Presses keys in other apps. Wayland only allows this with the user's permission, which the
- * desktop asks for the first time; after that it recognises the token kept in a file.
+ * desktop asks for the first time; after that it recognises the token kept in a file. X11 allows
+ * it to everybody.
  */
 class KeySender : public QObject
 {
@@ -49,6 +53,7 @@ private:
     void close();
     void request(const QString &method, const QVariantList &arguments, QVariantMap options, const Response &response);
 
+    std::unique_ptr<X11Keyboard> m_x11;
     const QString m_tokenFile;
     State m_state = State::Closed;
     QDBusObjectPath m_session;

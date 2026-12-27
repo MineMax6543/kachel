@@ -1,0 +1,10 @@
+# Ubuntu allows only programs with a profile the user namespaces that the sandbox of the
+# browser needs, in which plugins show their settings. Everything else stays as it is without one.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile kachel @KACHEL_PROGRAMS@ flags=(unconfined) {
+  userns,
+
+  include if exists <local/kachel>
+}

@@ -239,6 +239,15 @@ All arguments are strings; `info` and `actionInfo` contain JSON. Register as a p
 - `window.open` works for pages of your plugin. Web addresses open in the user's browser.
 - An `<input type="file">` returns the full path as `C:\fakepath\<percent-encoded path>`, as in Elgato's app.
 - Elgato's usual dark background, `rgb(45, 45, 45)`, becomes transparent so that the page matches Kachel's window. Other colors stay.
+- To look like the rest of the window, use Kachel's colors. They change with the desktop between light and dark. Outside of Kachel there are none, so give a second one: `color: var(--kachel-text, #d8d8d8)`.
+
+  | Variable | Use |
+  |---|---|
+  | `--kachel-background`, `--kachel-text` | The page |
+  | `--kachel-field`, `--kachel-line` | Inside and border of inputs and buttons |
+  | `--kachel-highlight` | What is selected |
+  | `--kachel-scheme` | `light` or `dark`, for `color-scheme` |
+
 - `sdpi-components` works.
 
 ## Pictures and titles
@@ -251,7 +260,7 @@ All arguments are strings; `info` and `actionInfo` contain JSON. Register as a p
 
 ## Test and debug
 
-**Without packing every time:** quit Kachel from the system tray and link your folder into the plugin folder. After the next start, Kachel uses it from there.
+**Without packing every time:** quit Kachel from the system tray or in **Settings → General**, and link your folder into the plugin folder. After the next start, Kachel uses it from there.
 
 ```sh
 ln -s "$PWD/com.example.weather.sdPlugin" ~/.local/share/kachel/plugins/

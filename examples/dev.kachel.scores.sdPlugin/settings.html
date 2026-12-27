@@ -3,12 +3,19 @@
 <head>
     <meta charset="utf-8">
     <style>
-        body { margin: 0; color: #d8d8d8; background: #2d2d2d; font: 14px sans-serif; }
-        input { width: 20em; margin-left: 8px; }
+        /* Kachel's colors, or dark ones where there are none. */
+        :root { color-scheme: var(--kachel-scheme, dark); }
+        body { margin: 0; color: var(--kachel-text, #d8d8d8); background: var(--kachel-background, #2d2d2d); font: 14px system-ui, sans-serif; }
+        .row { display: flex; align-items: center; gap: 10px; margin: 2px 2px 10px; }
+        input, button { box-sizing: border-box; padding: 6px 10px; color: inherit; background: var(--kachel-field, #3b3f46); border: 1px solid var(--kachel-line, #555a63); border-radius: 6px; font: inherit; }
+        input:focus-visible, button:hover, button:focus-visible { border-color: var(--kachel-highlight, #3daee9); outline: none; }
+        small { opacity: .7; }
+        input { flex: 1; min-width: 0; max-width: 28em; }
     </style>
 </head>
 <body>
-    <label>Players <input id="names" placeholder="Red, Green, Blue, Yellow"></label>
+    <div class="row"><label for="names">Players</label> <input id="names" placeholder="Red, Green, Blue, Yellow"></div>
+    <div class="row"><small>Separate the names with commas. Press the key to open the score on the whole deck.</small></div>
     <script>
         // Kachel calls this once the page has loaded.
         function connectElgatoStreamDeckSocket(port, uuid, registerEvent, info, actionInfo) {

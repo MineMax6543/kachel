@@ -6,6 +6,7 @@
 
 - [What makes it special](features.md)
 - [Comparison with Elgato's app](parity.md)
+- [Distributions and desktops](distributions.md)
 - [Reference](reference.md)
 - [Roadmap](roadmap.md)
 

@@ -28,7 +28,7 @@ On a deck with dials, drag an action onto the strip above a dial. Actions that d
 
 ## Deck on the screen
 
-**Show Deck on Screen** in the tray menu, or `kachel --screen-deck`, shows the connected deck above all windows. Keys stay pressed for as long as you hold the mouse button. Drag the empty space to move it, and use the wheel on dials. It needs Wayland.
+**Show Deck on Screen** in the tray menu, or `kachel --screen-deck`, works in Plasma and on X11. It shows the connected deck above all windows. Keys stay pressed for as long as you hold the mouse button. Drag the empty space to move it, and use the wheel on dials. It needs Wayland.
 
 ## Mixer
 
@@ -94,7 +94,7 @@ Dials act as soon as you press them. If another page or profile appears while yo
 
 - Drives show their temperature if they are NVMe drives, and their size otherwise.
 - The disk use of programs that run as another user, such as system services, is not known. It is shown as 0 or left out.
-- What Plasma cannot measure on a graphics card is left out.
+- What Plasma's measuring service cannot see on a graphics card is left out.
 
 - Only apps can be quit, including helpers that start with Plasma. Parts of the system and Kachel itself are shown without that key.
 - All processes of an app end together. For a terminal, that includes what runs inside it.
@@ -137,7 +137,7 @@ Plugins written for Node.js, as HTML pages or as Linux programs work. Plugins th
 
 ## Build and run
 
-Needs Rust, Qt 6, KDE Frameworks 6, CMake, Ninja and the packages listed in [packaging/PKGBUILD](https://github.com/MineMax6543/kachel/blob/main/packaging/PKGBUILD).
+To install it, [make a package](distributions.md#install). To work on it, build it in its folder. Needs Rust, Qt 6.8, KDE Frameworks 6, CMake, Ninja and the packages listed in [packaging/PKGBUILD](https://github.com/MineMax6543/kachel/blob/main/packaging/PKGBUILD).
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
@@ -165,7 +165,7 @@ A plugin, profile or icon pack file or a `streamdeck://` address can follow. The
 | `rust/` | The core in Rust: talks to the deck, keeps profiles, runs plugins and their WebSocket server, reads plugin packages and Elgato profiles |
 | `src/bridge/` | Connects the core to the C++ code. [rust/src/bridge.rs](https://github.com/MineMax6543/kachel/blob/main/rust/src/bridge.rs) lists everything the two exchange |
 | `src/device/`, `src/core/`, `src/import/`, `src/pluginhost/` | Thin C++ classes around the core, and the drawing of keys |
-| `src/kde/`, `src/actions/` | The built-in actions, which use Plasma's own C++ libraries |
+| `src/kde/`, `src/actions/` | The built-in actions, which use KDE's C++ libraries, X11 and an extension for GNOME in `data/gnome-shell/` |
 | `src/ui/`, `src/app/` | The window, made with Qt Quick and Kirigami |
 
 C++ calls the core, never the other way round. The core answers with a list of things to do, such as drawing a key.

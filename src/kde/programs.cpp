@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "kde/programs.h"
 
-#include <KService>
+#include "kde/installedapps.h"
 
 #include <formatter/Unit.h>
 #include <processcore/process_data_model.h>
@@ -81,7 +81,7 @@ void Programs::update()
             if (program.isApp) {
                 auto look = m_looks.constFind(app);
                 if (look == m_looks.cend()) {
-                    const KService::Ptr service = KService::serviceByDesktopName(app);
+                    const KService::Ptr service = InstalledApps::service(app);
                     look = m_looks.insert(app, service ? Look{service->name(), service->icon()} : Look{app.section(u'.', -1), {}});
                 }
                 program.name = look->name;

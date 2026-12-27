@@ -1,0 +1,7 @@
+{
+    "uuid": "kachel@minemax6543.github.io",
+    "name": "Kachel",
+    "description": "Tells Kachel, the app for the Stream Deck, which windows and workspaces there are, and lets it switch between them.",
+    "url": "https://github.com/MineMax6543/kachel",
+    "shell-version": ["45", "46", "47", "48", "49", "50", "51"]
+}

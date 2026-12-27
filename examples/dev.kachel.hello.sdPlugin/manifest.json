@@ -4,9 +4,9 @@
     "Version": "1.0.0.0",
     "Author": "Kachel",
     "Description": "Counts key presses. A starting point for plugins of your own.",
-    "Icon": "key",
+    "Icon": "icon",
     "Category": "Hello Kachel",
-    "CategoryIcon": "key",
+    "CategoryIcon": "icon",
     "SDKVersion": 2,
     "Software": { "MinimumVersion": "7.1" },
     "OS": [{ "Platform": "windows", "MinimumVersion": "10" }, { "Platform": "mac", "MinimumVersion": "12" }],
@@ -18,8 +18,8 @@
             "UUID": "dev.kachel.hello.counter",
             "Name": "Counter",
             "Tooltip": "Counts how often you press it",
-            "Icon": "key",
-            "States": [{ "Image": "key", "TitleAlignment": "middle" }]
+            "Icon": "icon",
+            "States": [{ "Image": "key", "TitleAlignment": "middle", "FontSize": 20 }]
         }
     ]
 }

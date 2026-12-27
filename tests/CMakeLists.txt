@@ -1,7 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The tests neither read nor write the settings of whoever runs them, and always look the same.
 set(test_config ${CMAKE_CURRENT_BINARY_DIR}/config)
-file(READ /usr/share/color-schemes/BreezeDark.colors test_colors)
+set(test_colors "")
+if(EXISTS /usr/share/color-schemes/BreezeDark.colors)
+    file(READ /usr/share/color-schemes/BreezeDark.colors test_colors)
+endif()
 file(WRITE ${test_config}/kdeglobals "${test_colors}\n[Icons]\nTheme=breeze-dark\n")
 set(test_environment
     "XDG_CONFIG_HOME=set:${test_config}"
@@ -9,6 +12,7 @@ set(test_environment
     "XDG_CACHE_HOME=set:${CMAKE_CURRENT_BINARY_DIR}/cache"
     "XDG_STATE_HOME=set:${CMAKE_CURRENT_BINARY_DIR}/state"
     "QT_QPA_PLATFORM=set:offscreen"
+    "XDG_CURRENT_DESKTOP=set:KDE"
 )
 
 # A bus of their own keeps tests away from the running desktop, such as its media players.
@@ -52,6 +56,15 @@ kachel_bus_test(tst_windowsapp kachelkde)
 kachel_bus_test(tst_desktopactions kachelkde PkgConfig::Xkbcommon)
 kachel_bus_test(tst_mediaactions kachelkde Qt6::Network)
 kachel_bus_test(tst_timeractions kachelkde)
+
+kachel_bus_test(tst_gnome kachelkde)
+set_property(TEST tst_gnome APPEND PROPERTY ENVIRONMENT_MODIFICATION "XDG_CURRENT_DESKTOP=set:ubuntu:GNOME")
+
+# On an X server of its own
+add_executable(tst_x11 tst_x11.cpp)
+target_link_libraries(tst_x11 PRIVATE Qt6::Test Qt6::Widgets kachelkde)
+add_test(NAME tst_x11 COMMAND ${private_bus} ${CMAKE_CURRENT_SOURCE_DIR}/xserver.sh $<TARGET_FILE:tst_x11>)
+set_tests_properties(tst_x11 PROPERTIES ENVIRONMENT_MODIFICATION "${test_environment};XDG_CURRENT_DESKTOP=set:Openbox" SKIP_RETURN_CODE 77 TIMEOUT 90)
 
 # Nothing of this can be heard.
 foreach(name tst_pulsemixer tst_soundactions)

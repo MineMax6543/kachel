@@ -40,5 +40,5 @@ bool Autostart::setEnabled(bool enabled)
     group.writeEntry("Icon", u"kachel"_s);
     group.writeEntry("Exec", KShell::joinArgs({QCoreApplication::applicationFilePath(), u"--background"_s}));
     group.deleteEntry("Hidden");
-    return entry.syncNow();
+    return entry.sync();
 }

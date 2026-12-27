@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "actions/deckactions.h"
 #include "actions/multiactions.h"
+#include "app/desktopcolors.h"
 #include "app/mainwindow.h"
 #include "app/screendeck.h"
 #include "core/deckmanager.h"
@@ -25,6 +26,7 @@
 #include <KLocalizedString>
 #include <KSignalHandler>
 #include <KStatusNotifierItem>
+#include <KStyleManager>
 
 #include <QApplication>
 #include <QDBusConnection>
@@ -69,17 +71,35 @@ static void notify(const QString &title, const QString &text)
     QDBusConnection::sessionBus().asyncCall(message);
 }
 
+/**
+ * A package that brings its own libraries has their files in a folder of its own, too, such as colors.
+ * It comes last, so nothing changes for the apps that Kachel starts.
+ */
+static void addOwnFiles()
+{
+    const QString own = QFileInfo(QStringLiteral(KACHEL_DATA_DIR)).path();
+    const QStringList known = QStandardPaths::standardLocations(QStandardPaths::GenericDataLocation);
+    if (!known.contains(own) && QFileInfo::exists(own + "/color-schemes"_L1)) {
+        const QStringList all = known.sliced(1) << own; // the first is the user's
+        qputenv("XDG_DATA_DIRS", QFile::encodeName(all.join(u':')));
+    }
+}
+
 int main(int argc, char **argv)
 {
+    addOwnFiles();
     KIconTheme::initTheme();
     QtWebEngineQuick::initialize(); // only prepares; the browser starts with the first settings page
     QApplication app(argc, argv);
     KLocalizedString::setApplicationDomain("kachel");
+    // Other desktops have neither the style of Plasma nor its colors.
+    KStyleManager::initStyle();
+    const DesktopColors colors;
 
     KAboutData about(u"kachel"_s,
                      i18nc("@title", "Kachel"),
                      QStringLiteral(KACHEL_VERSION),
-                     i18n("Deck controller for KDE Plasma"),
+                     i18n("Deck controller for Linux"),
                      KAboutLicense::GPL_V3);
     about.setOrganizationDomain("kachel.org");
     about.setDesktopFileName(u"org.kachel.kachel"_s);

@@ -3,12 +3,19 @@
 <head>
     <meta charset="utf-8">
     <style>
-        body { margin: 0; color: #d8d8d8; background: #2d2d2d; font: 14px sans-serif; }
-        input { width: 5em; margin-left: 8px; }
+        /* Kachel's colors, or dark ones where there are none. */
+        :root { color-scheme: var(--kachel-scheme, dark); }
+        body { margin: 0; color: var(--kachel-text, #d8d8d8); background: var(--kachel-background, #2d2d2d); font: 14px system-ui, sans-serif; }
+        .row { display: flex; align-items: center; gap: 10px; margin: 2px 2px 10px; }
+        input, button { box-sizing: border-box; padding: 6px 10px; color: inherit; background: var(--kachel-field, #3b3f46); border: 1px solid var(--kachel-line, #555a63); border-radius: 6px; font: inherit; }
+        input:focus-visible, button:hover, button:focus-visible { border-color: var(--kachel-highlight, #3daee9); outline: none; }
+        small { opacity: .7; }
+        input { width: 6em; }
     </style>
 </head>
 <body>
-    <label>Count by <input id="step" type="number" min="1" value="1"></label>
+    <div class="row"><label for="step">Count by</label> <input id="step" type="number" min="1" value="1"></div>
+    <div class="row"><button id="reset">Start again at 0</button></div>
     <script>
         // Kachel calls this once the page has loaded.
         function connectElgatoStreamDeckSocket(port, uuid, registerEvent, info, actionInfo) {
@@ -25,10 +32,12 @@
                     settings = message.payload.settings; // the plugin has counted on
                 }
             };
-            step.onchange = () => {
-                settings = { ...settings, step: Math.max(1, step.valueAsNumber || 1) };
+            const save = change => {
+                settings = { ...settings, ...change };
                 send({ event: "setSettings", context: uuid, payload: settings });
             };
+            step.onchange = () => save({ step: Math.max(1, step.valueAsNumber || 1) });
+            document.getElementById("reset").onclick = () => save({ count: 0 });
         }
     </script>
 </body>

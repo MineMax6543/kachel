@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "kde/keysender.h"
 
+#include "kde/desktoplink.h"
+#include "kde/x11keyboard.h"
+
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
@@ -16,7 +19,7 @@
 
 using namespace Qt::StringLiterals;
 
-Q_STATIC_LOGGING_CATEGORY(lcSender, "kachel.keysender", QtInfoMsg)
+Q_LOGGING_CATEGORY(lcSender, "kachel.keysender", QtInfoMsg)
 
 namespace
 {
@@ -230,6 +233,17 @@ void KeySender::type(const QString &text)
 
 void KeySender::send(const QList<Event> &events)
 {
+    if (DesktopLink::isX11()) {
+        if (!m_x11) {
+            m_x11 = std::make_unique<X11Keyboard>();
+        }
+        QList<X11Keyboard::Event> keys;
+        for (const Event &event : events) {
+            keys.append({event.key, event.pressed});
+        }
+        m_x11->send(keys);
+        return;
+    }
     if (m_state != State::Open) {
         m_queue += events;
         if (m_state == State::Closed) {
